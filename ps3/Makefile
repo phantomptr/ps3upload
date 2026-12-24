@@ -6,6 +6,8 @@
 VERSION := $(shell sed -n 's/^.define VERSION "\(.*\)"/\1/p' helper/source/main.c)
 LOADER_VERSION := $(shell sed -n 's/^.define VERSION "\(.*\)"/\1/p' loader/source/main.c)
 
+PLAY_VERSION := $(shell sed -n 's/^.define VERSION "\(.*\)"/\1/p' play/source/main.c)
+
 all: dist
 dist:
 	$(MAKE) -C helper
@@ -18,6 +20,7 @@ dist:
 	cp setup/PS3Upload.gnpdrm.pkg dist/PS3Upload.pkg
 	cp loader/loader.sprx dist/loader.sprx
 	printf '%s' '$(VERSION)' > dist/helper.version
+	printf '%s' '$(PLAY_VERSION)' > dist/play.version
 	printf '%s' '$(LOADER_VERSION)' > dist/loader.version
 test: ## On this computer, without the SDK
 	python3 test/test_loader.py

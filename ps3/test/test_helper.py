@@ -275,6 +275,14 @@ class Helper(unittest.TestCase):
                 status = ask("GET", f"/consoles/{c}/status")
                 self.assertEqual((status["helper"], status["sensors"]["cpu_c"], status["sensors"]["fan_percent"]), (VERSION, 61, 38))
                 self.assertEqual(sorted(v["path"] for v in status["volumes"]), ["/dev_hdd0", "/dev_usb000"])
+                self.assertIs(status["starts_with_ps3"], False)
+                app = self.root / "dev_hdd0/game/PSUP00001/USRDIR/loader.sprx"
+                app.parent.mkdir(parents=True)
+                app.touch()
+                ask("POST", f"/consoles/{c}/boot", {"on": True})
+                self.assertIs(ask("GET", f"/consoles/{c}/status")["starts_with_ps3"], True)
+                ask("POST", f"/consoles/{c}/boot", {"on": False})
+                self.assertIs(ask("GET", f"/consoles/{c}/status")["starts_with_ps3"], False)
                 id = ask("POST", "/transfers", {"kind": "upload", "console": c, "source": str(src), "into": "/dev_hdd0/game", "options": {"verify": True}})["id"]
                 for _ in range(8):  # killed at any moment
                     time.sleep(random.random() * 0.15)

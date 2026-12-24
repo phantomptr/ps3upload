@@ -19,13 +19,18 @@ struct Files;
 const LOADER_ON_PS3: &str = "/dev_hdd0/game/PSUP00001/USRDIR/loader.sprx";
 
 /// The version of what is inside, or `None` in a build without the PS3 part (`make -C ps3`).
-fn version(of: &str) -> Option<String> {
+pub fn version(of: &str) -> Option<String> {
     let file = Files::get(&format!("{of}.version"))?;
     Some(String::from_utf8_lossy(&file.data).trim().to_string())
 }
 
+/// One of our plugins for the PS3, when this build has them.
+pub fn plugin(name: &str) -> Option<Vec<u8>> {
+    Files::get(&format!("{name}.sprx")).map(|f| f.data.into_owned())
+}
+
 /// Newer only: two computers with different versions must not replace each other's helper in turns.
-fn is_newer(ours: &str, theirs: &str) -> bool {
+pub fn is_newer(ours: &str, theirs: &str) -> bool {
     let numbers = |v: &str| -> Option<Vec<u32>> { v.split('.').map(|n| n.parse().ok()).collect() };
     matches!((numbers(ours), numbers(theirs)), (Some(a), Some(b)) if a > b)
 }

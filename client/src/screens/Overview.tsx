@@ -4,7 +4,7 @@ import { api, type Console, errorText, type Status } from "../api";
 import { size } from "../format";
 import { SendDialog } from "../SendDialog";
 import { t } from "../strings";
-import { ActionError, Button, Confirm, Dialog, Notice, Spinner, useAction } from "../ui";
+import { ActionError, Button, Check, Confirm, Dialog, Notice, Spinner, useAction } from "../ui";
 import { ConsoleForm } from "./ConsoleForm";
 
 const EVERY = 20_000;
@@ -28,6 +28,7 @@ export function Overview({
   const [shown, setShown] = useState(false);
   const notify = useAction();
   const drop = useAction();
+  const boot = useAction();
 
   const missed = useRef(0);
   const answered = useRef(false);
@@ -129,6 +130,22 @@ export function Overview({
                 <Row label={t("uptime")} value={status.uptime} />
                 <Row label={t("total_time")} value={status.runtime} />
               </dl>
+              {status.starts_with_ps3 !== null && (
+                <>
+                  <Check
+                    label={t("boot")}
+                    checked={status.starts_with_ps3}
+                    onChange={(on) =>
+                      void boot.run(async () => {
+                        await api.boot(console.id, on);
+                        setStatus({ ...status, starts_with_ps3: on });
+                      })
+                    }
+                  />
+                  <p className="mt-1 text-xs text-(--muted)">{t("boot_hint")}</p>
+                  <ActionError text={boot.error} />
+                </>
+              )}
             </Card>
           </div>
         </>

@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "version": "0.0.1",
-  "description": "Send files and packages to a PS3 with webMAN MOD.",
+  "description": "Send files and packages to a jailbroken PS3.",
   "homepage": "https://github.com/phantomptr/ps3upload",
   "author": "PhantomPtr <phantomptr@gmail.com>",
   "license": "GPL-3.0-or-later",

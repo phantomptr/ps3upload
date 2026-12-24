@@ -1,0 +1,36 @@
+import { expect, test } from "vitest";
+import { KEYS, padState } from "./pad";
+import { aacConfig, avcCodec, readPacket } from "./stream";
+
+const rest = [128, 128, 128, 128];
+
+test("buttons", () => {
+  expect([...padState([], null)]).toEqual([0, 0, 0, ...rest]);
+  expect([...padState(["up", "start", "cross", "ps"], null)]).toEqual([0x18, 0x40, 1, ...rest]);
+  // Every bit is used once, and every key is a button.
+  const all = padState(["select", "l3", "r3", "start", "up", "right", "down", "left", "l2", "r2", "l1", "r1", "triangle", "circle", "cross", "square"], null);
+  expect([...all.slice(0, 3)]).toEqual([255, 255, 0]);
+  for (const button of Object.values(KEYS)) {
+    expect(padState([button], null).slice(0, 3).some((b) => b > 0)).toBe(true);
+  }
+});
+
+test("a controller", () => {
+  const buttons = Array.from({ length: 17 }, (_, i) => ({ pressed: i === 0 || i === 12 }));
+  expect([...padState(["left"], { buttons, axes: [-1, 1, 0.05, 0.5] })]).toEqual([0x90, 0x40, 0, 0, 255, 128, 192]);
+  expect([...padState([], { buttons: [], axes: [] })]).toEqual([0, 0, 0, ...rest]);
+});
+
+test("packets", () => {
+  const raw = (...b: number[]) => new Uint8Array(b).buffer;
+  expect(readPacket(raw(2, 0, 1, 0x5f, 0x90, 7, 8))).toEqual({ kind: "whole", time: 1_000_000, data: new Uint8Array([7, 8]) });
+  expect(readPacket(raw(9, 0, 0, 0, 0, 1))).toBeNull();
+  expect(readPacket(raw(1))).toBeNull();
+});
+
+test("what the decoders need to know", () => {
+  expect(avcCodec(new Uint8Array([0, 0, 0, 1, 0x67, 0x42, 0xe0, 0x15, 0x9a]))).toBe("avc1.42e015");
+  expect(avcCodec(new Uint8Array([0, 0, 0, 1, 0x65, 1, 2, 3, 4]))).toBeNull();
+  expect(aacConfig(new Uint8Array([0xff, 0xf1, 0x4c])).description).toBeUndefined();
+  expect(aacConfig(new Uint8Array([0x21, 0x10])).description).toBeDefined();
+});

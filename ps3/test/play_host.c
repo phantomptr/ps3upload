@@ -6,7 +6,12 @@ static u8 paired[0x4B8];
 /* The loader's way to call the XMB's functions needs the PS3; here the address is only a mark. */
 static u32 fake_table[2] = { 1, 2 };
 
-const char *on_ps3(const char *path) { return path; }
+const char *on_ps3(const char *path)
+{
+	static char here[1024];
+	snprintf(here, sizeof(here), "%s%s", getenv("FAKE_ROOT") ? getenv("FAKE_ROOT") : "", path);
+	return here;
+}
 
 int fake_bind(int s, const struct sockaddr *a, socklen_t n)
 {

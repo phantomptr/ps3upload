@@ -2,7 +2,9 @@
  * computer at a time, one line per command:
  *
  *   PAD b1 b2 ps lx ly rx ry   seven hex bytes: the state of a controller of our own. No answer.
- *   PREMO                      the PS3's record of devices paired for Remote Play, in hex. Read only.
+ *   PAIRED                     the devices paired for Remote Play, from the PS3's settings file. Read only:
+ *                              "DEVICE <slot> <type> <address> <id> <key>" each, then "END".
+ *   PREMO                      the same as the XMB hands it out, one block of a layout not known yet.
  *
  * The controller exists while the connection does: when the computer goes away, nothing stays pressed. */
 #include <stdio.h>
@@ -13,6 +15,7 @@
 #include <net/socket.h>
 #include <netinet/in.h>
 #include <ppu-lv2.h>
+#include <sys/file.h>
 #include <sys/moduleexport.h>
 #include <sys/systime.h>
 #include <vsh/plugin.h>
@@ -182,6 +185,101 @@ static void do_premo(s32 s)
 	memset(line, 0, sizeof(line));
 }
 
+/* The settings file: names in its first half, values in the second. A value has the place of its name,
+ * counted from 0x10, then a length (with an end byte for text) and a type. Found as PS3HEN finds an
+ * account's number: by looking at every place, because how entries are packed is not certain. Only what
+ * belongs to Remote Play leaves the PS3; the file has accounts in it too. */
+#define SETTINGS "/dev_flash2/etc/xRegistry.sys"
+#define VALUES 0x10000
+#define SLOTS 8
+#define OVERLAP 48
+
+enum { MAC, ID, KEY, TYPE, FIELDS };
+static const struct { const char *name; u8 size, kind; } fields[FIELDS] = {
+	{ "macAddress", 6, 2 }, { "id", 16, 2 }, { "key", 16, 2 }, { "keyType", 4, 1 },
+};
+static struct { u16 at[FIELDS]; u8 found, value[FIELDS][16]; } devices[SLOTS];
+
+/* b has OVERLAP bytes from place `at` of the file on. */
+static void look(const u8 *b, u32 at)
+{
+	static const char start[] = "/setting/premo/psp0";
+	u32 i, f, length;
+
+	if (at < VALUES) {
+		if (at < 0x15 || memcmp(b, start, sizeof(start) - 1) != 0)
+			return;
+		b += sizeof(start) - 1;
+		if (b[0] < '1' || b[0] > '0' + SLOTS || b[1] != '/')
+			return;
+		for (f = 0; f < FIELDS; f++)
+			if (memcmp(b + 2, fields[f].name, strlen(fields[f].name) + 1) == 0)
+				devices[b[0] - '1'].at[f] = at - 0x15;
+		return;
+	}
+	length = b[4] << 8 | b[5];
+	for (i = 0; i < SLOTS; i++)
+		for (f = 0; f < FIELDS; f++)
+			if (devices[i].at[f] && (b[0] << 8 | b[1]) == devices[i].at[f] && b[6] == fields[f].kind
+			    && (length == fields[f].size || length == fields[f].size + 1u)
+			    && !(devices[i].found & 1 << f)) {
+				memcpy(devices[i].value[f], b + 7, fields[f].size);
+				devices[i].found |= 1 << f;
+			}
+}
+
+static char *put_hex(char *to, const u8 *b, u32 n)
+{
+	static const char digits[] = "0123456789abcdef";
+
+	*to++ = ' ';
+	while (n--) {
+		*to++ = digits[*b >> 4];
+		*to++ = digits[*b++ & 15];
+	}
+	return to;
+}
+
+static void do_paired(s32 s)
+{
+	static u8 b[4096 + OVERLAP] __attribute__((aligned(16)));
+	char line[128], *end;
+	u32 at = 0, have = 0, i;
+	u64 n;
+	s32 fd;
+
+	memset(devices, 0, sizeof(devices));
+	if (sysLv2FsOpen(SETTINGS, SYS_O_RDONLY, &fd, 0, NULL, 0) != 0) {
+		netSend(s, "ERROR the settings file cannot be opened\n", 41, 0);
+		return;
+	}
+	while (sysLv2FsRead(fd, b + have, 4096, &n) == 0 && n > 0) {
+		have += n;
+		for (i = 0; i + OVERLAP <= have; i++)
+			look(b + i, at + i);
+		memmove(b, b + i, have - i);
+		at += i;
+		have -= i;
+	}
+	memset(b + have, 0, OVERLAP);
+	for (i = 0; i < have; i++)
+		look(b + i, at + i);
+	sysLv2FsClose(fd);
+	for (i = 0; i < SLOTS; i++) {
+		if ((devices[i].found & 7) != 7) /* the type may be missing */
+			continue;
+		end = line + snprintf(line, 32, "DEVICE %u %u", i + 1, devices[i].value[TYPE][3]);
+		end = put_hex(end, devices[i].value[MAC], 6);
+		end = put_hex(end, devices[i].value[ID], 16);
+		end = put_hex(end, devices[i].value[KEY], 16);
+		*end++ = '\n';
+		netSend(s, line, end - line, 0);
+	}
+	netSend(s, "END\n", 4, 0);
+	memset(b, 0, sizeof(b));
+	memset(devices, 0, sizeof(devices));
+}
+
 static void talk(vsh_plugin_thread *t, s32 s)
 {
 	static const char hello[] = "PS3Upload play " VERSION "\n";
@@ -201,6 +299,8 @@ static void talk(vsh_plugin_thread *t, s32 s)
 			*end = 0;
 			if (strncmp(line, "PAD ", 4) == 0)
 				do_pad(line + 4);
+			else if (strcmp(line, "PAIRED") == 0)
+				do_paired(s);
 			else if (strcmp(line, "PREMO") == 0)
 				do_premo(s);
 			else

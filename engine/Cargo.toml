@@ -11,7 +11,7 @@ version = "0.0.1"
 ps3upload-core = { path = "crates/ps3upload-core" }
 ps3upload-fake = { path = "crates/ps3upload-fake" }
 aes = "0.9"
-axum = "0.8"
+axum = { version = "0.8", features = ["ws"] }
 dirs = "6"
 if-addrs = "0.16"
 rust-embed = "8"

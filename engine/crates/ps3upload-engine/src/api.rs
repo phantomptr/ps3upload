@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::body::Body;
+use axum::extract::ws::WebSocketUpgrade;
 use axum::extract::{Path, Query, Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode, Uri};
 use axum::middleware::{self, Next};
@@ -20,6 +21,7 @@ use serde_json::{json, Value};
 
 use crate::helper;
 use crate::jobs::{now_ms, Kind, Options, Queue, Refused, View};
+use crate::play;
 use crate::store::{ftp_port, helper_port, http_port, loader_port, Console, Consoles};
 use crate::transfer::{address, connect};
 use crate::walk;
@@ -94,6 +96,8 @@ pub fn router(consoles: Arc<Consoles>, queue: Arc<Queue>) -> Router {
         .route("/consoles/{id}/install", post(install))
         .route("/consoles/{id}/notify", post(notify))
         .route("/consoles/{id}/power", post(power))
+        .route("/consoles/{id}/boot", post(boot))
+        .route("/consoles/{id}/play", get(play_here))
         .route("/local", get(local))
         .route("/transfers", get(transfers).post(transfer_add))
         .route("/transfers/{id}", axum::routing::delete(transfer_remove))
@@ -349,6 +353,8 @@ struct StatusView {
     /// Messages and power.
     web_commands: bool,
     can_install: bool,
+    /// Whether PS3Upload starts with the PS3; `None` when that cannot be told or changed.
+    starts_with_ps3: Option<bool>,
 }
 
 async fn status(State(app): State<App>, Path(id): Path<String>) -> Api<StatusView> {
@@ -366,6 +372,7 @@ async fn status(State(app): State<App>, Path(id): Path<String>) -> Api<StatusVie
     if let Some(helper) = ftp.helper().map(str::to_string) {
         let _ = helper::renew_loader(&c, &mut ftp).await;
         let sensors = parse_helper_info(&ftp.ask("XINFO").await?);
+        let boot = ftp.ask("XBOOT ask").await;
         ftp.quit().await;
         return Ok(Json(StatusView {
             helper: Some(helper),
@@ -378,6 +385,7 @@ async fn status(State(app): State<App>, Path(id): Path<String>) -> Api<StatusVie
             volumes: volumes(root.map(|l| l.entries).unwrap_or_default()),
             web_commands: true,
             can_install: true,
+            starts_with_ps3: boot.ok().map(|answer| answer == "on"),
         }));
     }
     ftp.quit().await;
@@ -409,6 +417,7 @@ async fn status(State(app): State<App>, Path(id): Path<String>) -> Api<StatusVie
         volumes: volumes(drives),
         web_commands,
         can_install: web_commands,
+        starts_with_ps3: None,
     }))
 }
 
@@ -570,6 +579,48 @@ async fn notify(
     }
     webman(&c).await?.notify(&input.message).await?;
     Ok(Json(json!({})))
+}
+
+#[derive(Deserialize)]
+struct BootInput {
+    on: bool,
+}
+
+const NEEDS_HELPER: &str = "This needs PS3Upload on the PS3. Open it there, in the Game column";
+
+async fn boot(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Json(input): Json<BootInput>,
+) -> Api<Value> {
+    let c = reach(&app, &id)?;
+    let mut ftp = our_helper(&c).await?.ok_or_else(|| bad(NEEDS_HELPER))?;
+    if input.on {
+        // Only the newest loader takes itself out again when a start goes wrong.
+        helper::renew_loader(&c, &mut ftp).await?;
+    }
+    ftp.ask(if input.on { "XBOOT on" } else { "XBOOT off" }).await?;
+    ftp.quit().await;
+    Ok(Json(json!({ "on": input.on })))
+}
+
+#[derive(Deserialize)]
+struct PlayQuery {
+    #[serde(default)]
+    picture: bool,
+}
+
+async fn play_here(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Query(q): Query<PlayQuery>,
+    socket: WebSocketUpgrade,
+) -> Result<Response, ApiError> {
+    let c = reach(&app, &id)?;
+    if c.helper_port == 0 {
+        return Err(bad(NEEDS_HELPER));
+    }
+    Ok(socket.max_message_size(1024).on_upgrade(move |page| play::run(page, c, q.picture)))
 }
 
 #[derive(Deserialize)]

@@ -13,18 +13,23 @@ Send files and packages from your computer to a jailbroken PS3, and copy files b
 - Installs packages from the computer: a game is unpacked while it is sent, so the PS3 needs no room for
   the package itself. One short step is left on the PS3, so that it lists the game
 - Browses the PS3's drives: new folder, rename, delete, copy to your computer
+- Controls the PS3 from the computer, with a controller, the keyboard or buttons on the screen
+- Shows the PS3's picture and plays its sound here, through the PS3's own Remote Play. For now only when a
+  PSP, PS Vita or phone was paired with that PS3 before
+- Can start with the PS3, and turns that off by itself when a start goes wrong
 - Shows temperatures, fan and free space; restarts the PS3 or turns it off
 
-It does not touch the PS3's own system files.
+It does not change the PS3's own system files.
 
 ## What you need
 
-A PS3 with custom firmware (Cobra), on the same network as your computer.
+A PS3 with custom firmware (Cobra) or PS3HEN, on the same network as your computer.
 
 1. Copy `PS3Upload.pkg` to a FAT32 USB drive and plug it into the PS3.
 2. On the PS3: **Game > Package Manager > Install Package Files > Standard**.
 3. Open **PS3Upload** in the Game column. It beeps once and goes back to the menu; it now waits in the
-   background. Do this again after every restart of the PS3.
+   background. Three beeps: it could not start, because Cobra or PS3HEN is not on. Do this again after every restart of the PS3, or turn on **Start PS3Upload with the PS3** in
+   the app.
 4. Start PS3Upload on your computer and choose **Find my PS3**.
 
 If you use webMAN MOD, PS3Upload can work with that too.
@@ -33,8 +38,9 @@ If you use webMAN MOD, PS3Upload can work with that too.
 
 - USB drives for the PS3 are FAT32 and cannot hold a file larger than 4 GB. Send those to the
   internal drive.
-- While PS3Upload runs on the PS3, other computers on your home network can reach it too. Do not open
-  its ports to the internet.
+- While PS3Upload runs on the PS3, every device on your home network can use it too: read and change files and
+  run programs on the PS3. There is no password. Use it on a network you trust, and never open its ports
+  to the internet.
 - The app listens on your own computer only.
 
 ## Build it

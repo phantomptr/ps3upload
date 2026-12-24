@@ -3,7 +3,7 @@
 > **Decision (owner, 2026-12-24): PS3Upload does not rely on webMAN.** Way E below is what we build:
 > `ps3/loader` (a plugin that waits on TCP 9021), `ps3/setup` (an app in the Game column that starts
 > it, without touching what runs at boot) and `ps3/payload-hello` (the first thing to send). Next:
-> installs from the helper (`ps3/helper` has files, status, messages and power). webMAN support stays as an option.
+> trying all of it on a real PS3. webMAN support stays as an option.
 > Others do the same with the same SDK: ps3-gippad (a VSH plugin proven on a real 4.93), PSL1GHT's own
 > plugin template (tested on CFW 4.93), and ps3-pkg-manager, which hands packages to the PS3's own
 > installer by writing an install task instead of using webMAN.
@@ -104,20 +104,42 @@ Built (`install.rs`, `pkg.rs`), tested against our helper's source, **not on a P
 To find out on the PS3: does the XMB show a new task without a restart? Can our plugin start the waiting
 install by itself (webMAN does, through `game_ext_plugin`)? Then nothing is left to do on the PS3.
 
-## Remote control and Remote Play (looked at 2026-12-24, nothing tried)
+## Starting with the PS3
 
-- **Controller:** a plugin can add one of its own (ps3-gippad, proven on a real 4.93). webMAN takes pictures
-  of the XMB. Together: driving the menu from the computer.
-- **Live picture:** the PS3's own Remote Play. Known from PsOldRemotePlay's notes (its claims, not checked):
-  discovery over UDP ("SRCH"), an HTTP session at `/sce/premo/session`, video as AES-128-CBC packets.
-  Its client cannot register a new device: one value of the key is unknown. Decoding, sound and input are
-  not done there either.
-- Our helper runs inside the XMB, where the registered devices are kept, so it may be able to register the
-  computer itself and go around that. That is the first experiment. The project has no licence: learn
-  from its notes, do not copy its code.
-- Sony's own PC program was made for its own laptops; a patched one for Windows is around. It asks people to
-  switch off their virus scanner, so do not recommend it.
-- Many games do not allow Remote Play; which ones do on this firmware is not known.
+The app's switch (helper command `XBOOT`, `ps3/common/boot.h`) adds one line for our loader to
+`/dev_hdd0/boot_plugins.txt`; other lines stay, the old file is kept as `.old`.
+
+Guard: the loader puts `/dev_hdd0/tmp/ps3upload/starting` when it starts and takes it away after a minute.
+When the next start finds it, the loader takes its own line out and says so on the TV. So a loader that
+freezes the XMB does it once. It cannot help when it freezes before its first line of code: then the recovery
+menu (above). A PS3 turned off within that minute looks the same as a crash and also turns the switch off.
+
+## Controller and Remote Play
+
+Built, tested on the computer from the page to the plugin's own source, **not on a PS3**:
+
+- **Controller**: `ps3/play`, a plugin on TCP 9142 that the helper starts when somebody presses Play. It makes
+  a controller of its own, as webMAN MOD does, and removes it when the computer goes away.
+- **Picture and sound**: the engine's `premo.rs` speaks the PS3's own Remote Play (TCP 9293), the page decodes
+  H.264 and AAC itself (WebCodecs). Written from PsOldRemotePlay's notes. That project has no licence: use
+  its facts, do not copy its code.
+- **Who the PS3 lets in**: only a paired device. The plugin reads the paired ones from
+  `/dev_flash2/etc/xRegistry.sys` (`PAIRED`); PS3Upload then plays in the place of that device. Nothing else
+  of that file leaves the PS3 (it has accounts in it), and the engine keeps and logs none of it.
+
+**Open: pairing this computer without such a device.** The XMB has a function that saves all paired devices as
+one block of 0x4B8 bytes, whose layout is not known. To find it, **with the owner at the PS3**, because it
+writes to the system settings:
+1. Copy `xRegistry.sys` to the computer. Read the block (`PREMO`) and keep it.
+2. Save a block in which every byte tells its place; read `xRegistry.sys`; see which bytes went to `key`,
+   `id` and `macAddress`. That is the layout.
+3. Save the kept block again, then one with a device of our own.
+The plugin has no command that writes yet, on purpose.
+
+To find out on the PS3, in this order: does the controller work in the menu, in games? Does port 9293 answer
+while Remote Play is open? Which games allow it (many do not)? Are AAC frames bare or with a header (both
+work here)? Is the clock really 1/90000 s? Do paired phones and Vitas work: the notes are sure of the PSP's
+start value only.
 
 ## Tools
 

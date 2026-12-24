@@ -1,15 +1,17 @@
-import { ArrowUpDown, FolderOpen, Gamepad2, Plus } from "lucide-react";
+import { ArrowUpDown, FolderOpen, Gamepad2, MonitorPlay, Plus } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, type Console, EngineGone, type Transfer } from "./api";
 import { ConsoleForm } from "./screens/ConsoleForm";
 import { Files } from "./screens/Files";
 import { Overview } from "./screens/Overview";
+import { Play } from "./screens/Play";
 import { Transfers } from "./screens/Transfers";
 import { t } from "./strings";
 import { Dialog, IconButton, Notice, Spinner } from "./ui";
 
 const TABS = [
   { id: "console", label: t("tab_console"), icon: Gamepad2 },
+  { id: "play", label: t("tab_play"), icon: MonitorPlay },
   { id: "files", label: t("tab_files"), icon: FolderOpen },
   { id: "transfers", label: t("tab_transfers"), icon: ArrowUpDown },
 ] as const;
@@ -150,6 +152,7 @@ export function App() {
             }}
           />
         )}
+        {tab === "play" && <Play key={console.id} console={console} />}
         {tab === "files" && (
           <Files console={console} path={path} onPath={setPath} onSent={sent} />
         )}

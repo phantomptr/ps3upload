@@ -23,6 +23,8 @@ export interface Status {
   volumes: { path: string; free: number }[];
   web_commands: boolean;
   can_install: boolean;
+  /** `null`: cannot be told or changed. */
+  starts_with_ps3: boolean | null;
 }
 
 export interface RemoteEntry {
@@ -115,6 +117,10 @@ export const api = {
   remove: (id: string, path: string) => call<object>("POST", `${at(id)}/delete`, { path }),
   install: (id: string, path: string) => call<object>("POST", `${at(id)}/install`, { path }),
   notify: (id: string, message: string) => call<object>("POST", `${at(id)}/notify`, { message }),
+  boot: (id: string, on: boolean) => call<object>("POST", `${at(id)}/boot`, { on }),
+  /** Where the Play screen connects to (engine: play.rs). */
+  playUrl: (id: string, picture: boolean) =>
+    `${location.origin.replace(/^http/, "ws")}/api${at(id)}/play?picture=${picture}`,
   power: (id: string, action: "shutdown" | "restart") =>
     call<object>("POST", `${at(id)}/power`, { action }),
   local: (path: string | null) =>

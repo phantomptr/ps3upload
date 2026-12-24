@@ -13,10 +13,13 @@ want PS3Upload to rely on them.
 - `ps3/`: our programs for the PS3 (SDK: `scripts/install-ps3-sdk.sh`; `make -C ps3` builds all into
   `ps3/dist`, and the engine takes the helper from there when it is built). `setup` is the app that
   starts the `loader`; `helper` serves files, status, messages and power, in the FTP that
-  `ps3upload-core/src/ftp.rs` speaks. `make -C ps3 test` runs the real source of both on this
+  `ps3upload-core/src/ftp.rs` speaks. `play` (9142) is the controller, sent when it is wanted. `make -C ps3 test` runs the real source of both on this
   computer. Read `docs/LOADERS.md` first.
 - Never connect to 9021 to look for a PS3: other consoles' loaders take any connection as something
   to run. The loader says who it is on 9141.
+- Remote Play: `ps3upload-core/src/premo.rs`, `ps3upload-engine/src/play.rs`, `client/src/stream.ts`. Never
+  write to the PS3's settings (`xRegistry`, pairing) without the owner at the PS3.
+- After changing `ps3/`, raise the `VERSION` in that program: only a newer one replaces what runs.
 - `tests/pretend_ps3.py`: the real engine against console-testbed's pretend PS3 (another project's, made
   from webMAN's source on its own). Run it after changing transfers; about 45 s.
 - `docs/WEBMAN.md`: how webMAN really behaves. Read it before changing `ftp.rs` or `transfer.rs`.

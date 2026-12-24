@@ -5,6 +5,7 @@ pub mod api;
 pub mod helper;
 pub mod install;
 pub mod jobs;
+pub mod play;
 pub mod source;
 pub mod store;
 pub mod transfer;

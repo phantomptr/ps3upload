@@ -1,6 +1,7 @@
 /** Every word the app shows, in one place so that it can be translated later. */
 const en = {
   tab_console: "PS3",
+  tab_play: "Play",
   tab_files: "Files",
   tab_transfers: "Transfers",
   add_ps3: "Add a PS3",
@@ -101,6 +102,27 @@ const en = {
   skipped: "{count} skipped",
   links: "{count} links left out",
   left: "{time} left",
+  boot: "Start PS3Upload with the PS3",
+  boot_hint:
+    "Then you do not have to open it after a restart. If a start ever goes wrong, PS3Upload turns this off by itself.",
+  play_title: "Play from here",
+  play_body:
+    "Control the PS3 from this computer, with a controller, the keyboard or the buttons below. Look at the TV, or show the PS3's picture here.",
+  play_new: "New, and not tried on a real PS3 yet.",
+  play_control: "Control only",
+  play_picture: "Control and show the picture",
+  play_picture_hint:
+    "The picture is the PS3's own Remote Play. It needs a PSP, PS Vita or phone that was paired with this PS3 once, and Remote Play open on the PS3 (Network > Remote Play).",
+  play_stop: "Stop",
+  play_connecting: "Connecting to the PS3...",
+  play_on: "You control the PS3 now.",
+  play_waiting: "Waiting for the picture...",
+  play_no_picture: "This window cannot show the picture. Open {url} in Chrome or Edge.",
+  play_ended: "The connection to the PS3 ended.",
+  play_keys: "Keys",
+  play_pad_found: "Controller: {name}",
+  play_pad_none: "Connect a controller to this computer and press a button on it, or use the keyboard.",
+  play_full: "Full screen",
   engine_gone: "PS3Upload's engine does not answer. Start the app again.",
 } as const;
 

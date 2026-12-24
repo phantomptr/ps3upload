@@ -11,7 +11,6 @@ use std::time::Duration;
 
 use aes::cipher::{Block, BlockCipherDecrypt, BlockCipherEncrypt, KeyInit};
 use aes::Aes128;
-use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
@@ -32,9 +31,13 @@ const PAD_ANSWER: usize = 80;
 const KEY_MASK: [u8; 16] = [
     0xD1, 0xB2, 0x12, 0xEB, 0x73, 0x86, 0x6C, 0x7B, 0x12, 0xA7, 0x5E, 0x0C, 0x04, 0xC6, 0xB8, 0x91,
 ];
-/// For a device that calls itself a PSP.
-const NONCE_MASK: [u8; 16] = [
-    0x65, 0x2D, 0x8C, 0x90, 0xDE, 0x87, 0x17, 0xCF, 0x4F, 0xB3, 0xD8, 0xD3, 0x01, 0x79, 0x6B, 0x59,
+/// What a device calls itself, by the type the PS3 keeps for it, and its mask for the start value. The
+/// one for a PSP is certain; the notes are not sure about the others.
+const TYPES: [(&str, [u8; 16]); 4] = [
+    ("PSP", *b"\x65\x2D\x8C\x90\xDE\x87\x17\xCF\x4F\xB3\xD8\xD3\x01\x79\x6B\x59"),
+    ("Phone", *b"\x37\x63\xE5\x4D\x12\xF9\x7B\x73\x62\x3A\xD3\x0D\x10\xC9\x91\x7E"),
+    ("PC", *b"\x33\x72\x84\x4C\xA6\x6F\x2E\x2B\x20\xC7\x90\x60\x33\xE8\x29\xC6"),
+    ("VITA", *b"\xAF\x74\xB5\x4F\x38\xF8\xAF\xC8\x75\x77\xB2\xD5\x47\x76\x3B\xFD"),
 ];
 
 #[derive(Debug, Error)]
@@ -56,11 +59,37 @@ pub enum PremoError {
 type Result<T> = std::result::Result<T, PremoError>;
 
 /// What the PS3 and a paired device share.
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Paired {
+    /// Place in [`TYPES`].
+    pub kind: u8,
     pub id: [u8; 16],
     pub key: [u8; 16],
     pub mac: [u8; 6],
+}
+
+impl Paired {
+    /// From our plugin's line: `DEVICE <slot> <type> <address> <id> <key>`.
+    pub fn parse(line: &str) -> Option<Self> {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let ["DEVICE", _, kind, mac, id, key] = words[..] else { return None };
+        Some(Self { kind: kind.parse().ok()?, mac: unhex(mac)?, id: unhex(id)?, key: unhex(key)? })
+    }
+
+    fn platform(&self) -> &'static (&'static str, [u8; 16]) {
+        TYPES.get(usize::from(self.kind)).unwrap_or(&TYPES[0])
+    }
+}
+
+fn unhex<const N: usize>(text: &str) -> Option<[u8; N]> {
+    if text.len() != 2 * N || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut out = [0; N];
+    for (i, b) in out.iter_mut().enumerate() {
+        *b = u8::from_str_radix(&text[2 * i..2 * i + 2], 16).ok()?;
+    }
+    Some(out)
 }
 
 fn xor(a: &[u8; 16], b: &[u8; 16]) -> [u8; 16] {
@@ -75,7 +104,7 @@ struct Keys {
 
 impl Keys {
     fn new(paired: &Paired, nonce: &[u8; 16]) -> Self {
-        Self { key: xor(&paired.key, &KEY_MASK), iv: xor(nonce, &NONCE_MASK) }
+        Self { key: xor(&paired.key, &KEY_MASK), iv: xor(nonce, &paired.platform().1) }
     }
 
     /// Proves that this device has the key: its address, encrypted.
@@ -211,11 +240,12 @@ impl Session {
     pub async fn open(at: SocketAddr, paired: &Paired, name: &str) -> Result<Self> {
         let head = format!(
             "GET /sce/premo/session HTTP/1.1\r\nHost: {at}\r\n{AGENT}PREMO-PSPID: {}\r\n\
-             PREMO-Version: 0.3\r\nPREMO-Mode: PREMO\r\nPREMO-Platform-Info: PSP\r\nPREMO-UserName: {}\r\n\
+             PREMO-Version: 0.3\r\nPREMO-Mode: PREMO\r\nPREMO-Platform-Info: {}\r\nPREMO-UserName: {}\r\n\
              PREMO-Trans: capable\r\nPREMO-Video-Codec-Ability: AVC,AVC/CAVLC\r\nPREMO-Video-Resolution: 480x272\r\n\
              PREMO-Video-Bitrate: 1024000\r\nPREMO-Video-Framerate: 30\r\nPREMO-Audio-Codec-Ability: M4A\r\n\
              PREMO-Audio-Bitrate: 128000\r\nConnection: close\r\n\r\n",
             base64(&paired.id),
+            paired.platform().0,
             base64(name.as_bytes()),
         );
         let answer = request(at, &head).await?.1.ok()?;
@@ -442,8 +472,12 @@ mod tests {
     use super::*;
     use tokio::net::TcpListener;
 
-    const PAIRED: Paired =
-        Paired { id: *b"0123456789abcdef", key: *b"a shared secret!", mac: [2, 0, 0, 1, 2, 3] };
+    const PAIRED: Paired = Paired {
+        kind: 0,
+        id: *b"0123456789abcdef",
+        key: *b"a shared secret!",
+        mac: [2, 0, 0, 1, 2, 3],
+    };
 
     fn encrypt(keys: &Keys, data: &mut [u8]) {
         let aes = Aes128::new(&keys.key.into());
@@ -578,6 +612,24 @@ mod tests {
         let other = Paired { key: [0; 16], ..PAIRED };
         let s = Session::open(at, &other, "x").await.unwrap();
         assert!(matches!(s.video().await, Err(PremoError::NotPaired)));
+    }
+
+    #[test]
+    fn reads_the_plugins_line() {
+        let (mac, id, key) = ("020000010203", "30".repeat(16), "61".repeat(16));
+        let p = Paired::parse(&format!("DEVICE 1 3 {mac} {id} {key}")).unwrap();
+        assert_eq!(
+            (p.platform().0, p.mac, p.id, p.key),
+            ("VITA", [2, 0, 0, 1, 2, 3], [0x30; 16], [0x61; 16])
+        );
+        for bad in [
+            "END",
+            "DEVICE 1 0 02 03 04",
+            &format!("DEVICE 1 x {mac} {id} {key}"),
+            &format!("DEVICE 1 0 é{mac} {id} {key}"),
+        ] {
+            assert!(Paired::parse(bad).is_none());
+        }
     }
 
     #[test]
