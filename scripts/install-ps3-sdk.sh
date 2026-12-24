@@ -3,7 +3,7 @@
 # x86-64 Linux, next to the PS4 and PS5 SDKs. Needed only for programs that run on the PS3 (ps3/);
 # the app itself does not use it.
 #
-#   scripts/install-ps3-sdk.sh                     # /opt/ps3dev if /opt can be written, else ~/opt/ps3dev
+#   scripts/install-ps3-sdk.sh                     # /opt/ps3dev if it can be written, else ~/opt/ps3dev
 #   PS3_SDK_DIR=/some/dir scripts/install-ps3-sdk.sh        # somewhere else
 #   PS3_SDK_ARCHIVE=file.tar.gz scripts/install-ps3-sdk.sh  # a download that is here already
 #
@@ -23,7 +23,7 @@ case "$(uname -s)-$(uname -m)" in
 esac
 
 if [ -n "${PS3_SDK_DIR:-}" ]; then dest="$PS3_SDK_DIR"
-elif [ -w /opt ]; then dest=/opt/ps3dev
+elif [ -w /opt ] || [ -w /opt/ps3dev ]; then dest=/opt/ps3dev
 else dest="$HOME/opt/ps3dev"; fi
 # An install replaces the whole folder: never one that holds something else.
 if [ -e "$dest" ] && [ ! -f "$dest/ppu_rules" ] && [ -n "$(ls -A "$dest")" ]; then
@@ -31,9 +31,13 @@ if [ -e "$dest" ] && [ ! -f "$dest/ppu_rules" ] && [ -n "$(ls -A "$dest")" ]; th
   exit 1
 fi
 
-mkdir -p "$(dirname "$dest")"
-# Beside the target, so that the last step is a rename.
-work="$(mktemp -d "$(dirname "$dest")/.ps3dev-install.XXXXXX")"
+# On the same drive as the target, so that the last step only renames. /opt itself belongs to root:
+# then the work is done inside the SDK's folder, and its contents are exchanged.
+parent="$(dirname "$dest")"
+mkdir -p "$parent"
+inside=0
+if [ ! -w "$parent" ]; then inside=1; parent="$dest"; fi
+work="$(mktemp -d "$parent/.ps3dev-install.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 archive="${PS3_SDK_ARCHIVE:-}"
 if [ -z "$archive" ]; then
@@ -49,8 +53,14 @@ if [ "$got" != "$sha256" ]; then
 fi
 tar -xzf "$archive" -C "$work"
 echo "$version" > "$work/ps3dev/.ps3upload-version"
-if [ -e "$dest" ]; then mv "$dest" "$work/old"; fi
-mv "$work/ps3dev" "$dest"
+if [ "$inside" = 1 ]; then
+  mkdir "$work/old"
+  find "$dest" -mindepth 1 -maxdepth 1 ! -path "$work" -exec mv {} "$work/old/" \;
+  find "$work/ps3dev" -mindepth 1 -maxdepth 1 -exec mv {} "$dest/" \;
+else
+  if [ -e "$dest" ]; then mv "$dest" "$work/old"; fi
+  mv "$work/ps3dev" "$dest"
+fi
 
 "$dest/ppu/bin/ppu-gcc" --version | head -1
 cat <<END
