@@ -240,13 +240,34 @@ fn message(out: Out) -> Option<Message> {
     }
 }
 
+/// How fast the PS3 gave its menu, for the log: reading its video memory is slow, and how slow is not known.
+struct Pace {
+    since: Instant,
+    pictures: u32,
+    size: (u16, u16),
+}
+
+impl Drop for Pace {
+    fn drop(&mut self) {
+        let seconds = self.since.elapsed().as_secs_f32();
+        let (w, h) = self.size;
+        let each = self.pictures as f32 / seconds.max(0.001);
+        log::note(&format!("The menu: {w}x{h}, {each:.1} pictures a second for {seconds:.0} s"));
+    }
+}
+
 /// Shows the menu until nobody listens or the PS3 is gone.
 async fn show_menu(mut plugin: Plugin, to: mpsc::Sender<Out>) {
+    let mut pace = Pace { since: Instant::now(), pictures: 0, size: (0, 0) };
     loop {
         let start = Instant::now();
         let (out, wait) = match plugin.menu().await {
             Ok((w, h, data)) => {
                 let wait = if w == 0 { MENU_IN_GAME } else { MENU_EVERY };
+                if w > 0 {
+                    pace.pictures += 1;
+                    pace.size = (w, h);
+                }
                 (Out::Menu(w, h, data), wait)
             }
             Err(why) => (Out::Over(why), MENU_EVERY),

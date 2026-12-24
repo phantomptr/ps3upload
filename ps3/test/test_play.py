@@ -342,6 +342,7 @@ class Whole(unittest.TestCase):
         page.close()
         while self.pad() != ("0", "0"):  # nothing stays pressed
             pass
+        self.assertRegex((self.root / "state/engine.log").read_text(), r"The menu: 640x360, 1\d\.\d pictures a second")
         self.assertEqual(self.page(False).next(), {"type": "ready", "picture": False, "why": None})
 
     def test_pairing_script(self):
