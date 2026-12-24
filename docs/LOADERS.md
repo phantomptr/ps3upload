@@ -102,10 +102,20 @@ ps3-pkg-manager's `docs/DETAILS.md` describes two ways it uses today, from an or
   seen. Unpacking on the computer and sending the files would make this a real stream install,
   without space for the package. Not tried.
 
-## Remote control (idea)
+## Remote control and Remote Play (looked at 2026-12-24, nothing tried)
 
-A plugin can add a controller of its own (ps3-gippad does, proven on a real 4.93) and webMAN takes pictures
-of the XMB. A live picture of games was not found.
+- **Controller:** a plugin can add one of its own (ps3-gippad, proven on a real 4.93). webMAN takes pictures
+  of the XMB. Together: driving the menu from the computer.
+- **Live picture:** the PS3's own Remote Play. Known from PsOldRemotePlay's notes (its claims, not checked):
+  discovery over UDP ("SRCH"), an HTTP session at `/sce/premo/session`, video as AES-128-CBC packets.
+  Its client cannot register a new device: one value of the key is unknown. Decoding, sound and input are
+  not done there either.
+- Our helper runs inside the XMB, where the registered devices are kept, so it may be able to register the
+  computer itself and go around that. That is the first experiment. The project has no licence: learn
+  from its notes, do not copy its code.
+- Sony's own PC program was made for its own laptops; a patched one for Windows is around. It asks people to
+  switch off their virus scanner, so do not recommend it.
+- Many games do not allow Remote Play; which ones do on this firmware is not known.
 
 ## Tools
 
