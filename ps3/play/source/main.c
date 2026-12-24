@@ -4,7 +4,13 @@
  *   PAD b1 b2 ps lx ly rx ry   seven hex bytes: the state of a controller of our own. No answer.
  *   PAIRED                     the devices paired for Remote Play, from the PS3's settings file. Read only:
  *                              "DEVICE <slot> <type> <address> <id> <key>" each, then "END".
- *   PREMO                      the same as the XMB hands it out, one block of a layout not known yet.
+ *   SLOTS                      the places for such devices: "SLOT <slot> used|free|missing", then "END".
+ *   PAIR address id key        puts a device of our own into the first free place: "DONE <slot> <copy>".
+ *   UNPAIR slot id             empties that place again, if it is that device: "DONE <slot> <copy>".
+ *
+ * The last two change the PS3's settings file, after a copy to the drive. Only values that are there already
+ * are written over, 42 bytes in all; nothing moves. The PS3 must be restarted at once, or the XMB may write
+ * its own settings back. PS3Upload does not send them: only scripts/pair_ps3.py does, with the owner there.
  *
  * The controller exists while the connection does: when the computer goes away, nothing stays pressed. */
 #include <stdio.h>
@@ -21,23 +27,13 @@
 #include <vsh/plugin.h>
 #include <vsh/vsh.h>
 
-#define VERSION "0.0.1"
+#define VERSION "0.0.2"
 #define PORT 9142
 #define STEP_MS 250
-#define PAIRED_SIZE 0x4B8
 
 SYS_MODULE_INFO(ps3upload_play, 0, 0, 1);
 SYS_MODULE_START(play_start);
 SYS_MODULE_STOP(play_stop);
-
-u64 vsh_call(u32 function, u64 a, u64 b);
-u32 xsetting_premo(void);
-#ifdef SHIM_H /* the tests: an address there does not fit in 32 bits */
-u32 *fake_premo_table(void);
-#define PREMO_TABLE() fake_premo_table()
-#else
-#define PREMO_TABLE() ((u32 *)(unsigned long)xsetting_premo())
-#endif
 
 static vsh_plugin_thread worker;
 static s32 pad = -1;
@@ -155,77 +151,161 @@ static void do_pad(const char *text)
 	ioPadLddDataInsert(pad, &d);
 }
 
-static void do_premo(s32 s)
-{
-	static u8 record[PAIRED_SIZE + 64] __attribute__((aligned(16)));
-	static char line[8 + 2 * PAIRED_SIZE + 2];
-	static const char digits[] = "0123456789abcdef";
-	u32 *table = PREMO_TABLE(), i, n;
-	u64 r;
-
-	memset(record, 0, sizeof(record));
-	if (!table) {
-		netSend(s, "ERROR no table\n", 15, 0);
-		return;
-	}
-	r = vsh_call(table[1], (u64)(unsigned long)record, 0);
-	if ((u32)r != 0) {
-		n = snprintf(line, 64, "ERROR 0x%08x\n", (u32)r);
-		netSend(s, line, n, 0);
-		return;
-	}
-	memcpy(line, "PREMO ", 6);
-	for (i = 0, n = 6; i < PAIRED_SIZE; i++) {
-		line[n++] = digits[record[i] >> 4];
-		line[n++] = digits[record[i] & 15];
-	}
-	line[n++] = '\n';
-	netSend(s, line, n, 0);
-	memset(record, 0, sizeof(record));
-	memset(line, 0, sizeof(line));
-}
-
-/* The settings file: names in its first half, values in the second. A value has the place of its name,
- * counted from 0x10, then a length (with an end byte for text) and a type. Found as PS3HEN finds an
- * account's number: by looking at every place, because how entries are packed is not certain. Only what
+/* The settings file: names from 0x10 on, values from 0xFFF2 on, each list with an end mark.
+ *   name:  2 bytes, length (2), 1 byte, the text, 0
+ *   value: 2 bytes (0x7A..: deleted), the place of its name counted from 0x10 (2), 2 bytes, length (2), type,
+ *          the data, 1 byte
+ * Every step is checked: when anything is out of order, nothing is used and nothing is written. Only what
  * belongs to Remote Play leaves the PS3; the file has accounts in it too. */
 #define SETTINGS "/dev_flash2/etc/xRegistry.sys"
-#define VALUES 0x10000
+#define COPIES "/dev_hdd0/tmp/ps3upload"
+#define NAMES 0x10
+#define MARK 0xFFF0
+#define VALUES 0xFFF2
 #define SLOTS 8
-#define OVERLAP 48
 
 enum { MAC, ID, KEY, TYPE, FIELDS };
 static const struct { const char *name; u8 size, kind; } fields[FIELDS] = {
 	{ "macAddress", 6, 2 }, { "id", 16, 2 }, { "key", 16, 2 }, { "keyType", 4, 1 },
 };
-static struct { u16 at[FIELDS]; u8 found, value[FIELDS][16]; } devices[SLOTS];
+/* name: the place of its name; at: where its data is in the file */
+static struct { u32 name[FIELDS], at[FIELDS]; u8 value[FIELDS][16]; } devices[SLOTS];
 
-/* b has OVERLAP bytes from place `at` of the file on. */
-static void look(const u8 *b, u32 at)
+static struct { s32 fd; u32 at, have; u8 b[4096] __attribute__((aligned(16))); } file;
+
+/* n (up to 64) bytes from place `at` on. NULL: the file ends before. */
+static const u8 *part(u32 at, u32 n)
+{
+	u64 pos, got;
+
+	if (at < file.at || at + n > file.at + file.have) {
+		file.at = at;
+		file.have = 0;
+		if (sysLv2FsLSeek64(file.fd, at, 0, &pos) != 0)
+			return NULL;
+		while (file.have < sizeof(file.b)) {
+			if (sysLv2FsRead(file.fd, file.b + file.have, sizeof(file.b) - file.have, &got) != 0)
+				return NULL;
+			if (got == 0)
+				break;
+			file.have += got;
+		}
+		if (file.have < n)
+			return NULL;
+	}
+	return file.b + (at - file.at);
+}
+
+static int is_end(const u8 *b)
+{
+	static const u8 end[5] = { 0xAA, 0xBB, 0xCC, 0xDD, 0xEE };
+
+	return memcmp(b, end, 5) == 0;
+}
+
+static u32 two(const u8 *b)
+{
+	return b[0] << 8 | b[1];
+}
+
+static int known(u32 slot, u32 f)
+{
+	return devices[slot].at[f] != 0;
+}
+
+static int read_names(void)
 {
 	static const char start[] = "/setting/premo/psp0";
-	u32 i, f, length;
+	const u32 skip = sizeof(start) - 1;
+	const u8 *b;
+	u32 at, length, f;
 
-	if (at < VALUES) {
-		if (at < 0x15 || memcmp(b, start, sizeof(start) - 1) != 0)
-			return;
-		b += sizeof(start) - 1;
-		if (b[0] < '1' || b[0] > '0' + SLOTS || b[1] != '/')
-			return;
+	for (at = NAMES; at + 5 <= MARK; at += length + 6) {
+		if (!(b = part(at, 5)))
+			return -1;
+		if (is_end(b))
+			return 0;
+		length = two(b + 2);
+		if (!length || at + length + 6 > MARK || !(b = part(at + 5, 1)) || *b != '/' || !(b = part(at + 5 + length, 1)) || *b)
+			return -1;
+		if (length < skip + 3 || length > 63 || !(b = part(at + 5, length + 1)) || memcmp(b, start, skip) != 0)
+			continue;
+		b += skip;
 		for (f = 0; f < FIELDS; f++)
-			if (memcmp(b + 2, fields[f].name, strlen(fields[f].name) + 1) == 0)
-				devices[b[0] - '1'].at[f] = at - 0x15;
-		return;
-	}
-	length = b[4] << 8 | b[5];
-	for (i = 0; i < SLOTS; i++)
-		for (f = 0; f < FIELDS; f++)
-			if (devices[i].at[f] && (b[0] << 8 | b[1]) == devices[i].at[f] && b[6] == fields[f].kind
-			    && (length == fields[f].size || length == fields[f].size + 1u)
-			    && !(devices[i].found & 1 << f)) {
-				memcpy(devices[i].value[f], b + 7, fields[f].size);
-				devices[i].found |= 1 << f;
+			if (b[0] >= '1' && b[0] <= '0' + SLOTS && b[1] == '/' && strcmp((const char *)b + 2, fields[f].name) == 0) {
+				if (devices[b[0] - '1'].name[f])
+					return -1;
+				devices[b[0] - '1'].name[f] = at;
 			}
+	}
+	return -1;
+}
+
+static int read_values(void)
+{
+	const u8 *b = part(MARK, 2);
+	u32 at, length, name, i, f;
+
+	if (!b || b[0] != 0x4D || b[1] != 0x26)
+		return -1;
+	for (at = VALUES; (b = part(at, 9)) != NULL || (b = part(at, 5)) != NULL; at += length + 10) {
+		if (is_end(b))
+			return 0;
+		if (!part(at, 9) || b[8] > 2)
+			return -1;
+		name = two(b + 2) + NAMES;
+		length = two(b + 6);
+		if (b[0] == 0x7A)
+			continue;
+		for (i = 0; i < SLOTS; i++)
+			for (f = 0; f < FIELDS; f++)
+				if (devices[i].name[f] == name) {
+					if (known(i, f))
+						return -1;
+					if (length != fields[f].size || part(at, 9)[8] != fields[f].kind)
+						continue; /* no use to us: as if it were missing */
+					if (!(b = part(at + 9, length)))
+						return -1;
+					memcpy(devices[i].value[f], b, length);
+					devices[i].at[f] = at + 9;
+				}
+	}
+	return -1;
+}
+
+static int read_settings(void)
+{
+	int r;
+
+	memset(devices, 0, sizeof(devices));
+	file.at = file.have = 0;
+	if (sysLv2FsOpen(SETTINGS, SYS_O_RDONLY, &file.fd, 0, NULL, 0) != 0)
+		return -1;
+	r = read_names() == 0 && read_values() == 0 ? 0 : -1;
+	sysLv2FsClose(file.fd);
+	memset(file.b, 0, sizeof(file.b));
+	if (r != 0)
+		memset(devices, 0, sizeof(devices));
+	return r;
+}
+
+static int is_zero(const u8 *b, u32 n)
+{
+	while (n--)
+		if (*b++)
+			return 0;
+	return 1;
+}
+
+/* The type may be missing: then it is a PSP. */
+static int is_used(u32 i)
+{
+	return known(i, MAC) && known(i, ID) && known(i, KEY) && !is_zero(devices[i].value[ID], 16) && !is_zero(devices[i].value[KEY], 16);
+}
+
+static int is_free(u32 i)
+{
+	return known(i, MAC) && known(i, ID) && known(i, KEY) && known(i, TYPE) && is_zero(devices[i].value[ID], 16) && is_zero(devices[i].value[KEY], 16);
 }
 
 static char *put_hex(char *to, const u8 *b, u32 n)
@@ -240,43 +320,177 @@ static char *put_hex(char *to, const u8 *b, u32 n)
 	return to;
 }
 
-static void do_paired(s32 s)
+static void tell(s32 s, const char *text)
 {
-	static u8 b[4096 + OVERLAP] __attribute__((aligned(16)));
-	char line[128], *end;
-	u32 at = 0, have = 0, i;
-	u64 n;
-	s32 fd;
+	netSend(s, text, strlen(text), 0);
+}
 
-	memset(devices, 0, sizeof(devices));
-	if (sysLv2FsOpen(SETTINGS, SYS_O_RDONLY, &fd, 0, NULL, 0) != 0) {
-		netSend(s, "ERROR the settings file cannot be opened\n", 41, 0);
+static void do_list(s32 s, int slots)
+{
+	char line[128], *end;
+	u32 i;
+
+	if (read_settings() != 0) {
+		tell(s, "ERROR the settings file cannot be read\n");
 		return;
 	}
-	while (sysLv2FsRead(fd, b + have, 4096, &n) == 0 && n > 0) {
-		have += n;
-		for (i = 0; i + OVERLAP <= have; i++)
-			look(b + i, at + i);
-		memmove(b, b + i, have - i);
-		at += i;
-		have -= i;
-	}
-	memset(b + have, 0, OVERLAP);
-	for (i = 0; i < have; i++)
-		look(b + i, at + i);
-	sysLv2FsClose(fd);
 	for (i = 0; i < SLOTS; i++) {
-		if ((devices[i].found & 7) != 7) /* the type may be missing */
+		end = line;
+		if (slots)
+			end += snprintf(line, 32, "SLOT %u %s", i + 1, is_used(i) ? "used" : is_free(i) ? "free" : "missing");
+		else if (is_used(i)) {
+			end += snprintf(line, 32, "DEVICE %u %u", i + 1, devices[i].value[TYPE][3]);
+			end = put_hex(end, devices[i].value[MAC], 6);
+			end = put_hex(end, devices[i].value[ID], 16);
+			end = put_hex(end, devices[i].value[KEY], 16);
+		} else
 			continue;
-		end = line + snprintf(line, 32, "DEVICE %u %u", i + 1, devices[i].value[TYPE][3]);
-		end = put_hex(end, devices[i].value[MAC], 6);
-		end = put_hex(end, devices[i].value[ID], 16);
-		end = put_hex(end, devices[i].value[KEY], 16);
 		*end++ = '\n';
 		netSend(s, line, end - line, 0);
 	}
-	netSend(s, "END\n", 4, 0);
+	tell(s, "END\n");
+	memset(devices, 0, sizeof(devices));
+}
+
+/* A whole copy of the settings file on the drive, never over an older one. Its number, or 0. */
+static u32 copy_settings(void)
+{
+	static u8 b[4096] __attribute__((aligned(16)));
+	char name[96];
+	sysFSStat from, to;
+	u64 n, w;
+	s32 in, out;
+	u32 i;
+	int bad = 0;
+
+	for (i = 1; i < 100; i++) {
+		snprintf(name, sizeof(name), COPIES "/xRegistry.%u.sys", i);
+		if (sysLv2FsStat(name, &to) != 0)
+			break;
+	}
+	if (i == 100 || sysLv2FsOpen(SETTINGS, SYS_O_RDONLY, &in, 0, NULL, 0) != 0)
+		return 0;
+	if (sysLv2FsOpen(name, SYS_O_WRONLY | SYS_O_CREAT | SYS_O_TRUNC, &out, 0600, NULL, 0) != 0) {
+		sysLv2FsClose(in);
+		return 0;
+	}
+	while (!(bad = sysLv2FsRead(in, b, sizeof(b), &n) != 0) && n > 0)
+		if ((bad = sysLv2FsWrite(out, b, n, &w) != 0 || w != n))
+			break;
+	bad |= sysLv2FsFsync(out) != 0;
+	bad |= sysLv2FsClose(out) != 0;
+	sysLv2FsClose(in);
 	memset(b, 0, sizeof(b));
+	bad = bad || sysLv2FsStat(SETTINGS, &from) != 0 || sysLv2FsStat(name, &to) != 0 || from.st_size != to.st_size;
+	return bad ? 0 : i;
+}
+
+/* Writes over what is there, then reads all of it again. 1: it could not even begin. */
+static int put_device(u32 slot, u8 now[FIELDS][16])
+{
+	u64 pos, w;
+	u32 f;
+	s32 fd;
+	int bad = 0;
+
+	if (sysLv2FsOpen(SETTINGS, SYS_O_RDWR, &fd, 0, NULL, 0) != 0)
+		return 1;
+	for (f = 0; f < FIELDS && !bad; f++)
+		bad = sysLv2FsLSeek64(fd, devices[slot].at[f], 0, &pos) != 0 || pos != devices[slot].at[f]
+			|| sysLv2FsWrite(fd, now[f], fields[f].size, &w) != 0 || w != fields[f].size;
+	bad |= sysLv2FsFsync(fd) != 0;
+	bad |= sysLv2FsClose(fd) != 0;
+	if (bad || read_settings() != 0)
+		return -1;
+	for (f = 0; f < FIELDS; f++)
+		if (!known(slot, f) || memcmp(devices[slot].value[f], now[f], fields[f].size) != 0)
+			return -1;
+	return 0;
+}
+
+static void change(s32 s, u32 slot, u8 now[FIELDS][16])
+{
+	static u8 before[FIELDS][16];
+	static u32 at[FIELDS];
+	char line[96];
+	u32 copy = copy_settings();
+	int r;
+
+	if (!copy) {
+		tell(s, "ERROR no copy of the settings could be made; nothing was changed\n");
+		return;
+	}
+	memcpy(before, devices[slot].value, sizeof(before));
+	memcpy(at, devices[slot].at, sizeof(at));
+	r = put_device(slot, now);
+	if (r == 0)
+		snprintf(line, sizeof(line), "DONE %u " COPIES "/xRegistry.%u.sys\n", slot + 1, copy);
+	else {
+		memcpy(devices[slot].at, at, sizeof(at));
+		snprintf(line, sizeof(line), "ERROR it could not be written; %s, copy %u\n",
+			 r == 1 || put_device(slot, before) == 0 ? "all is as before" : "PUT THE COPY BACK", copy);
+	}
+	tell(s, line);
+}
+
+static int read_hex(const char **text, u8 *to, u32 n)
+{
+	const char *t = *text;
+
+	while (*t == ' ')
+		t++;
+	while (n--) {
+		int high = hex(t[0]), low = high < 0 ? -1 : hex(t[1]);
+
+		if (low < 0)
+			return -1;
+		*to++ = high << 4 | low;
+		t += 2;
+	}
+	*text = t;
+	return *t == ' ' || *t == 0 ? 0 : -1;
+}
+
+static void do_pair(s32 s, const char *text)
+{
+	static u8 now[FIELDS][16];
+	u32 i;
+
+	memset(now, 0, sizeof(now));
+	if (read_hex(&text, now[MAC], 6) != 0 || read_hex(&text, now[ID], 16) != 0 || read_hex(&text, now[KEY], 16) != 0 || *text
+	    || is_zero(now[ID], 16) || is_zero(now[KEY], 16)) {
+		tell(s, "ERROR what?\n");
+		return;
+	}
+	if (read_settings() != 0) {
+		tell(s, "ERROR the settings file cannot be read; nothing was changed\n");
+		return;
+	}
+	for (i = 0; i < SLOTS && !is_free(i); i++)
+		;
+	if (i < SLOTS)
+		change(s, i, now);
+	else
+		tell(s, "ERROR no free place for a device; nothing was changed\n");
+	memset(devices, 0, sizeof(devices));
+	memset(now, 0, sizeof(now));
+}
+
+static void do_unpair(s32 s, const char *text)
+{
+	static u8 now[FIELDS][16];
+	u8 id[16];
+	u32 i = text[0] - '1';
+
+	memset(now, 0, sizeof(now));
+	if (i >= SLOTS || *++text != ' ' || read_hex(&text, id, 16) != 0 || *text)
+		tell(s, "ERROR what?\n");
+	else if (read_settings() != 0)
+		tell(s, "ERROR the settings file cannot be read; nothing was changed\n");
+	else if (!is_used(i) || !known(i, TYPE) || memcmp(id, devices[i].value[ID], 16) != 0)
+		tell(s, "ERROR that device is not there; nothing was changed\n");
+	else
+		change(s, i, now);
 	memset(devices, 0, sizeof(devices));
 }
 
@@ -300,9 +514,13 @@ static void talk(vsh_plugin_thread *t, s32 s)
 			if (strncmp(line, "PAD ", 4) == 0)
 				do_pad(line + 4);
 			else if (strcmp(line, "PAIRED") == 0)
-				do_paired(s);
-			else if (strcmp(line, "PREMO") == 0)
-				do_premo(s);
+				do_list(s, 0);
+			else if (strcmp(line, "SLOTS") == 0)
+				do_list(s, 1);
+			else if (strncmp(line, "PAIR ", 5) == 0)
+				do_pair(s, line + 5);
+			else if (strncmp(line, "UNPAIR ", 7) == 0)
+				do_unpair(s, line + 7);
 			else
 				netSend(s, "ERROR what?\n", 12, 0);
 			line = end + 1;

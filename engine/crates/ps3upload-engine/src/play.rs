@@ -17,7 +17,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
-use tokio::time::{interval, sleep, timeout, Instant, MissedTickBehavior};
+use tokio::time::{interval, sleep, sleep_until, timeout, Instant, MissedTickBehavior};
 
 use crate::helper;
 use crate::store::Console;
@@ -136,6 +136,8 @@ fn premo_port(c: &Console) -> u16 {
 
 /// A session with everything open.
 struct Live {
+    /// Counts from here for the PS3: the streams may take seconds more.
+    since: Instant,
     session: Session,
     video: premo::Stream,
     audio: premo::Stream,
@@ -145,15 +147,13 @@ struct Live {
 impl Live {
     async fn open(at: SocketAddr, device: &Paired) -> Result<Self, PremoError> {
         let session = Session::open(at, device, "PS3Upload").await?;
+        let since = Instant::now();
         let streams = async {
-            Ok::<_, PremoError>((
-                session.video().await?,
-                session.audio().await?,
-                session.pad().await?,
-            ))
+            let (video, audio) = tokio::try_join!(session.video(), session.audio())?;
+            Ok::<_, PremoError>((video, audio, session.pad().await?))
         };
         match streams.await {
-            Ok((video, audio, pad)) => Ok(Self { session, video, audio, pad }),
+            Ok((video, audio, pad)) => Ok(Self { since, session, video, audio, pad }),
             Err(e) => {
                 session.end().await;
                 Err(e)
@@ -238,14 +238,14 @@ async fn keep_playing(
     tokio::pin!(gone);
     let mut short = 0;
     loop {
-        let start = Instant::now();
+        let start = now.since;
         let mut work = JoinSet::new();
         work.spawn(pump(now.video, to.clone()));
         work.spawn(pump(now.audio, to.clone()));
         work.spawn(premo_pad(now.pad, state.clone()));
         let mut why = tokio::select! {
             () = &mut gone => None,
-            () = sleep(RENEW) => Some(String::new()),
+            () = sleep_until(start + RENEW) => Some(String::new()),
             ended = work.join_next() => Some(ended.and_then(Result::ok).unwrap_or_default()),
         };
         work.shutdown().await;

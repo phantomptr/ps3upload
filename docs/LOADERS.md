@@ -127,14 +127,25 @@ Built, tested on the computer from the page to the plugin's own source, **not on
   `/dev_flash2/etc/xRegistry.sys` (`PAIRED`); PS3Upload then plays in the place of that device. Nothing else
   of that file leaves the PS3 (it has accounts in it), and the engine keeps and logs none of it.
 
-**Open: pairing this computer without such a device.** The XMB has a function that saves all paired devices as
-one block of 0x4B8 bytes, whose layout is not known. To find it, **with the owner at the PS3**, because it
-writes to the system settings:
-1. Copy `xRegistry.sys` to the computer. Read the block (`PREMO`) and keep it.
-2. Save a block in which every byte tells its place; read `xRegistry.sys`; see which bytes went to `key`,
-   `id` and `macAddress`. That is the layout.
-3. Save the kept block again, then one with a device of our own.
-The plugin has no command that writes yet, on purpose.
+**Pairing this computer without such a device**: `scripts/pair_ps3.py`, **only with the owner at the PS3**, because
+it writes to the system settings. The PS3 keeps eight places for devices in `xRegistry.sys`. The plugin (`PAIR`)
+checks the whole file, copies it to `/dev_hdd0/tmp/ps3upload/xRegistry.<n>.sys`, and writes a made-up address, id and
+key over the zeros of the first free place: 42 bytes, nothing moves. It reads all of it again, and puts the old bytes
+back when something is wrong. Then the PS3 is restarted at once, past the XMB. `UNPAIR` takes it away again.
+- Others did this by hand on a PS3 with custom firmware, and then had picture, sound and controls
+  (https://github.com/jamiejones85/ps3-remote-play, 2026-12). They wrote the whole file, with a name for the device;
+  ours leaves the name as it is. **Our way was never tried on a PS3.**
+- `SLOTS` only looks. `missing`: this PS3 has no entries there; nothing can be written then.
+- The app does not offer it before it worked on a real PS3.
+- Way back when the PS3 does not start: recovery menu, Restore Default Settings (games and saves stay).
+
+The PS3's own menu (Register Device) can also pair a phone or PC, over a Wi-Fi network the PS3 makes. How its
+messages are locked is not fully known, so that way is closed for now.
+
+What others measured on a real PS3, built into `premo.rs` and `play.rs`: no session without a search just before
+it; the good-bye must be signed; the first requests for picture and sound are often dropped; some PS3s damage the
+picture 20 to 45 s into every session, so a new one starts every 19 s; a game's start ends the session.
+Most games do not allow Remote Play; the menu, PS1 games and many PSN titles do.
 
 To find out on the PS3, in this order: does the controller work in the menu, in games? Does port 9293 answer
 while Remote Play is open? Which games allow it (many do not)? Are AAC frames bare or with a header (both

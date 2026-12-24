@@ -39,6 +39,7 @@ static inline void sysUsleep(u32 us) { usleep(us > 20000 ? 20000 : us); } /* no 
 
 /* Opened relative to nothing the caller can see: a file, a folder, a stat, as the PS3 gives them. */
 #define SYS_O_RDONLY O_RDONLY
+#define SYS_O_RDWR O_RDWR
 typedef struct stat sysFSStat;
 typedef struct { u8 d_type, d_namlen; char d_name[256]; } sysFSDirent;
 s32 shim_open_dir(const char *path, s32 *fd);

@@ -2,10 +2,6 @@
 #include "shim.h"
 #undef netBind
 
-static u8 paired[0x4B8];
-/* The loader's way to call the XMB's functions needs the PS3; here the address is only a mark. */
-static u32 fake_table[2] = { 1, 2 };
-
 const char *on_ps3(const char *path)
 {
 	static char here[1024];
@@ -29,18 +25,6 @@ int fake_bind(int s, const struct sockaddr *a, socklen_t n)
 }
 
 void vshNotify(const char *text) { (void)text; }
-
-u32 *fake_premo_table(void) { return fake_table; }
-u64 vsh_call(u32 function, u64 a, u64 b)
-{
-	(void)b;
-	for (u32 i = 0; i < sizeof(paired); i++)
-		paired[i] = i * 7;
-	if (function != 2)
-		abort(); /* only the reading one may ever be called */
-	memcpy((void *)a, paired, sizeof(paired));
-	return 0;
-}
 
 u64 fake_syscall(u64 number, u64 a, u64 b, u64 c, u64 d, u64 e)
 {

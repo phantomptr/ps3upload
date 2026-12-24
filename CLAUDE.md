@@ -18,7 +18,8 @@ want PS3Upload to rely on them.
 - Never connect to 9021 to look for a PS3: other consoles' loaders take any connection as something
   to run. The loader says who it is on 9141.
 - Remote Play: `ps3upload-core/src/premo.rs`, `ps3upload-engine/src/play.rs`, `client/src/stream.ts`. Never
-  write to the PS3's settings (`xRegistry`, pairing) without the owner at the PS3.
+  write to the PS3's settings (`xRegistry`, pairing: `scripts/pair_ps3.py --pair`) without the owner at the PS3.
+  `tests/pretend_play.py`: the real engine, helper and plugin against console-testbed's pretend Remote Play, 50 s.
 - After changing `ps3/`, raise the `VERSION` in that program: only a newer one replaces what runs.
 - `tests/pretend_ps3.py`: the real engine against console-testbed's pretend PS3 (another project's, made
   from webMAN's source on its own). Run it after changing transfers; about 45 s.
