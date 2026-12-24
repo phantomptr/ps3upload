@@ -21,6 +21,7 @@ int fake_bind(int s, const struct sockaddr *a, socklen_t n)
 	here.sin_port = getenv("FAKE_PORT") ? htons(atoi(getenv("FAKE_PORT"))) : 0;
 	here.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
 	int r = bind(s, (struct sockaddr *)&here, sizeof(here));
+	listen(s, 8); /* before anybody hears of the port */
 	getsockname(s, (struct sockaddr *)&here, &len);
 	printf("port %d\n", ntohs(here.sin_port));
 	fflush(stdout);

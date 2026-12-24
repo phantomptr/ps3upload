@@ -4,7 +4,7 @@
 //! Remote Play ([`premo`]), which works only for a device that was paired with the PS3.
 //!
 //! The page sends seven bytes, a [`PadState`], whenever something changes. It gets text, `{"type": ...}`:
-//! `ready` once, then `reset` (the picture starts anew) or `error` (it is over); and binary: a kind (1
+//! `ready` once, then `reset` (the picture starts anew, also about every 20 s) or `error` (it is over); and binary: a kind (1
 //! picture, 2 a picture that needs no other before it, 3 sound), the PS3's clock (4 bytes), the data.
 
 use std::net::SocketAddr;
@@ -17,7 +17,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
-use tokio::time::{interval, sleep, timeout, MissedTickBehavior};
+use tokio::time::{interval, sleep, timeout, Instant, MissedTickBehavior};
 
 use crate::helper;
 use crate::store::Console;
@@ -32,6 +32,14 @@ const WAIT: Duration = Duration::from_secs(3);
 const STILL_HERE: Duration = Duration::from_secs(10);
 /// How often the PS3's Remote Play wants to hear from the controller.
 const PAD_EVERY: Duration = Duration::from_millis(16);
+/// Some PS3s damage the picture 20 to 45 s into every session. A new one starts clean, and is there in a
+/// fraction of a second.
+const RENEW: Duration = Duration::from_secs(19);
+/// The PS3 also hangs up when a game starts or ends; then it needs a moment.
+const COMES_BACK: u32 = 4;
+const COMES_BACK_WAIT: Duration = Duration::from_millis(700);
+/// A session that ends sooner than this did not work.
+const TOO_SHORT: Duration = Duration::from_secs(3);
 
 struct Plugin(BufReader<TcpStream>);
 
@@ -126,14 +134,42 @@ fn premo_port(c: &Console) -> u16 {
     }
 }
 
-async fn session(c: &Console, plugin: &mut Plugin) -> Result<Session, String> {
+/// A session with everything open.
+struct Live {
+    session: Session,
+    video: premo::Stream,
+    audio: premo::Stream,
+    pad: premo::Pad,
+}
+
+impl Live {
+    async fn open(at: SocketAddr, device: &Paired) -> Result<Self, PremoError> {
+        let session = Session::open(at, device, "PS3Upload").await?;
+        let streams = async {
+            Ok::<_, PremoError>((
+                session.video().await?,
+                session.audio().await?,
+                session.pad().await?,
+            ))
+        };
+        match streams.await {
+            Ok((video, audio, pad)) => Ok(Self { session, video, audio, pad }),
+            Err(e) => {
+                session.end().await;
+                Err(e)
+            }
+        }
+    }
+}
+
+async fn live(c: &Console, plugin: &mut Plugin) -> Result<(SocketAddr, Paired, Live), String> {
     let devices = plugin.paired().await?;
     let mut last = "No device is paired with this PS3 for Remote Play yet, so it does not show its picture here. The controller works".to_string();
     let at = address(&c.host, premo_port(c)).await?;
-    for device in &devices {
-        match Session::open(at, device, "PS3Upload").await {
-            Ok(session) => return Ok(session),
-            Err(e @ PremoError::NotRunning(_)) => return Err(e.to_string()),
+    for device in devices {
+        match Live::open(at, &device).await {
+            Ok(live) => return Ok((at, device, live)),
+            Err(e @ (PremoError::NotRunning(_) | PremoError::Busy)) => return Err(e.to_string()),
             Err(e) => last = e.to_string(),
         }
     }
@@ -163,33 +199,83 @@ fn message(out: Out) -> Option<Message> {
     }
 }
 
-/// Hands on what comes from the PS3 until it ends.
-async fn pump(mut stream: premo::Stream, to: mpsc::Sender<Out>) {
+/// Hands on what comes from the PS3 until it ends; says why.
+async fn pump(mut stream: premo::Stream, to: mpsc::Sender<Out>) -> String {
     loop {
         match stream.next().await {
             Ok(packet) => {
                 if to.send(Out::Packet(packet)).await.is_err() {
-                    return;
+                    return String::new();
                 }
             }
-            Err(e) => {
-                let _ = to.send(Out::Over(e.to_string())).await;
-                return;
-            }
+            Err(e) => return e.to_string(),
         }
     }
 }
 
-async fn premo_pad(mut pad: premo::Pad, state: watch::Receiver<PadState>, to: mpsc::Sender<Out>) {
+async fn premo_pad(mut pad: premo::Pad, state: watch::Receiver<PadState>) -> String {
     let mut every = interval(PAD_EVERY);
     every.set_missed_tick_behavior(MissedTickBehavior::Delay);
     loop {
         every.tick().await;
         let now = *state.borrow();
         if let Err(e) = pad.send(&now).await {
-            let _ = to.send(Out::Over(e.to_string())).await;
-            return;
+            return e.to_string();
         }
+    }
+}
+
+/// Plays one session after the other, until `state` has no sender any more or the PS3 does not come back.
+async fn keep_playing(
+    at: SocketAddr,
+    device: Paired,
+    mut now: Live,
+    state: watch::Receiver<PadState>,
+    to: mpsc::Sender<Out>,
+) {
+    let mut page = state.clone();
+    let gone = async { while page.changed().await.is_ok() {} };
+    tokio::pin!(gone);
+    let mut short = 0;
+    loop {
+        let start = Instant::now();
+        let mut work = JoinSet::new();
+        work.spawn(pump(now.video, to.clone()));
+        work.spawn(pump(now.audio, to.clone()));
+        work.spawn(premo_pad(now.pad, state.clone()));
+        let mut why = tokio::select! {
+            () = &mut gone => None,
+            () = sleep(RENEW) => Some(String::new()),
+            ended = work.join_next() => Some(ended.and_then(Result::ok).unwrap_or_default()),
+        };
+        work.shutdown().await;
+        now.session.end().await;
+        short = if start.elapsed() < TOO_SHORT { short + 1 } else { 0 };
+        let mut next = None;
+        for turn in 0..COMES_BACK {
+            if why.is_none() || short >= COMES_BACK {
+                break;
+            }
+            if turn > 0 || short > 0 {
+                sleep(COMES_BACK_WAIT).await;
+            }
+            // Not cut short when the page goes: a session nobody ends would keep the next one out.
+            match Live::open(at, &device).await {
+                Ok(live) => {
+                    next = Some(live);
+                    break;
+                }
+                Err(e) => why = Some(e.to_string()),
+            }
+        }
+        let Some(live) = next else {
+            if let Some(why) = why {
+                let _ = to.send(Out::Over(why)).await;
+            }
+            return;
+        };
+        now = live;
+        let _ = to.send(Out::Packet(Packet::Reset)).await;
     }
 }
 
@@ -200,34 +286,21 @@ pub async fn run(mut page: WebSocket, c: Console, picture: bool) {
         Ok(plugin) => plugin,
         Err(why) => return drop(page.send(over(why)).await),
     };
-    let (session, why) = match picture {
-        true => match session(&c, &mut plugin).await {
-            Ok(session) => (Some(session), None),
+    let (live, why) = match picture {
+        true => match live(&c, &mut plugin).await {
+            Ok(live) => (Some(live), None),
             Err(why) => (None, Some(why)),
         },
         false => (None, None),
     };
     let (out, mut from_ps3) = mpsc::channel(64);
     let (state, watched) = watch::channel(PAD_AT_REST);
-    let mut work = JoinSet::new();
-    if let Some(s) = &session {
-        let streams =
-            async { Ok::<_, PremoError>((s.video().await?, s.audio().await?, s.pad().await?)) };
-        match streams.await {
-            Ok((video, audio, pad)) => {
-                work.spawn(pump(video, out.clone()));
-                work.spawn(pump(audio, out.clone()));
-                work.spawn(premo_pad(pad, watched, out.clone()));
-            }
-            Err(e) => {
-                s.end().await;
-                return drop(page.send(over(e.to_string())).await);
-            }
-        }
-    }
+    let own_pad = live.is_none();
+    let playing = live.map(|(at, device, live)| {
+        tokio::spawn(keep_playing(at, device, live, watched, out.clone()))
+    });
     // While the PS3 sends its picture it takes the controller from there.
-    let own_pad = session.is_none();
-    let ready = json!({ "type": "ready", "picture": session.is_some(), "why": why });
+    let ready = json!({ "type": "ready", "picture": !own_pad, "why": why });
     if page.send(Message::Text(ready.to_string().into())).await.is_ok() {
         let mut still_here = interval(STILL_HERE);
         loop {
@@ -262,8 +335,8 @@ pub async fn run(mut page: WebSocket, c: Console, picture: bool) {
         }
     }
     // The plugin lets go of every button when we hang up.
-    work.shutdown().await;
-    if let Some(s) = session {
-        s.end().await;
+    drop((state, from_ps3));
+    if let Some(playing) = playing {
+        let _ = playing.await;
     }
 }

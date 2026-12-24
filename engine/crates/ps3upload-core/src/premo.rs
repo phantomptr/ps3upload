@@ -2,8 +2,14 @@
 //! one long answer each for picture and sound, and one long request for the controller.
 //!
 //! Written from the protocol notes of PsOldRemotePlay (https://github.com/Netoaltevir00/PsOldRemotePlay),
-//! which found it in the firmware and in the old Open Remote Play program. **Never tried on a PS3.**
-//! It needs a device the PS3 knows ([`Paired`]); making one is the open question (docs/LOADERS.md).
+//! which found it in the firmware and in the old Open Remote Play program, and from what
+//! https://github.com/jamiejones85/ps3-remote-play learned on a real PS3 (facts only, no code):
+//! - no session without a search ("SRCH" over UDP) just before it
+//! - the good-bye must be signed, or the session stays and the next one is refused
+//! - the first requests for picture and sound are often dropped
+//! - some PS3s damage the picture 20 to 45 s into every session; a new session starts clean
+//!
+//! **This client itself was never tried on a PS3.** It needs a device the PS3 knows ([`Paired`]).
 
 use std::io;
 use std::net::SocketAddr;
@@ -13,20 +19,25 @@ use aes::cipher::{Block, BlockCipherDecrypt, BlockCipherEncrypt, KeyInit};
 use aes::Aes128;
 use thiserror::Error;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::net::TcpStream;
-use tokio::time::timeout;
+use tokio::net::{TcpStream, UdpSocket};
+use tokio::time::{sleep, timeout};
 
 pub const PORT: u16 = 9293;
 const WAIT: Duration = Duration::from_secs(10);
 /// The picture stands still, but packets keep coming; nothing at all for this long is an end.
 const SILENCE: Duration = Duration::from_secs(15);
+/// How often a search is sent, and how long each waits for its answer.
+const SEARCHES: u32 = 6;
+const SEARCH_WAIT: Duration = Duration::from_millis(500);
+/// Requests for picture and sound that are dropped are sent again.
+const STREAM_TRIES: u32 = 4;
+const STREAM_AGAIN: Duration = Duration::from_secs(1);
 const MAX_HEADER: u64 = 16 * 1024;
 const MAX_CHUNK: usize = 1 << 20;
 const PACKET_HEADER: usize = 32;
 /// After this many states of the controller the PS3 answers and wants a new request.
 const PAD_BATCH: u32 = 60;
 const PAD_SIZE: usize = 128;
-const PAD_ANSWER: usize = 80;
 
 const KEY_MASK: [u8; 16] = [
     0xD1, 0xB2, 0x12, 0xEB, 0x73, 0x86, 0x6C, 0x7B, 0x12, 0xA7, 0x5E, 0x0C, 0x04, 0xC6, 0xB8, 0x91,
@@ -50,6 +61,10 @@ pub enum PremoError {
     Timeout,
     #[error("The PS3 does not know this computer as a Remote Play device")]
     NotPaired,
+    #[error(
+        "The PS3 still plays with another device. End Remote Play on the PS3 and open it again"
+    )]
+    Busy,
     #[error("The PS3 refused: {0}")]
     Refused(String),
     #[error("The PS3 sent something PS3Upload does not understand: {0}")]
@@ -57,6 +72,10 @@ pub enum PremoError {
 }
 
 type Result<T> = std::result::Result<T, PremoError>;
+
+/// The PS3's reasons for a 403.
+const REASON_BUSY: &str = "80029840";
+const REASON_NOT_SEARCHED: &str = "80029841";
 
 /// What the PS3 and a paired device share.
 #[derive(Clone, PartialEq, Eq)]
@@ -171,7 +190,7 @@ impl Answer {
         loop {
             let mut line = String::new();
             if limited.read_line(&mut line).await? == 0 {
-                return Err(PremoError::Protocol("an answer without an end"));
+                return Err(PremoError::Io(io::ErrorKind::UnexpectedEof.into()));
             }
             let line = line.trim_end();
             if line.is_empty() {
@@ -197,13 +216,12 @@ impl Answer {
     }
 
     fn ok(self) -> Result<Self> {
+        let reason = self.get("PREMO-Application-Reason").unwrap_or_default();
         match self.code {
             200 => Ok(self),
-            403 => Err(PremoError::NotPaired),
-            code => {
-                let reason = self.get("PREMO-Application-Reason").unwrap_or_default();
-                Err(PremoError::Refused(format!("{code} {reason}").trim().into()))
-            }
+            403 if reason.eq_ignore_ascii_case(REASON_BUSY) => Err(PremoError::Busy),
+            403 if !reason.eq_ignore_ascii_case(REASON_NOT_SEARCHED) => Err(PremoError::NotPaired),
+            code => Err(PremoError::Refused(format!("{code} {reason}").trim().into())),
         }
     }
 }
@@ -214,6 +232,8 @@ pub struct Session {
     id: String,
     keys: Keys,
     auth: String,
+    /// The good-bye has a signature of its own.
+    end_auth: String,
     pub video_codec: String,
     pub audio_codec: String,
     pub resolution: String,
@@ -234,16 +254,38 @@ async fn request(at: SocketAddr, head: &str) -> Result<(BufReader<TcpStream>, An
     .map_err(|_| PremoError::Timeout)?
 }
 
+/// Changes the key for the signature of the good-bye.
+const END_MARK: [u8; 4] = [b's', b'e', b's', 0x84];
+
 const AGENT: &str = "User-Agent: premo/1.0.0 libhttp/1.0.0\r\n";
+
+/// Looks for Remote Play as a device does. The PS3 lets nobody in that did not. Whether it answered does
+/// not matter here: the session shows what is wrong.
+async fn search(at: SocketAddr) -> io::Result<()> {
+    let any: SocketAddr =
+        if at.is_ipv4() { ([0, 0, 0, 0], 0).into() } else { ([0u16; 8], 0).into() };
+    let socket = UdpSocket::bind(any).await?;
+    socket.connect(at).await?;
+    let mut answer = [0; 1024];
+    for _ in 0..SEARCHES {
+        socket.send(b"SRCH").await?;
+        // An error: nothing listens there.
+        if let Ok(got) = timeout(SEARCH_WAIT, socket.recv(&mut answer)).await {
+            if answer[..got?].starts_with(b"RESP") {
+                break;
+            }
+        }
+    }
+    Ok(())
+}
 
 impl Session {
     pub async fn open(at: SocketAddr, paired: &Paired, name: &str) -> Result<Self> {
+        let _ = search(at).await;
         let head = format!(
             "GET /sce/premo/session HTTP/1.1\r\nHost: {at}\r\n{AGENT}PREMO-PSPID: {}\r\n\
-             PREMO-Version: 0.3\r\nPREMO-Mode: PREMO\r\nPREMO-Platform-Info: {}\r\nPREMO-UserName: {}\r\n\
-             PREMO-Trans: capable\r\nPREMO-Video-Codec-Ability: AVC,AVC/CAVLC\r\nPREMO-Video-Resolution: 480x272\r\n\
-             PREMO-Video-Bitrate: 1024000\r\nPREMO-Video-Framerate: 30\r\nPREMO-Audio-Codec-Ability: M4A\r\n\
-             PREMO-Audio-Bitrate: 128000\r\nConnection: close\r\n\r\n",
+             PREMO-Version: 0.3\r\nPREMO-Mode: PREMO\r\nPREMO-Platform-Info: {}\r\nPREMO-Pad-Info: PSP-Pad\r\n\
+             PREMO-UserName: {}\r\nPREMO-Trans: capable\r\nConnection: close\r\n\r\n",
             base64(&paired.id),
             paired.platform().0,
             base64(name.as_bytes()),
@@ -257,10 +299,13 @@ impl Session {
             return Err(PremoError::Protocol("no session number"));
         }
         let keys = Keys::new(paired, &nonce);
+        let mut end = paired.clone();
+        (0..4).for_each(|i| end.key[i] ^= END_MARK[i]);
         Ok(Self {
             at,
             id,
             auth: keys.auth(&paired.mac),
+            end_auth: Keys::new(&end, &nonce).auth(&paired.mac),
             keys,
             video_codec: text("PREMO-Video-Codec", "AVC"),
             audio_codec: text("PREMO-Audio-Codec", "M4A"),
@@ -275,9 +320,17 @@ impl Session {
              PREMO-Auth: {}\r\nSessionID: {}\r\nConnection: Keep-Alive\r\n\r\n",
             self.at, self.auth, self.id
         );
-        let (stream, answer) = request(self.at, &head).await?;
-        answer.ok()?;
-        Ok(Stream { stream, keys: self.keys.clone() })
+        for turn in 1.. {
+            match request(self.at, &head).await {
+                Ok((stream, answer)) => {
+                    answer.ok()?;
+                    return Ok(Stream { stream, keys: self.keys.clone() });
+                }
+                Err(e) if turn == STREAM_TRIES => return Err(e),
+                Err(_) => sleep(STREAM_AGAIN).await,
+            }
+        }
+        unreachable!()
     }
 
     pub async fn video(&self) -> Result<Stream> {
@@ -295,9 +348,6 @@ impl Session {
     }
 
     pub async fn pad(&self) -> Result<Pad> {
-        let connect = timeout(WAIT, TcpStream::connect(self.at)).await;
-        let stream = connect.map_err(|_| PremoError::Timeout)??;
-        stream.set_nodelay(true)?;
         let head = format!(
             "POST /sce/premo/session/pad HTTP/1.1\r\n{AGENT}Host: {}\r\nPREMO-Pad-Index: 1\r\n\
              SessionID: {}\r\nConnection: Keep-Alive\r\nContent-Length: {}\r\n\r\n",
@@ -306,15 +356,16 @@ impl Session {
             PAD_BATCH as usize * PAD_SIZE
         );
         let start = tokio::time::Instant::now();
-        Ok(Pad { stream, head, sent: 0, events: 0, last: [0; 7], start })
+        let stream = Pad::connect(self.at).await?;
+        Ok(Pad { at: self.at, stream, head, sent: 0, events: 0, last: [0; 7], start })
     }
 
     /// Says good-bye, so that the PS3 is free for the next one.
     pub async fn end(&self) {
         let head = format!(
             "GET /sce/premo/session/ctrl HTTP/1.1\r\nHost: {}\r\n{AGENT}Mode: session-term\r\n\
-             SessionID: {}\r\nConnection: close\r\n\r\n",
-            self.at, self.id
+             PREMO-Auth: {}\r\nSessionID: {}\r\nConnection: close\r\n\r\n",
+            self.at, self.end_auth, self.id
         );
         let _ = timeout(Duration::from_secs(2), request(self.at, &head)).await;
     }
@@ -348,7 +399,9 @@ impl Stream {
             }
             let length = usize::from(u16::from_be_bytes([chunk[16], chunk[17]]));
             let mut data = chunk.split_off(PACKET_HEADER);
-            data.truncate(length);
+            if length > 0 {
+                data.truncate(length);
+            }
             Ok(open_packet(&chunk, data, &self.keys))
         })
         .await
@@ -424,6 +477,7 @@ pub type PadState = [u8; 7];
 pub const PAD_AT_REST: PadState = [0, 0, 0, 0x80, 0x80, 0x80, 0x80];
 
 pub struct Pad {
+    at: SocketAddr,
     stream: TcpStream,
     head: String,
     sent: u32,
@@ -433,20 +487,45 @@ pub struct Pad {
 }
 
 impl Pad {
-    /// Sends the state now; to be called some 30 to 60 times a second, changed or not.
+    async fn connect(at: SocketAddr) -> Result<TcpStream> {
+        let connect = timeout(WAIT, TcpStream::connect(at)).await;
+        let stream = connect.map_err(|_| PremoError::Timeout)??;
+        stream.set_nodelay(true)?;
+        Ok(stream)
+    }
+
+    /// Sends the state now; to be called some 30 to 60 times a second, changed or not. The PS3 hangs up
+    /// here now and then while the picture goes on, so a broken connection is made once more.
     pub async fn send(&mut self, state: &PadState) -> Result<()> {
+        // A press of the PS button is one packet of its own; then it counts as let go.
+        let home = state[2] != 0 && self.last[2] == 0;
+        if *state != self.last {
+            (self.last, self.events) = (*state, self.events.wrapping_add(1));
+        }
+        let ticks = (self.start.elapsed().as_millis() / 16) as u32;
+        let packet = if home { home_packet() } else { pad_packet(state, ticks, self.events) };
+        if self.put(&packet).await.is_ok() {
+            return Ok(());
+        }
+        self.stream = Self::connect(self.at).await?;
+        self.sent = 0;
+        self.put(&packet).await
+    }
+
+    async fn put(&mut self, packet: &[u8]) -> Result<()> {
         timeout(WAIT, async {
             if self.sent.is_multiple_of(PAD_BATCH) {
                 if self.sent > 0 {
-                    self.stream.read_exact(&mut [0; PAD_ANSWER]).await?;
+                    // Its head and what it says it has, however long.
+                    let mut answer = BufReader::new(&mut self.stream);
+                    let length = Answer::read(&mut answer).await?;
+                    let length = length.get("Content-Length").and_then(|l| l.parse().ok());
+                    let mut body = answer.take(length.unwrap_or(0));
+                    tokio::io::copy(&mut body, &mut tokio::io::sink()).await?;
                 }
                 self.stream.write_all(self.head.as_bytes()).await?;
             }
-            if *state != self.last {
-                (self.last, self.events) = (*state, self.events.wrapping_add(1));
-            }
-            let ticks = (self.start.elapsed().as_millis() / 16) as u32;
-            self.stream.write_all(&pad_packet(state, ticks, self.events)).await?;
+            self.stream.write_all(packet).await?;
             self.sent = self.sent.wrapping_add(1);
             Ok(())
         })
@@ -457,8 +536,8 @@ impl Pad {
 
 fn pad_packet(state: &PadState, ticks: u32, event: u32) -> [u8; PAD_SIZE] {
     let mut b = [0u8; PAD_SIZE];
-    let [first, second, ps, lx, ly, rx, ry] = *state;
-    (b[1], b[3], b[5], b[7]) = (u8::from(ps != 0), 0x74, first, second);
+    let [first, second, _, lx, ly, rx, ry] = *state;
+    (b[3], b[5], b[7]) = (0x74, first, second);
     (b[9], b[11], b[13], b[15]) = (rx, ry, lx, ly);
     [0x28, 0x2A, 0x2C, 0x2E].iter().for_each(|at| b[*at] = 2);
     b[0x40..0x44].copy_from_slice(&ticks.to_be_bytes());
@@ -467,8 +546,19 @@ fn pad_packet(state: &PadState, ticks: u32, event: u32) -> [u8; PAD_SIZE] {
     b
 }
 
+/// The PS button, as a PSP sends it: nothing else is pressed, and it has no time and no number.
+fn home_packet() -> [u8; PAD_SIZE] {
+    let mut b = [0u8; PAD_SIZE];
+    (b[1], b[3], b[0x51]) = (1, 0x74, 1);
+    [9, 11, 13, 15].iter().for_each(|at| b[*at] = 0x80);
+    b
+}
+
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::SeqCst};
+    use std::sync::Arc;
+
     use super::*;
     use tokio::net::TcpListener;
 
@@ -499,13 +589,43 @@ mod tests {
         [format!("{:06x}\r\n", p.len()).as_bytes(), &p, b"\r\n"].concat()
     }
 
+    #[derive(Default)]
+    struct Seen {
+        searched: AtomicBool,
+        videos: AtomicU32,
+        ended: AtomicBool,
+    }
+
+    async fn start() -> (SocketAddr, Arc<Seen>) {
+        loop {
+            let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let at = l.local_addr().unwrap();
+            let Ok(udp) = UdpSocket::bind(at).await else { continue };
+            let seen = Arc::new(Seen::default());
+            tokio::spawn(pretend_ps3(l, seen.clone()));
+            let known = seen.clone();
+            tokio::spawn(async move {
+                let mut b = [0; 64];
+                loop {
+                    let (n, from) = udp.recv_from(&mut b).await.unwrap();
+                    assert_eq!(&b[..n], b"SRCH");
+                    known.searched.store(true, SeqCst);
+                    udp.send_to(&[&b"RESP"[..], &[0; 140]].concat(), from).await.unwrap();
+                }
+            });
+            return (at, seen);
+        }
+    }
+
     /// A PS3 as the notes describe it.
-    async fn pretend_ps3(listener: TcpListener) {
+    async fn pretend_ps3(listener: TcpListener, seen: Arc<Seen>) {
         let nonce = *b"a fresh start...";
         let keys = Keys::new(&PAIRED, &nonce);
+        let good_bye = Paired { key: *b"\x12E\0\xecared secret!", ..PAIRED };
+        let good_bye = Keys::new(&good_bye, &nonce).auth(&PAIRED.mac);
         loop {
             let (stream, _) = listener.accept().await.unwrap();
-            let keys = keys.clone();
+            let (keys, seen, good_bye) = (keys.clone(), seen.clone(), good_bye.clone());
             tokio::spawn(async move {
                 let mut s = BufReader::new(stream);
                 let mut head = String::new();
@@ -516,6 +636,18 @@ mod tests {
                 let proven = head.contains(&format!("PREMO-Auth: {}\r\n", keys.auth(&PAIRED.mac)));
                 let path = head.split(' ').nth(1).unwrap().to_string();
                 match path.as_str() {
+                    "/sce/premo/session" if !seen.searched.swap(false, SeqCst) => {
+                        let no =
+                            "HTTP/1.1 403 Forbidden\r\nPREMO-Application-Reason: 80029841\r\n\r\n";
+                        s.write_all(no.as_bytes()).await.unwrap();
+                    }
+                    "/sce/premo/session/ctrl" if head.contains(&good_bye) => {
+                        seen.ended.store(true, SeqCst);
+                        s.write_all(b"HTTP/1.1 200 OK\r\n\r\n").await.unwrap();
+                    }
+                    // The first one is dropped.
+                    "/sce/premo/session/video"
+                        if proven && seen.videos.fetch_add(1, SeqCst) == 0 => {}
                     "/sce/premo/session" if known => {
                         let ok = format!("HTTP/1.1 200 OK\r\nSessionID: 0123\r\nPREMO-Nonce: {}\r\nPREMO-Exec-Mode: VSH\r\n\r\n", base64(&nonce));
                         s.write_all(ok.as_bytes()).await.unwrap();
@@ -561,7 +693,12 @@ mod tests {
                                 s.read_exact(&mut p).await.unwrap();
                                 assert_eq!((p[3], p[7], p[13], p[0x51]), (0x74, 0x40, 0x10, 1));
                             }
-                            s.write_all(&[1; 80]).await.unwrap();
+                            if round == 1 {
+                                return; // it hangs up, and gets a new connection
+                            }
+                            s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nabc")
+                                .await
+                                .unwrap();
                         }
                     }
                     _ => s.write_all(b"HTTP/1.1 403 Forbidden\r\n\r\n").await.unwrap(),
@@ -572,9 +709,7 @@ mod tests {
 
     #[tokio::test]
     async fn plays() {
-        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let at = l.local_addr().unwrap();
-        tokio::spawn(pretend_ps3(l));
+        let (at, seen) = start().await;
         let s = Session::open(at, &PAIRED, "Mac").await.unwrap();
         assert_eq!((s.mode.as_str(), s.resolution.as_str()), ("VSH", "480x272"));
 
@@ -599,19 +734,26 @@ mod tests {
         for _ in 0..150 {
             pad.send(&[0, 0x40, 0, 0x10, 0x80, 0x80, 0x80]).await.unwrap();
         }
+        s.end().await;
+        assert!(seen.ended.load(SeqCst));
     }
 
     #[tokio::test]
     async fn a_stranger_is_refused() {
-        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let at = l.local_addr().unwrap();
-        tokio::spawn(pretend_ps3(l));
+        let (at, _) = start().await;
         let other = Paired { id: [0; 16], ..PAIRED };
         assert!(matches!(Session::open(at, &other, "x").await, Err(PremoError::NotPaired)));
         // The right name with the wrong key gets a session, but no picture.
         let other = Paired { key: [0; 16], ..PAIRED };
         let s = Session::open(at, &other, "x").await.unwrap();
         assert!(matches!(s.video().await, Err(PremoError::NotPaired)));
+    }
+
+    #[test]
+    fn the_ps_button_is_a_packet_of_its_own() {
+        let b = home_packet();
+        assert_eq!((b[1], b[3], b[9], b[15], b[0x51], b[0x28]), (1, 0x74, 0x80, 0x80, 1, 0));
+        assert_eq!(pad_packet(&[0, 0, 1, 1, 2, 3, 4], 5, 6)[1], 0);
     }
 
     #[test]
