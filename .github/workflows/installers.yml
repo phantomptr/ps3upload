@@ -1,0 +1,93 @@
+name: installers
+
+# Builds PS3Upload.pkg with the pinned SDK, and the app for every system with the PS3 parts inside. Publishes
+# nothing: the files are on the run's page for a week. By hand: gh workflow run installers.yml
+#
+# The apps are not signed: macOS and Windows warn when one is opened for the first time.
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  ps3:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: PS3_SDK_DIR="$HOME/ps3dev" scripts/install-ps3-sdk.sh
+      - run: |
+          export PS3DEV="$HOME/ps3dev" PSL1GHT="$HOME/ps3dev"
+          export PATH="$PATH:$PS3DEV/bin:$PS3DEV/ppu/bin"
+          make -C ps3
+          (cd ps3/dist && sha256sum *)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ps3
+          path: ps3/dist
+          if-no-files-found: error
+          retention-days: 7
+
+  app:
+    needs: ps3
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: mac-arm64, os: macos-15, target: aarch64-apple-darwin, bundles: dmg }
+          - { name: mac-x64, os: macos-15, target: x86_64-apple-darwin, bundles: dmg }
+          - { name: linux-x64, os: ubuntu-24.04, target: x86_64-unknown-linux-gnu, bundles: "appimage,deb" }
+          - { name: windows-x64, os: windows-2025, target: x86_64-pc-windows-msvc, bundles: nsis }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+        working-directory: client
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ps3
+          path: ps3/dist
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf file
+      - run: rustup target add ${{ matrix.target }}
+        working-directory: client/src-tauri
+      - run: npm ci
+      - run: npx tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
+      # The app without them would work with webMAN only, and nobody would notice before a user does.
+      - name: The PS3 parts are inside
+        run: |
+          cat > inside.py <<'P'
+          import pathlib, sys
+          exe = next(p for p in pathlib.Path("src-tauri/target", sys.argv[1], "release").iterdir() if p.name in ("ps3upload-desktop", "ps3upload-desktop.exe"))
+          app = exe.read_bytes()
+          for name in ("helper.sprx", "play.sprx", "loader.sprx"):
+              assert pathlib.Path("../ps3/dist", name).read_bytes() in app, f"{name} is not in {exe}"
+          P
+          python3 inside.py ${{ matrix.target }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ matrix.name }}
+          path: |
+            client/src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
+            client/src-tauri/target/${{ matrix.target }}/release/bundle/deb/*.deb
+            client/src-tauri/target/${{ matrix.target }}/release/bundle/appimage/*.AppImage
+            client/src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*.exe
+          if-no-files-found: error
+          retention-days: 7
