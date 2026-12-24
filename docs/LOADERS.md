@@ -1,0 +1,76 @@
+# Running our own programs on a PS3
+
+Research of 2026-12-24, read from source code: webMAN MOD d61ff32, Cobra 8.5 608ac4a (4.93 PEX),
+PS3LoadPlugin 1775bda, PS3LoadX bac7dde, PSL1GHT a443fc5. **Nothing here was run on a PS3 yet.**
+
+## The kinds of program
+
+| Kind | Runs | Like on PS4/PS5 |
+|---|---|---|
+| SELF / EBOOT.BIN | In front, one at a time; the XMB waits behind it | An app or game |
+| SPRX (VSH plugin) | In the background inside the XMB, also during games. Slots 1-6, webMAN takes one | A payload that stays (our helpers) |
+| Kernel payload | In the kernel, through Cobra (`RUN_PAYLOAD`) or `boot_plugins_kernel.txt` (5) | kstuff-like. A mistake can stop the PS3 from starting. Not needed |
+
+There is no program that runs beside a game as a process of its own, as `elfldr` starts them.
+
+## Ways to load
+
+| Way | Needs | Verdict |
+|---|---|---|
+| **A. FTP + webMAN commands** | webMAN with PKG Launcher (its installer brings it), the "app_home/PS3_GAME" icon | **First.** Nothing of ours on the PS3 |
+| B. PS3LoadPlugin, TCP 4299 | A plugin; needs webMAN too, and uses way A inside | Works with the `ps3load` tool. Version 0.5; its fixes of 2026-12-10 are not in the release. Building it needs Sony's SDK |
+| C. PS3LoadX, TCP 4299 | An app that must be open | Fallback. Starts the SELF itself, so no PKG Launcher |
+| D. Package | Nothing | For finished apps: install once, then start it (`/play.ps3<TITLEID>`) |
+| **E. Our own plugin** | Built with PSL1GHT (`templates/vsh-plugin`) | **Second.** The real "elfldr" |
+| F. webMAN `/loadprx.ps3<file>.sprx` | webMAN, not the lite edition | How E gets started and tried without a restart |
+| G. Sony's Target Manager (DEX) | Sony's own SDK | Not for us: we cannot ship or ask for it |
+
+### Way A, step by step
+
+What PS3LoadPlugin does from inside, done from the computer:
+
+1. Upload to `/dev_hdd0/tmp/ps3upload/<name>.self` (the ending matters).
+2. `/xmb.ps3$exit` if something runs, then wait until webMAN reports the XMB.
+3. `/mount.ps3/unmount`, then `/app_home.ps3`.
+4. `/mount.ps3/dev_hdd0/tmp/ps3upload/<name>.self`
+
+webMAN writes the path into `/dev_hdd0/game/PKGLAUNCH/USRDIR/launch.txt` and starts PKG Launcher,
+which starts the SELF (`mount_misc.h`, `pkglaunch/main.c`).
+
+- Check first, over FTP: `/dev_hdd0/game/PKGLAUNCH` exists and `category_game.xml` contains
+  `seg_gamedebug`. Without the second webMAN does nothing and says nothing.
+- Sign with PSL1GHT's `make_self`. PKG Launcher's notes promise "retail" SELFs only.
+- No arguments get through. PS3LoadPlugin waits 5 s and tries again while the XMB is still shown.
+
+### Way E: what our plugin would do
+
+Listen on one port, take a file in pieces, check it, start it, and answer whether it started, which
+none of the others does. Speak the `ps3load` format too (`HAXX`, version, argument length, size,
+uncompressed size, zlib data, big-endian), so existing tools work. Later: forward the program's
+messages, or faster file transfer.
+
+From PSL1GHT's `PRX.md`, all learned on real consoles:
+- Sign it (`make_sprx`) and pad it (`--pad`). A fake-signed one shut a PS3 down.
+- No newlib; use the XMB's own library. `module_start` must return at once; work in a thread.
+- Load it by hand first (F). In `boot_plugins.txt` it starts at every boot, so a crash there comes
+  back every time.
+- Whoever reaches the port runs code on the PS3: accept only computers the owner allowed.
+
+## If a plugin stops the PS3 from starting
+
+- Start in the PS3's recovery menu (safe mode): Evilnat's Cobra then renames `boot_plugins.txt` to
+  `.bak` by itself (`modulespatch.c`).
+- Or hold Select + L3 + L2 + R2 on the XMB in the first minute: webMAN deletes the list.
+- `/dev_usb000/boot_plugins.txt` is read before the one on the internal drive: a USB stick with a
+  harmless list wins.
+
+## webMAN that comes with the firmware
+
+Cobra 8.5 first tries `/dev_flash/vsh/module/webftp_server.sprx`, before `boot_plugins.txt`. Its
+comment speaks of a switch that turns this on; where the switch is was not found. It is not running
+on the owner's PS3. A flash copy brings no PKG Launcher, so way A needs the installer anyway.
+
+## Tools
+
+- SDK for this Mac, ready built: github.com/ps3dev/ps3dev releases, `ps3dev-macos-ARM64.tar.gz`
+  (192 MB, nightly 2026-12-18).
