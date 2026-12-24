@@ -72,5 +72,15 @@ on the owner's PS3. A flash copy brings no PKG Launcher, so way A needs the inst
 
 ## Tools
 
-- SDK for this Mac, ready built: github.com/ps3dev/ps3dev releases, `ps3dev-macos-ARM64.tar.gz`
-  (192 MB, nightly 2026-12-18).
+- `scripts/install-ps3-sdk.sh` installs the open SDK (GCC 13.2, PSL1GHT; pinned nightly 2026-12-18)
+  in `/opt/ps3dev` or `~/opt/ps3dev`. Done on the owner's Mac and Ubuntu PC on 2026-12-24: both
+  built `ps3/hello` and PSL1GHT's VSH plugin template. Neither result has run on a PS3.
+- `ps3/hello`: writes `/dev_hdd0/tmp/ps3upload-hello.txt` and ends, so that a test of "send and run"
+  can be checked by reading a file.
+
+## File formats
+
+The compiler makes an ELF (64-bit, big-endian PowerPC). The PS3 starts it as a SELF, which is that ELF
+in a signed container (it begins with `SCE\0`); a plugin is a PRX in the same container, a SPRX. The SDK
+makes both on the computer (`make_self`, `make_sprx`). A loader of ours could take a plain ELF by
+signing it on the computer first.

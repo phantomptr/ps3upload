@@ -10,3 +10,9 @@ client/src-tauri/icons/ios/
 .claude/
 /output/
 .playwright-mcp/
+/ps3/**/build/
+*.elf
+*.self
+*.sprx
+*.prx
+*.o
