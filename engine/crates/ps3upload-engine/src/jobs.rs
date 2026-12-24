@@ -67,11 +67,14 @@ pub struct Part {
     /// It is complete and was about to get its real name.
     #[serde(default)]
     pub complete: bool,
+    /// How much of it there was when the transfer stopped, to show while it is paused.
+    #[serde(default)]
+    pub have: u64,
 }
 
 impl Part {
     pub fn new(file: usize, path: String) -> Self {
-        Self { file, path, broken: false, complete: false }
+        Self { file, path, broken: false, complete: false, have: 0 }
     }
 }
 
@@ -223,6 +226,9 @@ impl Handle {
         let running = job.status == Status::Running;
         let files = job.plan.as_ref().map(|p| p.files.as_slice()).unwrap_or_default();
         let total = job.total();
+        // A broken one may be gone from the PS3.
+        let part = job.part.as_ref().filter(|p| !p.broken).map_or(0, |p| p.have);
+        let unfinished = if running { live.file_bytes } else { part };
         View {
             id: job.id.clone(),
             kind: job.kind,
@@ -239,7 +245,7 @@ impl Handle {
             skipped: job.skipped,
             links: job.plan.as_ref().map_or(0, |p| p.links),
             bytes_total: total,
-            bytes_done: (job.bytes_done + live.file_bytes).min(total),
+            bytes_done: (job.bytes_done + unfinished).min(total),
             current: live.current.clone().filter(|_| running),
             bytes_per_second: running.then(|| live.rate()).flatten(),
         }

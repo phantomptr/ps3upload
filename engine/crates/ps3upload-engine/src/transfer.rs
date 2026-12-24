@@ -93,7 +93,8 @@ pub async fn run(handle: &Handle, consoles: &Consoles) -> (Status, Option<String
             Err(stop) => stop,
         };
         // What was counted for the unfinished file is counted again when it goes on.
-        handle.live.lock().unwrap().file_bytes = 0;
+        let have = std::mem::take(&mut handle.live.lock().unwrap().file_bytes);
+        handle.edit(|j| j.part.iter_mut().for_each(|p| p.have = have));
         match stop {
             Stop::Paused => return (Status::Paused, None),
             Stop::Cancelled => return (Status::Cancelled, clean_up(handle, &console).await),

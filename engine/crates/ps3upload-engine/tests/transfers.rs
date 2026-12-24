@@ -154,6 +154,7 @@ async fn pauses_and_goes_on_where_it_was() {
     rig.until(&id, |v| v.bytes_done > 2_000_000).await;
     rig.queue.pause(&id).unwrap();
     rig.until(&id, |v| v.status == Status::Paused).await;
+    assert!(rig.queue.get(&id).unwrap().view().bytes_done > 2_000_000);
     // The old file is untouched until the new one is complete.
     assert_eq!(rig.on_ps3(PKG), b"the old one");
     rig.restart();

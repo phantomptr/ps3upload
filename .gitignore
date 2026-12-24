@@ -7,3 +7,4 @@ client/src-tauri/gen/
 .env*
 .claude/
 /output/
+.playwright-mcp/
