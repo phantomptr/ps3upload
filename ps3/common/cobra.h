@@ -36,7 +36,7 @@ static inline s32 cobra_plugin_info(u32 slot, char *name, char *path)
 /* The slot of the plugin that was loaded from `path`, or 0. */
 static inline u32 cobra_find_plugin(const char *path)
 {
-	static char name[64], file[512];
+	char name[64], file[512]; /* not static: two threads may ask */
 	u32 slot;
 
 	for (slot = COBRA_FIRST_SLOT; slot <= COBRA_LAST_SLOT; slot++) {

@@ -30,7 +30,7 @@
 #include <vsh/plugin.h>
 #include <vsh/vsh.h>
 
-#define VERSION "0.0.3"
+#define VERSION "0.0.4"
 #define PORT 9142
 #define STEP_MS 250
 
@@ -177,7 +177,7 @@ static void do_pad(const char *text)
 /* The PS3's video memory as the XMB sees it, and where the XMB keeps the place of the picture it shows (both
  * as webMAN MOD uses them for its screenshots). */
 #define VIDEO 0xC0000000u
-#define VIDEO_SIZE 0x10000000u
+#define VIDEO_SIZE 0x0FE00000u
 #define SHOWN_AT 0x60201104u
 #define WIDEST 640
 #define ROWS 8
@@ -228,13 +228,14 @@ static int screen_begin(s32 s)
 static int screen_go_on(s32 s)
 {
 	static u16 points[ROWS * 720];
+	int shown = vshmain_get_running_mode() == VSH_RUNNING_XMB; /* a game started meanwhile has that memory */
 	u32 n = 0, i, x;
 
 	for (i = 0; i < ROWS && picture.row < picture.height; i++, picture.row++) {
 		u32 at = picture.start + picture.row * picture.step * picture.pitch;
 
 		for (x = 0; x < picture.width; x++, at += picture.step * 4) {
-			u32 c = MEMORY(at);
+			u32 c = shown ? MEMORY(at) : 0;
 
 			points[n++] = htons((c >> 8 & 0xF800) | (c >> 5 & 0x07E0) | (c >> 3 & 0x001F));
 		}
@@ -499,11 +500,17 @@ static int put_device(u32 slot, u8 now[FIELDS][16])
 	return 0;
 }
 
-static void change(s32 s, u32 slot, u8 now[FIELDS][16])
+/* `id`: the device that must be in this place; NULL: none. */
+static int is_as_expected(u32 slot, const u8 *id)
+{
+	return id ? is_used(slot) && known(slot, TYPE) && memcmp(id, devices[slot].value[ID], 16) == 0 : is_free(slot);
+}
+
+static void change(s32 s, u32 slot, const u8 *id, u8 now[FIELDS][16])
 {
 	static u8 before[FIELDS][16];
 	static u32 at[FIELDS];
-	char line[96];
+	char line[200];
 	u32 copy = copy_settings();
 	int r;
 
@@ -511,16 +518,24 @@ static void change(s32 s, u32 slot, u8 now[FIELDS][16])
 		tell(s, "ERROR no copy of the settings could be made; nothing was changed\n");
 		return;
 	}
+	/* The copy took a moment and the XMB writes this file too: look again, then write at once. */
+	if (read_settings() != 0 || !is_as_expected(slot, id)) {
+		tell(s, "ERROR the PS3 changed its settings meanwhile; nothing was changed, try again\n");
+		return;
+	}
 	memcpy(before, devices[slot].value, sizeof(before));
 	memcpy(at, devices[slot].at, sizeof(at));
 	r = put_device(slot, now);
+	/* Back only when the places are still the same: elsewhere it would damage other settings. */
+	if (r < 0 && read_settings() == 0 && memcmp(devices[slot].at, at, sizeof(at)) == 0 && put_device(slot, before) == 0)
+		r = 1;
 	if (r == 0)
 		snprintf(line, sizeof(line), "DONE %u " COPIES "/xRegistry.%u.sys\n", slot + 1, copy);
-	else {
-		memcpy(devices[slot].at, at, sizeof(at));
-		snprintf(line, sizeof(line), "ERROR it could not be written; %s, copy %u\n",
-			 r == 1 || put_device(slot, before) == 0 ? "all is as before" : "PUT THE COPY BACK", copy);
-	}
+	else if (r == 1)
+		snprintf(line, sizeof(line), "ERROR it could not be written; all is as before\n");
+	else
+		snprintf(line, sizeof(line), "ERROR it could not be written, and maybe a part of it was. If the PS3 has trouble now: recovery menu, "
+			 "Restore Default Settings (copy %u)\n", copy);
 	tell(s, line);
 }
 
@@ -560,7 +575,7 @@ static void do_pair(s32 s, const char *text)
 	for (i = 0; i < SLOTS && !is_free(i); i++)
 		;
 	if (i < SLOTS)
-		change(s, i, now);
+		change(s, i, NULL, now);
 	else
 		tell(s, "ERROR no free place for a device; nothing was changed\n");
 	memset(devices, 0, sizeof(devices));
@@ -578,10 +593,10 @@ static void do_unpair(s32 s, const char *text)
 		tell(s, "ERROR what?\n");
 	else if (read_settings() != 0)
 		tell(s, "ERROR the settings file cannot be read; nothing was changed\n");
-	else if (!is_used(i) || !known(i, TYPE) || memcmp(id, devices[i].value[ID], 16) != 0)
+	else if (!is_as_expected(i, id))
 		tell(s, "ERROR that device is not there; nothing was changed\n");
 	else
-		change(s, i, now);
+		change(s, i, id, now);
 	memset(devices, 0, sizeof(devices));
 }
 

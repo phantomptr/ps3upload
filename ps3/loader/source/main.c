@@ -32,7 +32,7 @@ SYS_MODULE_INFO(ps3upload_loader, 0, 0, 1);
 SYS_MODULE_START(loader_start);
 SYS_MODULE_STOP(loader_stop);
 
-#define VERSION "0.0.2"
+#define VERSION "0.0.3"
 #define PORT 9021
 #define NAME_PORT 9141
 #define DIR "/dev_hdd0/tmp/ps3upload"
@@ -40,7 +40,11 @@ SYS_MODULE_STOP(loader_stop);
 #define LOG DIR "/loader.log"
 /* There while a start is not known to be good. Found at the next one, the last start went wrong. */
 #define STARTING DIR "/starting"
-#define GOOD_AFTER_MS 60000
+#ifndef GOOD_AFTER_MS /* the tests do not wait that long */
+#define GOOD_AFTER_MS 120000
+#endif
+/* There from the moment a bad start ended our starting with the PS3 until somebody was told. */
+#define TURNED_OFF DIR "/turned-off"
 #define LARGEST (16u * 1024 * 1024)
 /* A sender that says nothing for this long is gone. */
 #define SILENCE_MS 15000
@@ -51,7 +55,7 @@ SYS_MODULE_STOP(loader_stop);
 
 static const char NAME[] = "PS3Upload loader " VERSION "\n";
 static vsh_plugin_thread worker;
-static u8 buffer[16 * 1024] __attribute__((aligned(16)));
+static u8 buffer[BOOT_SIZE] __attribute__((aligned(16)));
 
 static int pause_ms(vsh_plugin_thread *t, u32 ms)
 {
@@ -243,25 +247,57 @@ static void hang_up(vsh_plugin_thread *t, s32 client)
 	netClose(client);
 }
 
-/* A plugin in the PS3's list starts at every boot, so one of ours that freezes the XMB would do so every
- * time. When the last start did not live for a minute, our line is taken out of the list: the PS3 then
- * starts without us, and the app starts the loader as before. */
-static int last_start_was_bad(void)
+static void make_file(const char *path)
 {
-	sysFSStat st;
 	s32 fd;
-	int bad = 0;
 
-	if (sysLv2FsStat(STARTING, &st) == 0 && boot_get((char *)buffer, sizeof(buffer)) == 1) {
-		boot_set(0, (char *)buffer, sizeof(buffer));
-		note("the last start did not last a minute: the loader no longer starts with the PS3");
-		bad = 1;
-	}
-	if (sysLv2FsOpen(STARTING, SYS_O_WRONLY | SYS_O_CREAT | SYS_O_TRUNC, &fd, 0666, NULL, 0) == 0) {
+	if (sysLv2FsOpen(path, SYS_O_WRONLY | SYS_O_CREAT | SYS_O_TRUNC, &fd, 0666, NULL, 0) == 0) {
 		sysLv2FsFsync(fd);
 		sysLv2FsClose(fd);
 	}
-	return bad;
+}
+
+/* A plugin in the PS3's list starts at every boot, so one of ours that freezes the XMB would do so every
+ * time. When the last start was never known to be good, our line is taken out of the list and this one ends
+ * here, before anything that may have gone wrong: the PS3 starts without us, until the app is opened.
+ *
+ * It cannot see everything: an XMB that freezes later than GOOD_AFTER_MS counts as good. Then the PS3's
+ * recovery menu helps, which starts no plugins. */
+static int last_start_was_bad(void)
+{
+	sysFSStat st;
+
+	if (sysLv2FsStat(STARTING, &st) == 0 && boot_get((char *)buffer, sizeof(buffer)) != 0) {
+		int out = boot_out((char *)buffer, sizeof(buffer));
+
+		note(out == 0 ? "the last start went wrong: the loader no longer starts with the PS3"
+			      : "the last start went wrong, and the list of plugins cannot be changed");
+		make_file(TURNED_OFF);
+		sysLv2FsUnlink(STARTING);
+		return 1;
+	}
+	make_file(STARTING);
+	return 0;
+}
+
+/* The XMB's own main part is there: before that it is still starting, and after a freeze at the start it
+ * never comes. */
+static int xmb_is_up(void)
+{
+	return vshmain_get_running_mode() == VSH_RUNNING_XMB && paf_view_find("explore_plugin") != 0;
+}
+
+/* This start turns out good when it lasted and the XMB is there. */
+static void lasted(u32 ms)
+{
+	static u32 alive;
+
+	if (alive >= GOOD_AFTER_MS && xmb_is_up()) {
+		if (alive != 0xFFFFFFFF)
+			sysLv2FsUnlink(STARTING);
+		alive = 0xFFFFFFFF;
+	} else if (alive < GOOD_AFTER_MS)
+		alive += ms;
 }
 
 static s32 open_port(u16 port)
@@ -305,20 +341,17 @@ static int next_client(vsh_plugin_thread *t, const s32 ports[2], s32 *client, st
 	return *client < 0 ? -1 : i + 1;
 }
 
-static void run(vsh_plugin_thread *t)
+static void serve_all(vsh_plugin_thread *t)
 {
 	s32 ports[2] = { -1, -1 };
-	int told = 0, i, bad;
-	u32 alive = 0;
+	sysFSStat st;
+	int told = 0, i;
 
-	sysLv2FsMkdir(DIR, 0777);
-	note("loader " VERSION " started");
-	bad = last_start_was_bad();
 	/* Started by our app, the XMB is not back yet; at boot it is still coming up. */
-	for (i = 0; i < 40 && vshmain_get_running_mode() != VSH_RUNNING_XMB; i++)
+	for (i = 0; i < 120 && !xmb_is_up(); i++)
 		if (!pause_ms(t, 500))
 			return;
-	if (!pause_ms(t, 3000))
+	if (!pause_ms(t, 5000))
 		return;
 
 	while (!vshPluginShouldStop(t)) {
@@ -334,17 +367,21 @@ static void run(vsh_plugin_thread *t)
 					netClose(ports[0]);
 				ports[0] = -1;
 				pause_ms(t, 3000);
+				lasted(3000);
 				continue;
 			}
 			note("waiting on port 9021");
-			if (!told)
-				vshNotify(bad ? "PS3Upload: the last start went wrong, so it will not start with the PS3 any more"
-					  : "PS3Upload is ready. Connect from your computer.");
+		}
+		if (!told && xmb_is_up()) {
+			int off = sysLv2FsStat(TURNED_OFF, &st) == 0;
+
+			vshNotify(off ? "PS3Upload is ready. Its last start with the PS3 went wrong, so that is off now."
+				      : "PS3Upload is ready. Connect from your computer.");
+			sysLv2FsUnlink(TURNED_OFF);
 			told = 1;
 		}
 		which = next_client(t, ports, &client, &from);
-		if (alive < GOOD_AFTER_MS && (alive += STEP_MS) >= GOOD_AFTER_MS)
-			sysLv2FsUnlink(STARTING);
+		lasted(STEP_MS);
 		if (which == 0)
 			continue;
 		if (which < 0) { /* the network went away: open the ports again */
@@ -368,6 +405,15 @@ static void run(vsh_plugin_thread *t)
 		netClose(ports[0]);
 		netClose(ports[1]);
 	}
+}
+
+static void run(vsh_plugin_thread *t)
+{
+	sysLv2FsMkdir(DIR, 0777);
+	note("loader " VERSION " started");
+	if (last_start_was_bad())
+		return;
+	serve_all(t);
 	sysLv2FsUnlink(STARTING); /* stopped in good order */
 	note("loader stopped");
 }

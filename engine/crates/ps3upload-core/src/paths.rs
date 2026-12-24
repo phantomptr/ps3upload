@@ -120,6 +120,11 @@ pub fn check_change(path: &str) -> Result<String, PathError> {
     if !is_storage(vol) {
         return Err(PathError::System(path));
     }
+    // Cobra runs what it names inside the kernel at every start: a wrong file there, and the PS3
+    // does not start.
+    if name(&path) == "boot_plugins_kernel.txt" {
+        return Err(PathError::System(path));
+    }
     parts.next();
     if vol == "/dev_hdd0" {
         if let Some(first) = parts.next() {
@@ -180,8 +185,15 @@ mod tests {
 
     #[test]
     fn only_storage_can_change() {
-        for bad in ["/", "/x", "/dev_flash/vsh", "/dev_blind/a", "/dev_bdvd/a", "/dev_hdd0/mms/db"]
-        {
+        for bad in [
+            "/",
+            "/x",
+            "/dev_flash/vsh",
+            "/dev_blind/a",
+            "/dev_bdvd/a",
+            "/dev_hdd0/mms/db",
+            "/dev_hdd0/boot_plugins_kernel.txt",
+        ] {
             assert!(check_change(bad).is_err(), "{bad}");
         }
         for ok in ["/dev_hdd0/packages/a.pkg", "/dev_usb000/x", "/dev_hdd0/boot_plugins.txt"] {

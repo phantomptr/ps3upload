@@ -18,7 +18,7 @@ import unittest
 import urllib.error
 
 HERE = pathlib.Path(__file__).resolve().parent
-VERSION = "0.0.3"
+VERSION = "0.0.4"
 
 
 def package(content_id, kind, files):
@@ -147,7 +147,7 @@ class Helper(unittest.TestCase):
     def test_what_the_ps3_needs_stays(self):
         f = self.ftp()
         for command in ("MKD /dev_flash/x", "DELE /dev_hdd0/mms/db/x", "RMD /dev_hdd0", "RMD /dev_hdd0/", "RMD /", "RMD /dev_hdd0/game", "RMD /dev_hdd0/home/00000001",
-                        "RMD /dev_hdd0/home/00000001/savedata", "RMD /dev_hdd0/packages/../game", "RNFR /dev_hdd0/game", "MKD /dev_usb000", "RMD /dev_usb000", "MKD /dev_hdd0", "MKD /x/y"):
+                        "RMD /dev_hdd0/home/00000001/savedata", "RMD /dev_hdd0/packages/../game", "RNFR /dev_hdd0/game", "MKD /dev_usb000", "RMD /dev_usb000", "MKD /dev_hdd0", "MKD /x/y", "DELE /dev_hdd0/boot_plugins_kernel.txt", "MKD /dev_usb000/boot_plugins_kernel.txt"):
             with self.assertRaises(ftplib.error_perm, msg=command):
                 f.sendcmd(command)
         with self.assertRaises(ftplib.error_perm):
@@ -173,12 +173,26 @@ class Helper(unittest.TestCase):
 
     def test_console(self):
         f = self.ftp()
-        self.assertEqual(f.getwelcome(), "220 PS3Upload helper 0.0.3")
+        self.assertEqual(f.getwelcome(), "220 PS3Upload helper 0.0.4")
         self.assertEqual(f.sendcmd("XINFO"), "211 cpu=61 rsx=57 fan=38 mode=0")
         f.sendcmd("XNOTE Hello there")
         f.sendcmd("XPOWER restart")
         time.sleep(0.2)
         self.assertEqual(self.err, ["TV: Hello there\n", "POWER 0x8201\n"])
+        f.encoding = "utf-8"
+        f.sendcmd("XNOTE a" + "\u3042" * 150)
+        time.sleep(0.2)
+        self.assertEqual(self.err[2], "TV: a" + "\u3042" * 66 + "\n")
+
+    def test_stops_while_a_computer_does_not_read(self):
+        (self.root / "dev_hdd0/packages/big").write_bytes(bytes(30 << 20))
+        s = self.ftp().ntransfercmd("RETR /dev_hdd0/packages/big")[0]
+        self.addCleanup(s.close)
+        time.sleep(1)
+        began = time.monotonic()
+        self.p.stdin.close()
+        self.assertEqual(self.p.wait(14), 0)
+        self.assertLess(time.monotonic() - began, 12)
 
     def test_start_at_boot(self):
         f = self.ftp()

@@ -32,7 +32,7 @@
 #include "cobra.h"
 
 #ifndef VERSION /* the tests build an old one */
-#define VERSION "0.0.3"
+#define VERSION "0.0.4"
 #endif
 
 SYS_MODULE_INFO(ps3upload_helper, 0, 0, 1);
@@ -90,6 +90,15 @@ static int ready(session *c, s32 s, short what, u32 ms)
 			return 1;
 	}
 	return 0;
+}
+
+/* "Ready" is only room for some of it; a computer that then stops reading would hold netSend, and with it
+ * everybody who waits for this plugin to stop. */
+static void be_patient(s32 s)
+{
+	const struct timeval ten = { STALL_MS / 6000, 0 };
+
+	netSetSockOpt(s, SOL_SOCKET, SO_SNDTIMEO, &ten, sizeof(ten));
 }
 
 static int send_all(session *c, s32 s, const void *data, u32 length)
@@ -181,6 +190,9 @@ static int may_change(const char *path)
 	static const char *const drives[] = { "/dev_hdd0/", "/dev_hdd1/", "/dev_cf/", "/dev_sd/", "/dev_ms/" };
 	u32 i;
 
+	/* What Cobra runs inside the kernel at every start: a wrong file there, and the PS3 does not start. */
+	if (strcmp(strrchr(path, '/'), "/boot_plugins_kernel.txt") == 0)
+		return 0;
 	/* The PS3's own list of packages that wait to be installed: PS3Upload adds to it. */
 	if (is_or_in(path, "/dev_hdd0/vsh/game_pkg"))
 		return 1;
@@ -284,6 +296,8 @@ static int open_data(session *c)
 			break;
 		if (from.sin_addr.s_addr != c->peer)
 			close_socket(&c->data); /* somebody else: wait for the right one */
+		else
+			be_patient(c->data);
 	}
 	close_socket(&c->passive);
 	return c->data < 0 ? -1 : 0;
@@ -584,7 +598,7 @@ static void do_boot(session *c, const char *what)
 		say(c, "550 PS3Upload is not installed on the PS3");
 		return;
 	}
-	now = on || strcmp(what, "off") == 0 ? boot_set(on, (char *)c->block, DATA_SIZE) : boot_get((char *)c->block, DATA_SIZE);
+	now = on || strcmp(what, "off") == 0 ? boot_set(on, (char *)c->block, BOOT_SIZE) : boot_get((char *)c->block, BOOT_SIZE);
 	if (now < 0)
 		say(c, "550 The PS3's list of plugins cannot be changed");
 	else
@@ -626,6 +640,13 @@ static int command(session *c)
 	} else if (IS("XINFO")) {
 		do_info(c);
 	} else if (IS("XNOTE")) {
+		if (strlen(rest) > 200) { /* on a whole character */
+			char *end = rest + 200;
+
+			while ((*end & 0xC0) == 0x80)
+				end--;
+			*end = 0;
+		}
 		vshNotify(rest);
 		say(c, "200 OK");
 	} else if (IS("XPOWER")) {
@@ -794,9 +815,10 @@ static void serve(vsh_plugin_thread *t)
 		if (client < 0) {
 			close_socket(&port);
 			sysUsleep(500 * 1000);
-		} else if (is_private(ntohl(from.sin_addr.s_addr)))
+		} else if (is_private(ntohl(from.sin_addr.s_addr))) {
+			be_patient(client);
 			welcome(client, from.sin_addr.s_addr);
-		else
+		} else
 			netClose(client);
 	}
 	close_socket(&port);

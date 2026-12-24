@@ -110,10 +110,16 @@ install by itself (webMAN does, through `game_ext_plugin`)? Then nothing is left
 The app's switch (helper command `XBOOT`, `ps3/common/boot.h`) adds one line for our loader to
 `/dev_hdd0/boot_plugins.txt`; other lines stay, the old file is kept as `.old`.
 
-Guard: the loader puts `/dev_hdd0/tmp/ps3upload/starting` when it starts and takes it away after a minute.
-When the next start finds it, the loader takes its own line out and says so on the TV. So a loader that
-freezes the XMB does it once. It cannot help when it freezes before its first line of code: then the recovery
-menu (above). A PS3 turned off within that minute looks the same as a crash and also turns the switch off.
+Guard: the loader puts `/dev_hdd0/tmp/ps3upload/starting` when it starts, and takes it away after two minutes
+when the XMB is there too (its `explore_plugin`). When the next start finds it, the loader takes its own line
+out and ends at once, without running anything else; the next time the app is opened, it says so on the TV. When
+the list cannot be written (a full drive), all of it is renamed to `.old`: then no plugin starts with the PS3.
+
+What the guard does not see: a freeze before the loader's first line of code, and an XMB that freezes later than
+two minutes after the start. Then the recovery menu helps (above). A PS3 turned off within those two minutes
+looks the same as a crash and also turns the switch off.
+
+`boot_plugins_kernel.txt` is never written, by the helper or the engine: Cobra runs what it names inside the kernel.
 
 ## Controller and Remote Play
 

@@ -99,7 +99,7 @@ class Play(unittest.TestCase):
     def connect(self):
         s = socket.create_connection(("127.0.0.1", self.port), timeout=5)
         f = s.makefile("r")
-        self.assertEqual(f.readline(), "PS3Upload play 0.0.3\n")
+        self.assertEqual(f.readline(), "PS3Upload play 0.0.4\n")
         return s, f
 
     def said(self):
@@ -170,13 +170,34 @@ class Play(unittest.TestCase):
         self.assertEqual(self.file.read_bytes(), before)
         # No place for a copy, or no way to write: it stays as it was.
         self.file.chmod(0o400)
-        self.assertIn("before,", ask(order)[0])
+        self.assertIn("before", ask(order)[0])
         self.file.chmod(0o600)
         for f in copies.iterdir():
             f.unlink()
         copies.rmdir()
         self.assertIn("copy", ask(order)[0])
         self.assertEqual(self.file.read_bytes(), before)
+
+    def test_the_ps3_writes_its_settings_meanwhile(self):
+        ask = self.asker()
+        (self.etc.parent.parent / "dev_hdd0/tmp/ps3upload").mkdir(parents=True)
+        self.file.write_bytes(settings([*ACCOUNTS[:9], *nobody(1)]))
+        # One more entry before ours: every place moves.
+        moved = settings([*ACCOUNTS[:10], *nobody(1)])
+        meanwhile = self.etc / "xRegistry.sys.meanwhile"
+        meanwhile.write_bytes(moved)
+        order = f"PAIR {MAC.hex()} {ID.hex()} {KEY.hex()}"
+        self.assertEqual(ask(order)[0][0], "DONE")
+        self.assertFalse(meanwhile.exists())
+        self.assertEqual(self.file.read_bytes(), settings([*ACCOUNTS[:10], *device(1)]))
+        # The place is taken by somebody else in that moment.
+        for f in (self.etc.parent.parent / "dev_hdd0/tmp/ps3upload").iterdir():
+            f.unlink()
+        self.file.write_bytes(settings(nobody(1)))
+        taken = settings(device(1, id=KEY))
+        meanwhile.write_bytes(taken)
+        self.assertIn("meanwhile;", ask(order)[0])
+        self.assertEqual(self.file.read_bytes(), taken)
 
     def test_a_file_out_of_order_is_left_alone(self):
         ask = self.asker()

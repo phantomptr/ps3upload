@@ -29,27 +29,31 @@ class Loader(unittest.TestCase):
     def setUpClass(cls):
         cls.dir = tempfile.TemporaryDirectory()
         cls.exe = f"{cls.dir.name}/loader"
-        subprocess.run([os.environ.get("CC", "cc"), "-g", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", f"-I{HERE}/shim",
+        subprocess.run([os.environ.get("CC", "cc"), "-g", "-Wall", "-Wextra", "-Werror", "-DGOOD_AFTER_MS=1500", "-fsanitize=address,undefined", f"-I{HERE}/shim",
                         f"-I{HERE}/../common", str(HERE / "../loader/source/main.c"), str(HERE / "loader_host.c"), "-o", cls.exe, "-lpthread"], check=True)
 
     @classmethod
     def tearDownClass(cls):
         cls.dir.cleanup()
 
-    def start(self, *taken, prepare=None):
+    def start(self, *taken, prepare=None, serves=True, env={}):
         t = tempfile.TemporaryDirectory()
         self.addCleanup(t.cleanup)
         self.hdd = pathlib.Path(t.name) / "dev_hdd0"
         (self.hdd / "tmp/ps3upload").mkdir(parents=True)
         if prepare:
             prepare(self.hdd)
-        p = subprocess.Popen([self.exe, *map(str, taken)], env={**os.environ, "FAKE_PS3": t.name}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        self.port, self.name_port = (int(p.stdout.readline().split()[1]) for _ in range(2))
+        p = subprocess.Popen([self.exe, *map(str, taken)], env={**os.environ, "FAKE_PS3": t.name, **env}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.port = self.name_port = None
+        if serves:
+            self.port, self.name_port = (int(p.stdout.readline().split()[1]) for _ in range(2))
 
         def stop():
-            _, err = p.communicate(timeout=10)
-            self.assertEqual(p.returncode, 0, err)
+            if p.returncode is None:
+                self.out, self.tv = p.communicate(timeout=10)
+                self.assertEqual(p.returncode, 0, self.tv)
         self.addCleanup(stop)
+        self.stop = stop
 
     def send(self, data, pieces=None, cut=False):
         with socket.create_connection(("127.0.0.1", self.port), timeout=10) as s:
@@ -104,20 +108,67 @@ class Loader(unittest.TestCase):
     def test_says_who_it_is(self):
         self.start()
         with socket.create_connection(("127.0.0.1", self.name_port), timeout=10) as s:
-            self.assertEqual(s.recv(100), b"PS3Upload loader 0.0.2\n")
+            self.assertEqual(s.recv(100), b"PS3Upload loader 0.0.3\n")
         self.assertFalse(self.payload().exists())
 
     OURS = "/dev_hdd0/game/PSUP00001/USRDIR/loader.sprx"
 
+    MARK, OFF = "tmp/ps3upload/starting", "tmp/ps3upload/turned-off"
+
+    def bad_start(self, prepare):
+        """Nothing runs again that may have gone wrong: no port opens, nothing is said on the TV."""
+        def crashed(hdd):
+            (hdd / self.MARK).touch()
+            prepare(hdd)
+        self.start(prepare=crashed, serves=False)
+        time.sleep(0.5)
+        self.stop()
+        self.assertEqual((self.out, self.tv), ("", ""))
+        self.assertTrue((self.hdd / self.OFF).exists())
+        self.assertFalse((self.hdd / self.MARK).exists())
+
     def test_a_bad_start_ends_starting_at_boot(self):
         others = "/dev_hdd0/plugins/a.sprx\r\n%s/dev_hdd0/plugins/b.sprx"
-
-        def crashed(hdd):
-            (hdd / "tmp/ps3upload/starting").touch()
-            (hdd / "boot_plugins.txt").write_text(others % (self.OURS + "\n"), newline="")
-        self.start(prepare=crashed)
+        self.bad_start(lambda hdd: (hdd / "boot_plugins.txt").write_text(others % (self.OURS + "\n"), newline=""))
         self.assertEqual((self.hdd / "boot_plugins.txt").read_bytes().decode(), others % "")  # other people's lines stay
-        self.assertTrue((self.hdd / "tmp/ps3upload/starting").exists())  # this start is on trial too
+
+    def test_a_bad_start_and_a_list_that_cannot_be_written(self):
+        def full(hdd):
+            (hdd / "boot_plugins.txt").write_text("/dev_hdd0/a.sprx\n" + self.OURS)
+            (hdd / "boot_plugins.txt.new").mkdir()  # as on a full drive
+        self.bad_start(full)
+        self.assertFalse((self.hdd / "boot_plugins.txt").exists())
+        self.assertIn("a.sprx", (self.hdd / "boot_plugins.txt.old").read_text())
+
+    def test_the_next_one_tells(self):
+        self.start(prepare=lambda hdd: (hdd / self.OFF).touch())
+        time.sleep(0.6)
+        self.stop()
+        self.assertIn("went wrong", self.tv)
+        self.assertFalse((self.hdd / self.OFF).exists())
+
+    def test_the_power_went_between_the_renames(self):
+        def cut(hdd):
+            (hdd / self.MARK).touch()
+            (hdd / "boot_plugins.txt.new").write_text(f"/dev_hdd0/a.sprx\n{self.OURS}\n")
+            (hdd / "boot_plugins.txt.old").write_text("/dev_hdd0/a.sprx\n")
+        self.start(prepare=cut, serves=False)
+        time.sleep(0.5)
+        self.stop()
+        self.assertEqual((self.hdd / "boot_plugins.txt").read_text(), "/dev_hdd0/a.sprx\n")
+
+    def test_when_a_start_is_good(self):
+        self.start()
+        self.assertTrue((self.hdd / self.MARK).exists())
+        time.sleep(2.5)
+        self.assertFalse((self.hdd / self.MARK).exists())
+
+    def test_an_xmb_that_never_comes(self):
+        self.start(env={"FAKE_NO_XMB": "1"})  # it can be reached all the same
+        time.sleep(2.5)
+        self.assertTrue((self.hdd / self.MARK).exists())
+        self.stop()
+        self.assertEqual(self.tv, "")
 
     def test_a_good_start_changes_nothing(self):
         self.start(prepare=lambda hdd: (hdd / "boot_plugins.txt").write_text(self.OURS))

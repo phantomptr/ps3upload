@@ -6,6 +6,13 @@ const char *on_ps3(const char *path)
 {
 	static char here[1024];
 	snprintf(here, sizeof(here), "%s%s", getenv("FAKE_ROOT") ? getenv("FAKE_ROOT") : "", path);
+	/* The XMB writes its settings while they are being copied: "<settings>.meanwhile" takes their place. */
+	if (strstr(path, "/xRegistry.1.sys")) {
+		static char from[1100], to[1024];
+		snprintf(to, sizeof(to), "%s/dev_flash2/etc/xRegistry.sys", getenv("FAKE_ROOT"));
+		snprintf(from, sizeof(from), "%s.meanwhile", to);
+		rename(from, to);
+	}
 	return here;
 }
 

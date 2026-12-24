@@ -48,7 +48,8 @@ typedef struct { u8 d_type, d_namlen; char d_name[256]; } sysFSDirent;
 s32 shim_open_dir(const char *path, s32 *fd);
 s32 shim_read_dir(s32 fd, sysFSDirent *out, u64 *read);
 s32 shim_close_dir(s32 fd);
-static inline s32 sysLv2FsStat(const char *p, sysFSStat *out) { return stat(on_ps3(p), out); }
+static inline s32 sysLv2FsStat(const char *p, sysFSStat *out)
+{ return stat(on_ps3(p), out) == 0 ? 0 : errno == ENOENT ? (s32)0x80010006 : -1; }
 #define sysLv2FsOpenDir shim_open_dir
 #define sysLv2FsReadDir shim_read_dir
 #define sysLv2FsCloseDir shim_close_dir
@@ -102,6 +103,7 @@ static inline void vshPluginThreadStop(vsh_plugin_thread *t) { t->stop = 1; pthr
 #endif
 static inline u32 vshmain_get_running_mode(void) { return VSH_RUNNING_XMB; }
 void vshNotify(const char *text);
+u32 paf_view_find(const char *name);
 
 #define lv2syscall3(n, a, b, c) u64 p1 = fake_syscall(n, a, b, c, 0, 0)
 #define lv2syscall4(n, a, b, c, d) u64 p1 = fake_syscall(n, a, b, c, d, 0)
