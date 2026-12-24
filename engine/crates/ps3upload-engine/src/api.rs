@@ -2,6 +2,7 @@
 
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::body::Body;
 use axum::extract::{Path, Query, Request, State};
@@ -302,6 +303,15 @@ fn console(app: &App, id: &str) -> Result<Console, ApiError> {
     app.consoles.get(id).ok_or_else(why)
 }
 
+/// For everything that talks to the PS3.
+fn reach(app: &App, id: &str) -> Result<Console, ApiError> {
+    if app.consoles.is_left_alone(id) {
+        let why = "The PS3 is restarting or turning off. Wait a minute";
+        return Err(ApiError(StatusCode::SERVICE_UNAVAILABLE, why.into()));
+    }
+    console(app, id)
+}
+
 async fn webman(c: &Console) -> Result<WebMan, ApiError> {
     let addr = address(&c.host, c.http_port);
     Ok(WebMan::new(addr.await.map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e))?))
@@ -327,7 +337,7 @@ struct StatusView {
 }
 
 async fn status(State(app): State<App>, Path(id): Path<String>) -> Api<StatusView> {
-    let c = console(&app, &id)?;
+    let c = reach(&app, &id)?;
     let mut ftp = connect(&c).await?;
     let version = discover::webman_version(&ftp.banner);
     let root = ftp.list("/").await?;
@@ -392,7 +402,7 @@ async fn files(
     Query(q): Query<PathQuery>,
 ) -> Api<Folder> {
     let path = paths::clean(q.path.as_deref().unwrap_or("/"))?;
-    let mut ftp = connect(&console(&app, &id)?).await?;
+    let mut ftp = connect(&reach(&app, &id)?).await?;
     let list = ftp.list(&path).await?;
     ftp.quit().await;
     let missing = || ApiError(StatusCode::NOT_FOUND, format!("This folder is not there: {path}"));
@@ -417,7 +427,7 @@ async fn make_dir(
     Json(input): Json<OnePath>,
 ) -> Api<Value> {
     let path = paths::check_change(&input.path)?;
-    let mut ftp = connect(&console(&app, &id)?).await?;
+    let mut ftp = connect(&reach(&app, &id)?).await?;
     ftp.make_dir(&path).await?;
     ftp.quit().await;
     Ok(Json(json!({ "path": path })))
@@ -442,7 +452,7 @@ async fn rename(
     if paths::volume(&from) != paths::volume(&to) {
         return Err(bad("The PS3 can only move things within one drive"));
     }
-    let mut ftp = connect(&console(&app, &id)?).await?;
+    let mut ftp = connect(&reach(&app, &id)?).await?;
     // A FAT32 drive does not tell "a" from "A", so changing only that would look taken.
     if !from.eq_ignore_ascii_case(&to) && exists(&mut ftp, &to).await? {
         return Err(bad("There is something with this name already"));
@@ -458,7 +468,7 @@ async fn delete(
     Json(input): Json<OnePath>,
 ) -> Api<Value> {
     let path = paths::check_remove(&input.path)?;
-    let mut ftp = connect(&console(&app, &id)?).await?;
+    let mut ftp = connect(&reach(&app, &id)?).await?;
     if ftp.is_dir(&path).await? {
         ftp.delete_dir(&path).await?;
     } else {
@@ -477,7 +487,7 @@ async fn install(
     if !path.to_ascii_lowercase().ends_with(".pkg") {
         return Err(bad("This is not a package (.pkg)"));
     }
-    webman(&console(&app, &id)?).await?.install(&path).await?;
+    webman(&reach(&app, &id)?).await?.install(&path).await?;
     Ok(Json(json!({})))
 }
 
@@ -491,7 +501,7 @@ async fn notify(
     Path(id): Path<String>,
     Json(input): Json<Message>,
 ) -> Api<Value> {
-    webman(&console(&app, &id)?).await?.notify(&input.message).await?;
+    webman(&reach(&app, &id)?).await?.notify(&input.message).await?;
     Ok(Json(json!({})))
 }
 
@@ -513,7 +523,7 @@ async fn power(
     Json(input): Json<PowerInput>,
 ) -> Api<Value> {
     use crate::jobs::Status::Running;
-    let c = console(&app, &id)?;
+    let c = reach(&app, &id)?;
     if app.queue.views().iter().any(|j| j.console == id && j.status == Running) {
         let why = "A transfer is running. Pause it first";
         return Err(ApiError(StatusCode::CONFLICT, why.into()));
@@ -522,7 +532,12 @@ async fn power(
         PowerAction::Shutdown => Power::Shutdown,
         PowerAction::Restart => Power::Restart,
     };
-    webman(&c).await?.power(what).await?;
+    // Also when the answer does not come: it may be on its way down already.
+    let result = webman(&c).await?.power(what).await;
+    if !matches!(result, Err(WebError::Refused(_))) {
+        app.consoles.leave_alone(&id, Duration::from_secs(45));
+    }
+    result?;
     Ok(Json(json!({})))
 }
 
@@ -651,19 +666,19 @@ mod tests {
 
     #[test]
     fn only_this_computer() {
-        for ok in ["127.0.0.1:19410", "localhost", "localhost:19410", "[::1]:19410"] {
+        for ok in ["127.0.0.1:19510", "localhost", "localhost:19510", "[::1]:19510"] {
             assert!(is_local_authority(ok), "{ok}");
         }
-        for no in ["evil.com", "evil.com:19410", "127.0.0.1.evil.com", "localhost.evil.com:19410"] {
+        for no in ["evil.com", "evil.com:19510", "127.0.0.1.evil.com", "localhost.evil.com:19510"] {
             assert!(!is_local_authority(no), "{no}");
         }
         let page = |origin: &'static str| {
-            let host = (header::HOST, HeaderValue::from_static("127.0.0.1:19410"));
+            let host = (header::HOST, HeaderValue::from_static("127.0.0.1:19510"));
             is_own_page(
                 &[host, (header::ORIGIN, HeaderValue::from_static(origin))].into_iter().collect(),
             )
         };
-        assert!(page("http://127.0.0.1:19410"));
+        assert!(page("http://127.0.0.1:19510"));
         assert!(!page("https://evil.com") && !page("null") && !page("http://127.0.0.1:3000"));
         assert!(!is_own_page(&HeaderMap::new()));
     }

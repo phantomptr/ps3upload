@@ -1,5 +1,5 @@
 import { HardDrive, PackagePlus, Power, RotateCcw, Settings, Usb } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { api, type Console, errorText, type Status } from "../api";
 import { size } from "../format";
 import { SendDialog } from "../SendDialog";
@@ -7,7 +7,7 @@ import { t } from "../strings";
 import { ActionError, Button, Confirm, Dialog, Notice, Spinner, useAction } from "../ui";
 import { ConsoleForm } from "./ConsoleForm";
 
-const EVERY = 15_000;
+const EVERY = 20_000;
 const PACKAGES = "/dev_hdd0/packages";
 
 export function Overview({
@@ -29,13 +29,21 @@ export function Overview({
   const notify = useAction();
   const drop = useAction();
 
+  const missed = useRef(0);
+  const answered = useRef(false);
+
   const load = useCallback(async () => {
     try {
       setStatus(await api.status(console.id));
       setProblem(null);
+      missed.current = 0;
     } catch (e) {
-      setProblem(errorText(e));
+      // A busy PS3 misses one now and then; that does not make it off.
+      missed.current += 1;
+      if (!answered.current || missed.current > 1) setProblem(errorText(e));
+      return;
     }
+    answered.current = true;
   }, [console.id]);
 
   useEffect(() => {
@@ -74,7 +82,7 @@ export function Overview({
         <Notice action={<Button onClick={load}>{t("retry")}</Button>}>
           <strong className="block">{t("offline")}</strong>
           <span className="text-(--muted)">
-            {problem}. {t("offline_body")}
+            {problem.replace(/\.$/, "")}. {t("offline_body")}
           </span>
         </Notice>
       )}

@@ -1,0 +1,21 @@
+[package]
+name = "ps3upload-desktop"
+version = "0.0.1"
+description = "Send files and packages to a PS3 with webMAN MOD."
+license = "GPL-3.0-or-later"
+edition = "2021"
+
+# Its own workspace: working on the engine must not build the desktop toolkit.
+[workspace]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+ps3upload-engine = { path = "../../engine/crates/ps3upload-engine" }
+tauri = { version = "2", features = [] }
+
+[profile.dev]
+debug = "line-tables-only"
+[profile.dev.package."*"]
+debug = false

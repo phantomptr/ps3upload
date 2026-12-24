@@ -1,8 +1,10 @@
 //! The engine's own files: the saved consoles, and one file per transfer.
 
+use std::collections::HashMap;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -64,15 +66,49 @@ pub fn http_port() -> u16 {
     80
 }
 
+#[derive(Serialize, Deserialize)]
+struct ConsolesFile {
+    /// For later changes of this file.
+    version: u32,
+    consoles: Vec<Console>,
+}
+
 pub struct Consoles {
     path: PathBuf,
     list: Mutex<Vec<Console>>,
+    quiet: Mutex<HashMap<String, Instant>>,
+}
+
+/// Held while an engine works with a state folder: two must not run the same transfers.
+pub struct StateLock(#[allow(dead_code)] std::fs::File);
+
+pub fn lock(dir: &Path) -> io::Result<StateLock> {
+    std::fs::create_dir_all(dir)?;
+    let file = std::fs::File::create(dir.join("lock"))?;
+    match file.try_lock() {
+        Ok(()) => Ok(StateLock(file)),
+        Err(std::fs::TryLockError::WouldBlock) => {
+            Err(io::Error::other("PS3Upload is running already (another copy uses its files)"))
+        }
+        Err(std::fs::TryLockError::Error(e)) => Err(e),
+    }
 }
 
 impl Consoles {
     pub fn open(dir: &Path) -> Self {
         let path = dir.join("consoles.json");
-        Self { list: Mutex::new(load(&path).unwrap_or_default()), path }
+        let list = load::<ConsolesFile>(&path).map(|f| f.consoles).unwrap_or_default();
+        Self { list: Mutex::new(list), path, quiet: Mutex::default() }
+    }
+
+    /// Leaves a console alone for a while: it was told to restart or turn off, still answers for
+    /// some seconds, and must not be given work then.
+    pub fn leave_alone(&self, id: &str, time: Duration) {
+        self.quiet.lock().unwrap().insert(id.into(), Instant::now() + time);
+    }
+
+    pub fn is_left_alone(&self, id: &str) -> bool {
+        self.quiet.lock().unwrap().get(id).is_some_and(|until| Instant::now() < *until)
     }
 
     pub fn all(&self) -> Vec<Console> {
@@ -88,7 +124,7 @@ impl Consoles {
         let mut list = self.list.lock().unwrap();
         let mut next = list.clone();
         let result = f(&mut next);
-        save(&self.path, &next, true)?;
+        save(&self.path, &ConsolesFile { version: 1, consoles: next.clone() }, true)?;
         *list = next;
         Ok(result)
     }

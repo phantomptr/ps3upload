@@ -1,0 +1,29 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "PS3Upload",
+  "version": "../package.json",
+  "identifier": "com.phantomptr.ps3upload",
+  "build": {
+    "beforeDevCommand": "npm run build",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": { "windows": [], "security": { "csp": "default-src 'self'" } },
+  "bundle": {
+    "active": true,
+    "targets": ["app", "dmg", "appimage", "deb", "nsis"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "category": "Utility",
+    "shortDescription": "Send files and packages to a PS3 with webMAN MOD.",
+    "copyright": "© PhantomPtr, GPL-3.0",
+    "license": "GPL-3.0-or-later",
+    "publisher": "PhantomPtr",
+    "homepage": "https://github.com/phantomptr/ps3upload"
+  }
+}

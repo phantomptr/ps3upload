@@ -161,6 +161,8 @@ pub struct Live {
     pub base: u64,
     pub best: u64,
     pub current: Option<String>,
+    /// The PS3 answered at least once since the job was started.
+    pub connected: bool,
     /// (when, bytes moved since the job started): the last few seconds.
     samples: std::collections::VecDeque<(Instant, u64)>,
     moved: u64,

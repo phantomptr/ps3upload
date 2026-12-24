@@ -95,3 +95,24 @@ async fn other_web_pages_are_refused() {
     assert_eq!(ask(at, "GET /api/local", "Origin: http://127.0.0.1\r\n", None).await.0, 200);
     assert_eq!(ask(at, "GET /api/nothing", "", None).await.0, 404);
 }
+
+#[tokio::test]
+async fn leaves_a_restarting_ps3_alone() {
+    let (_dir, ps3, at) = start().await;
+    let input =
+        json!({ "host": "127.0.0.1", "ftp_port": ps3.ftp.port(), "http_port": ps3.http.port() });
+    let added = json(at, "POST /api/consoles", Some(input)).await;
+    let base = format!("/api/consoles/{}", added["id"].as_str().unwrap());
+    json(at, &format!("POST {base}/power"), Some(json!({ "action": "restart" }))).await;
+    let asked = ps3.log().len();
+    assert_eq!(ask(at, &format!("GET {base}/status"), "", None).await.0, 503);
+    assert_eq!(ps3.log().len(), asked);
+}
+
+#[tokio::test]
+async fn two_engines_do_not_share_their_files() {
+    let (dir, _ps3, at) = start().await;
+    json(at, "GET /api/version", None).await;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    assert!(ps3upload_engine::serve(listener, &dir.path().join("state")).await.is_err());
+}

@@ -73,6 +73,8 @@ const en = {
   opt_skip: "Skip files that are there already with the same size",
   opt_verify: "Read everything back and compare it (takes about twice as long)",
   opt_install: "Install packages when they arrive",
+  there_already: "On the PS3 already: {names}. Files with the same names are replaced.",
+  replace: "Replace",
   send_count: "Send {count}",
   choose_this: "Put it here",
   none_yet: "No transfers yet",

@@ -12,10 +12,10 @@ export default defineConfig({
     strictPort: true,
     proxy: {
       "/api": {
-        target: "http://127.0.0.1:19410",
+        target: "http://127.0.0.1:19510",
         changeOrigin: true,
         // The engine answers its own page only.
-        headers: { origin: "http://127.0.0.1:19410" },
+        headers: { origin: "http://127.0.0.1:19510" },
       },
     },
   },

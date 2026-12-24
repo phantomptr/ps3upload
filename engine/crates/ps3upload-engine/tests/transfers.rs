@@ -54,8 +54,9 @@ impl Rig {
     }
 
     /// The app closed and opened again.
-    fn restart(&mut self) {
+    async fn restart(&mut self) {
         self.runner.abort();
+        let _ = (&mut self.runner).await;
         let state = self.dir.path().join("state");
         self.queue = Queue::open(&state, Arc::new(Consoles::open(&state)));
         self.runner = tokio::spawn(self.queue.clone().run());
@@ -157,7 +158,7 @@ async fn pauses_and_goes_on_where_it_was() {
     assert!(rig.queue.get(&id).unwrap().view().bytes_done > 2_000_000);
     // The old file is untouched until the new one is complete.
     assert_eq!(rig.on_ps3(PKG), b"the old one");
-    rig.restart();
+    rig.restart().await;
     rig.ps3.state.faults.upload_delay_ms.store(0, SeqCst);
     rig.queue.resume(&id).unwrap();
     assert_eq!(rig.over(&id).await.status, Status::Done);
@@ -201,7 +202,8 @@ async fn late_delete(rename_works: bool) {
     tokio::time::sleep(Duration::from_millis(2500)).await;
     assert_eq!(rig.on_ps3(PKG), data);
     assert!(rig.temporary(DIR).is_empty());
-    let resumed = rig.ps3.log().iter().filter(|l| l.starts_with("REST")).count() > 1;
+    let log = rig.ps3.log();
+    let resumed = log.windows(2).any(|w| w[0].starts_with("REST ") && w[1].starts_with("STOR "));
     assert_eq!(resumed, rename_works);
 }
 
@@ -285,4 +287,79 @@ async fn downloads_a_folder() {
     assert_eq!((view.status, view.message), (Status::Done, None));
     assert_eq!(std::fs::read(to.join("sub/DATA")).unwrap(), data);
     assert_eq!(std::fs::read(to.join("PARAM.SFO")).unwrap(), b"sfo");
+}
+
+/// Finished files that were deleted or changed since are sent again.
+#[tokio::test]
+async fn looks_again_when_it_goes_on() {
+    let mut rig = Rig::new().await;
+    for name in ["a", "b", "c"] {
+        rig.file(&format!("set/{name}"), name.as_bytes());
+    }
+    let last = bytes(8_000_000);
+    rig.file("set/z", &last);
+    rig.ps3.state.faults.upload_delay_ms.store(5, SeqCst);
+    let id = rig.upload(&rig.dir.path().join("src/set"), "/dev_hdd0/set", Options::default());
+    rig.until(&id, |v| v.files_done == 3 && v.bytes_done > 1_000_000).await;
+    rig.queue.pause(&id).unwrap();
+    rig.until(&id, |v| v.status == Status::Paused).await;
+    std::fs::remove_file(rig.ps3.local("/dev_hdd0/set/a")).unwrap();
+    std::fs::write(rig.ps3.local("/dev_hdd0/set/b"), b"longer").unwrap();
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    rig.file("set/c", b"C"); // the same size
+    rig.restart().await;
+    rig.ps3.state.faults.upload_delay_ms.store(0, SeqCst);
+    rig.queue.resume(&id).unwrap();
+    let view = rig.over(&id).await;
+    assert_eq!((view.status, view.files_done), (Status::Done, 4));
+    for (name, content) in [("a", b"a".as_slice()), ("b", b"b"), ("c", b"C"), ("z", &last)] {
+        assert_eq!(rig.on_ps3(&format!("/dev_hdd0/set/{name}")), content, "{name}");
+    }
+    assert!(rig.temporary("/dev_hdd0/set").is_empty());
+}
+
+#[tokio::test]
+async fn a_refused_install_does_not_send_again() {
+    let rig = Rig::new().await;
+    rig.ps3.state.faults.in_game.store(true, SeqCst);
+    let from = rig.file("a b.pkg", b"pkg");
+    let id = rig.upload(&from, PKG, Options { install: true, ..Options::default() });
+    let view = rig.over(&id).await;
+    assert_eq!(view.status, Status::Failed);
+    assert!(view.message.unwrap().contains("XMB"));
+    rig.ps3.state.faults.in_game.store(false, SeqCst);
+    rig.queue.resume(&id).unwrap();
+    assert_eq!(rig.over(&id).await.status, Status::Done);
+    assert_eq!(rig.ps3.log().iter().filter(|l| l.starts_with("STOR")).count(), 1);
+}
+
+/// Closed at any moment, again and again, with the connection breaking in between.
+#[tokio::test]
+async fn survives_being_closed_at_any_moment() {
+    let mut rig = Rig::new().await;
+    let mut files = vec![];
+    for (i, len) in [0, 1, 70_000, 900_000, 2_500_000, 40, 3_000_000].into_iter().enumerate() {
+        files.push((format!("f{i}"), bytes(len)));
+        rig.file(&format!("set/f{i}"), &files[i].1);
+    }
+    let faults = &rig.ps3.state.clone().faults;
+    faults.upload_delay_ms.store(2, SeqCst);
+    faults.late_delete_ms.store(150, SeqCst);
+    let id = rig.upload(&rig.dir.path().join("src/set"), "/dev_hdd0/set", Options::default());
+    for (round, wait) in bytes(60).into_iter().enumerate() {
+        tokio::time::sleep(Duration::from_millis(u64::from(wait) / 2)).await;
+        if round % 7 == 3 {
+            faults.cut_upload_after.store(i64::from(wait) * 5000, SeqCst);
+        }
+        rig.restart().await;
+        let _ = rig.queue.resume(&id);
+    }
+    faults.cut_upload_after.store(-1, SeqCst);
+    let view = rig.over(&id).await;
+    assert_eq!((view.status, view.message), (Status::Done, None));
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    for (name, content) in &files {
+        assert!(rig.on_ps3(&format!("/dev_hdd0/set/{name}")) == *content, "{name}");
+    }
+    assert_eq!(rig.temporary("/dev_hdd0/set"), Vec::<String>::new());
 }

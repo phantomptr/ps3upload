@@ -24,10 +24,23 @@ export function SendDialog({
   const [skip, setSkip] = useState(false);
   const [verify, setVerify] = useState(false);
   const [install, setInstall] = useState(packages);
+  /** What is there already: asked once, then sent when the person says so. */
+  const [taken, setTaken] = useState<string[]>([]);
   const { busy, error, run } = useAction();
 
   const send = () =>
     run(async () => {
+      if (!skip && taken.length === 0) {
+        const there = await api.files(console, into).catch((e) => {
+          // The packages folder is made by the first upload.
+          if (packages) return { entries: [] };
+          throw e;
+        });
+        const names = new Set(there.entries.map((e) => e.name.toLowerCase()));
+        const same = chosen.map((e) => e.name).filter((n) => names.has(n.toLowerCase()));
+        setTaken(same);
+        if (same.length > 0) return;
+      }
       let left = chosen;
       for (const entry of chosen) {
         await api.send(console, entry.path, into, {
@@ -50,7 +63,9 @@ export function SendDialog({
         <>
           <Button onClick={onClose}>{t("cancel")}</Button>
           <Button look="primary" busy={busy} disabled={chosen.length === 0} onClick={send}>
-            {t("send_count", { count: chosen.length || "" }).trim()}
+            {taken.length > 0
+              ? t("replace")
+              : t("send_count", { count: chosen.length || "" }).trim()}
           </Button>
         </>
       }
@@ -58,7 +73,10 @@ export function SendDialog({
       <p className="mb-3 truncate text-(--muted)">{t("choose_send_to", { path: into })}</p>
       <LocalPicker
         chosen={chosen}
-        onChosen={setChosen}
+        onChosen={(next) => {
+          setChosen(next);
+          setTaken([]);
+        }}
         filter={packages ? (e) => isPackage(e.name) : undefined}
       />
       <fieldset className="mt-3">
@@ -67,6 +85,11 @@ export function SendDialog({
         <Check label={t("opt_verify")} checked={verify} onChange={setVerify} />
         <Check label={t("opt_install")} checked={install} onChange={setInstall} />
       </fieldset>
+      {taken.length > 0 && (
+        <p role="alert" className="mt-3 break-words text-(--warn)">
+          {t("there_already", { names: taken.join(", ") })}
+        </p>
+      )}
       <ActionError text={error} />
     </Dialog>
   );

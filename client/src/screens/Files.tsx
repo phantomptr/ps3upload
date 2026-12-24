@@ -81,7 +81,7 @@ export function Files({
   return (
     <div className="flex h-full flex-col gap-4">
       <header className="flex flex-wrap items-center gap-2">
-        <nav aria-label={t("tab_files")} className="flex min-w-0 flex-1 flex-wrap items-center">
+        <nav aria-label={t("tab_files")} className="flex min-w-0 flex-1 flex-wrap items-center max-sm:basis-full">
           <Crumb label={t("drives")} last={parts.length === 0} onClick={() => onPath("/")} />
           {parts.map((part, i) => (
             <span key={i} className="flex min-w-0 items-center">
@@ -132,18 +132,18 @@ export function Files({
             return (
               <li
                 key={entry.name}
-                className="flex items-center gap-1 border-b border-(--line) pr-2 last:border-0 hover:bg-(--hover)"
+                className="flex flex-wrap items-center justify-end gap-1 border-b border-(--line) pr-2 last:border-0 hover:bg-(--hover)"
               >
                 {entry.dir ? (
                   <button
                     type="button"
-                    className="flex min-h-11 min-w-0 flex-1 items-center gap-3 px-4 text-left"
+                    className="flex min-h-11 min-w-0 flex-1 items-center gap-3 px-4 text-left max-sm:basis-full"
                     onClick={() => onPath(full)}
                   >
                     <Info entry={entry} root={path === "/"} />
                   </button>
                 ) : (
-                  <div className="flex min-h-11 min-w-0 flex-1 items-center gap-3 px-4">
+                  <div className="flex min-h-11 min-w-0 flex-1 items-center gap-3 px-4 max-sm:basis-full">
                     <Info entry={entry} root={false} />
                   </div>
                 )}

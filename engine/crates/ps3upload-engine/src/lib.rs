@@ -7,16 +7,49 @@ pub mod store;
 pub mod transfer;
 pub mod walk;
 
-/// PS5Upload uses 19113 and PS4Upload 19310, so all three can run on one computer.
-pub const PORT: u16 = 19410;
+/// Taken by siblings: 19113-19114 PS5Upload, 19310-19319 PS4Upload, 19410 NS2Upload.
+pub const PORT: u16 = 19510;
 
 /// Opens the saved state, starts the transfer queue and serves the API until the process ends.
 pub async fn serve(
     listener: tokio::net::TcpListener,
     state: &std::path::Path,
 ) -> std::io::Result<()> {
+    let _lock = store::lock(state)?;
     let consoles = std::sync::Arc::new(store::Consoles::open(state));
     let queue = jobs::Queue::open(state, consoles.clone());
     tokio::spawn(queue.clone().run());
     axum::serve(listener, api::router(consoles, queue)).await
+}
+
+/// For the desktop app: starts the engine in the background and tells its port. When PS3Upload is
+/// running already, that one is used: two engines must not work on the same transfers.
+pub async fn start_or_join() -> std::io::Result<u16> {
+    let local = std::net::Ipv4Addr::LOCALHOST;
+    let listener = match tokio::net::TcpListener::bind((local, PORT)).await {
+        Ok(listener) => listener,
+        Err(_) if is_ours(PORT).await => return Ok(PORT),
+        // Some other program has the port.
+        Err(_) => tokio::net::TcpListener::bind((local, 0)).await?,
+    };
+    let port = listener.local_addr()?.port();
+    tokio::spawn(async move {
+        if let Err(e) = serve(listener, &store::default_dir()).await {
+            eprintln!("The engine stopped: {e}");
+        }
+    });
+    Ok(port)
+}
+
+async fn is_ours(port: u16) -> bool {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let ask = async {
+        let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port)).await?;
+        let request = "GET /api/version HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
+        stream.write_all(request.as_bytes()).await?;
+        let mut answer = String::new();
+        stream.take(4096).read_to_string(&mut answer).await?;
+        std::io::Result::Ok(answer.contains("\"app\":\"PS3Upload\""))
+    };
+    matches!(tokio::time::timeout(std::time::Duration::from_secs(3), ask).await, Ok(Ok(true)))
 }
