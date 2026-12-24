@@ -7,6 +7,10 @@
  * There is no header of our own: `nc <ps3> 9021 < plugin.sprx` works too. The file says itself how
  * long it is, so one that was cut off is never started.
  *
+ * TCP 9141 says who this is ("PS3Upload loader 0.0.1") and hangs up. PS3Upload looks for the PS3
+ * there, because 9021 must not be tried on a network with other consoles: their loaders take any
+ * connection for something to run.
+ *
  * A plugin sent before by this loader is stopped first. Only computers with a private (home
  * network) address are answered. */
 #include <stdio.h>
@@ -27,7 +31,9 @@ SYS_MODULE_INFO(ps3upload_loader, 0, 0, 1);
 SYS_MODULE_START(loader_start);
 SYS_MODULE_STOP(loader_stop);
 
+#define VERSION "0.0.1"
 #define PORT 9021
+#define NAME_PORT 9141
 #define DIR "/dev_hdd0/tmp/ps3upload"
 #define PAYLOAD DIR "/payload.sprx"
 #define LOG DIR "/loader.log"
@@ -39,6 +45,7 @@ SYS_MODULE_STOP(loader_stop);
 #define SCE_HEADER 0x40
 #define ELF_TYPE_PRX 0xFFA4
 
+static const char NAME[] = "PS3Upload loader " VERSION "\n";
 static vsh_plugin_thread worker;
 static u8 buffer[16 * 1024] __attribute__((aligned(16)));
 
@@ -232,7 +239,7 @@ static void hang_up(vsh_plugin_thread *t, s32 client)
 	netClose(client);
 }
 
-static s32 open_port(void)
+static s32 open_port(u16 port)
 {
 	struct sockaddr_in a;
 	s32 s, on = 1;
@@ -244,7 +251,7 @@ static s32 open_port(void)
 	memset(&a, 0, sizeof(a));
 	a.sin_len = sizeof(a);
 	a.sin_family = AF_INET;
-	a.sin_port = htons(PORT);
+	a.sin_port = htons(port);
 	a.sin_addr.s_addr = htonl(INADDR_ANY);
 	if (netBind(s, (struct sockaddr *)&a, sizeof(a)) < 0 || netListen(s, 2) < 0) {
 		netClose(s);
@@ -253,13 +260,33 @@ static s32 open_port(void)
 	return s;
 }
 
+/* Waits for a connection on either port and takes it: 1 for the first, 2 for the second, 0 when
+ * nobody came for a while, -1 when a port broke or the plugin must stop. */
+static int next_client(vsh_plugin_thread *t, const s32 ports[2], s32 *client, struct sockaddr_in *from)
+{
+	struct pollfd p[2] = { { .fd = ports[0], .events = POLLIN, .revents = 0 }, { .fd = ports[1], .events = POLLIN, .revents = 0 } };
+	socklen_t length = sizeof(*from);
+	s32 n;
+	int i;
+
+	if (vshPluginShouldStop(t))
+		return -1;
+	n = netPoll(p, 2, STEP_MS);
+	if (n <= 0)
+		return n;
+	i = p[0].revents ? 0 : 1;
+	memset(from, 0, sizeof(*from));
+	*client = netAccept(ports[i], (struct sockaddr *)from, &length);
+	return *client < 0 ? -1 : i + 1;
+}
+
 static void run(vsh_plugin_thread *t)
 {
-	s32 port = -1;
+	s32 ports[2] = { -1, -1 };
 	int told = 0, i;
 
 	sysLv2FsMkdir(DIR, 0777);
-	note("loader 0.0.1 started");
+	note("loader " VERSION " started");
 	/* Started by our app, the XMB is not back yet; at boot it is still coming up. */
 	for (i = 0; i < 40 && vshmain_get_running_mode() != VSH_RUNNING_XMB; i++)
 		if (!pause_ms(t, 500))
@@ -269,38 +296,48 @@ static void run(vsh_plugin_thread *t)
 
 	while (!vshPluginShouldStop(t)) {
 		struct sockaddr_in from;
-		socklen_t len = sizeof(from);
 		s32 client;
-		int ready;
+		int which;
 
-		if (port < 0) {
-			port = open_port();
-			if (port < 0) { /* no network yet */
+		if (ports[0] < 0) {
+			ports[0] = open_port(PORT);
+			ports[1] = ports[0] < 0 ? -1 : open_port(NAME_PORT);
+			if (ports[1] < 0) { /* no network yet */
+				if (ports[0] >= 0)
+					netClose(ports[0]);
+				ports[0] = -1;
 				pause_ms(t, 3000);
 				continue;
 			}
 			note("waiting on port 9021");
 			if (!told)
-				vshNotify("PS3Upload: ready for this console's network (port 9021)");
+				vshNotify("PS3Upload is ready. Connect from your computer.");
 			told = 1;
 		}
-		ready = readable(t, port, 60000);
-		if (ready == 0)
+		which = next_client(t, ports, &client, &from);
+		if (which == 0)
 			continue;
-		memset(&from, 0, sizeof(from));
-		client = ready == 1 ? netAccept(port, (struct sockaddr *)&from, &len) : -1;
-		if (client < 0) { /* the network went away: open the port again */
-			netClose(port);
-			port = -1;
+		if (which < 0) { /* the network went away: open the ports again */
+			netClose(ports[0]);
+			netClose(ports[1]);
+			ports[0] = ports[1] = -1;
 			pause_ms(t, 1000);
 			continue;
 		}
-		if (is_private(ntohl(from.sin_addr.s_addr)))
+		if (!is_private(ntohl(from.sin_addr.s_addr))) {
+			netClose(client);
+			continue;
+		}
+		if (which == 1)
 			serve(t, client);
+		else
+			netSend(client, NAME, sizeof(NAME) - 1, 0);
 		hang_up(t, client);
 	}
-	if (port >= 0)
-		netClose(port);
+	if (ports[0] >= 0) {
+		netClose(ports[0]);
+		netClose(ports[1]);
+	}
 	note("loader stopped");
 }
 

@@ -18,3 +18,4 @@ client/src-tauri/icons/ios/
 *.o
 *.pkg
 *.elf.map
+/ps3/dist/

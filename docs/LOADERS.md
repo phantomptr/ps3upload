@@ -3,7 +3,7 @@
 > **Decision (owner, 2026-12-24): PS3Upload does not rely on webMAN.** Way E below is what we build:
 > `ps3/loader` (a plugin that waits on TCP 9021), `ps3/setup` (an app in the Game column that starts
 > it, without touching what runs at boot) and `ps3/payload-hello` (the first thing to send). Next:
-> the helper plugin with files, status, power and installs. webMAN support stays as an option.
+> installs from the helper (`ps3/helper` has files, status, messages and power). webMAN support stays as an option.
 > Others do the same with the same SDK: ps3-gippad (a VSH plugin proven on a real 4.93), PSL1GHT's own
 > plugin template (tested on CFW 4.93), and ps3-pkg-manager, which hands packages to the PS3's own
 > installer by writing an install task instead of using webMAN.
@@ -77,6 +77,35 @@ From PSL1GHT's `PRX.md`, all learned on real consoles:
 Cobra 8.5 first tries `/dev_flash/vsh/module/webftp_server.sprx`, before `boot_plugins.txt`. Its
 comment speaks of a switch that turns this on; where the switch is was not found. It is not running
 on the owner's PS3. A flash copy brings no PKG Launcher, so way A needs the installer anyway.
+
+## Who this is for (owner, 2026-12-24: every jailbroken PS3)
+
+| PS3 | Jailbreak | Plugin calls (system call 8) | State |
+|---|---|---|---|
+| Fat, Slim up to 25xx | CFW with Cobra (CEX, DEX, PEX, D-PEX) | Cobra's own | Same source for all four; the owner has D-PEX 4.93 |
+| Slim 30xx, Super Slim, and all others | PS3HEN 4.80 to 4.93 | The same numbers (`ps3hen/payload/main.c`), same `boot_plugins.txt` | Needs a tester |
+| Older CFW without Cobra | | None: our loader cannot be started | Not supported; say so clearly |
+
+Open for HEN: ps3-gippad's notes say that a plugin that was unloaded keeps its slot there, so a new
+helper may need a restart of the PS3. Our loader then answers "does not stop". PSL1GHT's start-up code
+now reports the stop itself, which may cure it. Try it before promising anything.
+
+`ps3/setup` beeps three times on a PS3 without these calls; it should tell the reason on the screen.
+
+## Installing packages without webMAN (next)
+
+ps3-pkg-manager's `docs/DETAILS.md` describes two ways it uses today, from an ordinary app:
+- **Hand over:** move the package to `/dev_hdd0/vsh/game_pkg/` and add an install task; the XMB lists it
+  under Package Manager, and the person starts it there.
+- **Unpack:** write the package's files into `/dev_hdd0/game` itself, then have the PS3's installer take a
+  tiny package with only PARAM.SFO and the icon, because the XMB lists only what that installer has
+  seen. Unpacking on the computer and sending the files would make this a real stream install,
+  without space for the package. Not tried.
+
+## Remote control (idea)
+
+A plugin can add a controller of its own (ps3-gippad does, proven on a real 4.93) and webMAN takes pictures
+of the XMB. A live picture of games was not found.
 
 ## Tools
 

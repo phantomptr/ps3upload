@@ -10,6 +10,7 @@ export function SendDialog({
   console,
   into,
   packages = false,
+  canInstall = true,
   onClose,
   onSent,
 }: {
@@ -17,13 +18,14 @@ export function SendDialog({
   into: string;
   /** Only packages, installed when they arrive. */
   packages?: boolean;
+  canInstall?: boolean;
   onClose: () => void;
   onSent: () => void;
 }) {
   const [chosen, setChosen] = useState<LocalEntry[]>([]);
   const [skip, setSkip] = useState(false);
   const [verify, setVerify] = useState(false);
-  const [install, setInstall] = useState(packages);
+  const [install, setInstall] = useState(packages && canInstall);
   /** What is there already: asked once, then sent when the person says so. */
   const [taken, setTaken] = useState<string[]>([]);
   const { busy, error, run } = useAction();
@@ -83,7 +85,9 @@ export function SendDialog({
         <legend className="sr-only">{t("options")}</legend>
         {!packages && <Check label={t("opt_skip")} checked={skip} onChange={setSkip} />}
         <Check label={t("opt_verify")} checked={verify} onChange={setVerify} />
-        <Check label={t("opt_install")} checked={install} onChange={setInstall} />
+        {canInstall && (
+          <Check label={t("opt_install")} checked={install} onChange={setInstall} />
+        )}
       </fieldset>
       {taken.length > 0 && (
         <p role="alert" className="mt-3 break-words text-(--warn)">

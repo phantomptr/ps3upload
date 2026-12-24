@@ -1,22 +1,27 @@
-/* What the loader needs of the PS3, on this computer: files in $FAKE_HDD0, plain sockets, and a
- * pretend Cobra (see ../host.c). */
+/* What our plugins need of the PS3, on this computer: files under $FAKE_PS3, plain sockets, and
+ * the system calls of ../loader_host.c or ../helper_host.c. */
 #ifndef SHIM_H
 #define SHIM_H
 #include <arpa/inet.h>
+#include <dirent.h>
+#include <errno.h>
 #include <fcntl.h>
+#include <netinet/tcp.h>
 #include <poll.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <unistd.h>
 typedef uint8_t u8;
+typedef uint16_t u16;
 typedef uint32_t u32;
 typedef uint64_t u64;
 typedef int32_t s32;
-const char *on_hdd(const char *path);
+const char *on_ps3(const char *path);
 u64 fake_syscall(u64 number, u64 a, u64 b, u64 c, u64 d, u64 e);
 
 #define SYS_O_WRONLY O_WRONLY
@@ -24,14 +29,37 @@ u64 fake_syscall(u64 number, u64 a, u64 b, u64 c, u64 d, u64 e);
 #define SYS_O_TRUNC O_TRUNC
 #define SYS_O_APPEND O_APPEND
 static inline s32 sysLv2FsOpen(const char *p, s32 f, s32 *fd, u32 m, const void *a, u64 n)
-{ (void)a; (void)n; *fd = open(on_hdd(p), f, m); return *fd < 0 ? -1 : 0; }
+{ (void)a; (void)n; *fd = open(on_ps3(p), f, m); return *fd < 0 ? -1 : 0; }
 static inline s32 sysLv2FsWrite(s32 fd, const void *p, u64 n, u64 *w) { ssize_t r = write(fd, p, n); *w = r < 0 ? 0 : r; return r < 0; }
 static inline s32 sysLv2FsClose(s32 fd) { return close(fd); }
 static inline s32 sysLv2FsFsync(s32 fd) { return fsync(fd); }
-static inline s32 sysLv2FsUnlink(const char *p) { return unlink(on_hdd(p)); }
-static inline s32 sysLv2FsMkdir(const char *p, s32 m) { return mkdir(on_hdd(p), m); }
+static inline s32 sysLv2FsUnlink(const char *p) { return unlink(on_ps3(p)); }
+static inline s32 sysLv2FsMkdir(const char *p, s32 m) { return mkdir(on_ps3(p), m); }
 static inline void sysUsleep(u32 us) { usleep(us > 20000 ? 20000 : us); } /* no need to wait for an XMB */
 
+/* Opened relative to nothing the caller can see: a file, a folder, a stat, as the PS3 gives them. */
+#define SYS_O_RDONLY O_RDONLY
+typedef struct stat sysFSStat;
+typedef struct { u8 d_type, d_namlen; char d_name[256]; } sysFSDirent;
+s32 shim_open_dir(const char *path, s32 *fd);
+s32 shim_read_dir(s32 fd, sysFSDirent *out, u64 *read);
+s32 shim_close_dir(s32 fd);
+static inline s32 sysLv2FsStat(const char *p, sysFSStat *out) { return stat(on_ps3(p), out); }
+#define sysLv2FsOpenDir shim_open_dir
+#define sysLv2FsReadDir shim_read_dir
+#define sysLv2FsCloseDir shim_close_dir
+static inline s32 sysLv2FsRead(s32 fd, void *p, u64 n, u64 *r) { ssize_t g = read(fd, p, n); *r = g < 0 ? 0 : g; return g < 0; }
+static inline s32 sysLv2FsLSeek64(s32 fd, u64 at, s32 how, u64 *pos) { off_t o = lseek(fd, at, how); *pos = o; return o < 0; }
+static inline s32 sysLv2FsFtruncate(s32 fd, u64 n) { return ftruncate(fd, n); }
+static inline s32 sysLv2FsChmod(const char *p, s32 m) { return chmod(on_ps3(p), m); }
+static inline s32 sysLv2FsRmdir(const char *p) { return rmdir(on_ps3(p)); }
+static inline s32 sysLv2FsRename(const char *a, const char *b)
+{ char from[1024]; snprintf(from, sizeof(from), "%s", on_ps3(a)); return rename(from, on_ps3(b)); }
+typedef uintptr_t sys_mem_addr_t;
+static inline s32 sysMemoryAllocate(size_t n, u64 f, sys_mem_addr_t *a) { (void)f; *a = (uintptr_t)malloc(n); return *a == 0; }
+static inline s32 sysMemoryFree(sys_mem_addr_t a) { free((void *)a); return 0; }
+
+#define netGetSockName getsockname
 #define netSocket socket
 #define netBind fake_bind
 #define netListen listen
@@ -58,9 +86,14 @@ static inline s32 vshPluginThreadStart(vsh_plugin_thread *t, void (*f)(vsh_plugi
 static inline s32 vshPluginShouldStop(const vsh_plugin_thread *t) { return t->stop; }
 static inline void vshPluginThreadStop(vsh_plugin_thread *t) { t->stop = 1; pthread_join(t->id, NULL); }
 #define VSH_RUNNING_XMB 0
+#ifndef __APPLE__
+#define sin_len sin_zero[0]
+#endif
 static inline u32 vshmain_get_running_mode(void) { return VSH_RUNNING_XMB; }
 void vshNotify(const char *text);
 
+#define lv2syscall3(n, a, b, c) u64 p1 = fake_syscall(n, a, b, c, 0, 0)
+#define lv2syscall4(n, a, b, c, d) u64 p1 = fake_syscall(n, a, b, c, d, 0)
 #define lv2syscall2(n, a, b) u64 p1 = fake_syscall(n, a, b, 0, 0, 0)
 #define lv2syscall5(n, a, b, c, d, e) u64 p1 = fake_syscall(n, a, b, c, d, e)
 #define return_to_user_prog(type) return (type)p1

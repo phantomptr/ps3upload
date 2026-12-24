@@ -46,6 +46,8 @@ impl Rig {
             ftp_port: ps3.ftp.port(),
             http_port: ps3.http.port(),
             password: None,
+            helper_port: 0,
+            loader_port: 0,
         };
         consoles.change(|list| list.push(console)).unwrap();
         let queue = Queue::open(&dir.path().join("state"), consoles);

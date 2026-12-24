@@ -1,16 +1,15 @@
 /* Runs the loader's real source on this computer. Prints its port, stops at the end of stdin.
  * The pretend Cobra: slot 6 can be taken from the start, a plugin can refuse to start or to stop. */
-#include <stdlib.h>
 #include "shim.h"
 #undef netBind
 
 static char slots[7][512];
 static int refuse_stop;
 
-const char *on_hdd(const char *path)
+const char *on_ps3(const char *path)
 {
 	static _Thread_local char full[1024];
-	snprintf(full, sizeof(full), "%s%s", getenv("FAKE_HDD0"), path + strlen("/dev_hdd0"));
+	snprintf(full, sizeof(full), "%s%s", getenv("FAKE_PS3"), path);
 	return full;
 }
 
@@ -19,7 +18,7 @@ int fake_bind(int s, const struct sockaddr *a, socklen_t n)
 	struct sockaddr_in here = *(const struct sockaddr_in *)a;
 	socklen_t len = sizeof(here);
 	(void)n;
-	here.sin_port = 0;
+	here.sin_port = 0; /* any free one */
 	here.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
 	int r = bind(s, (struct sockaddr *)&here, sizeof(here));
 	getsockname(s, (struct sockaddr *)&here, &len);
@@ -37,7 +36,7 @@ u64 fake_syscall(u64 number, u64 a, u64 b, u64 c, u64 d, u64 e)
 		char tail[4] = "";
 		if (slots[b][0])
 			return 0x80010011;
-		FILE *f = fopen(on_hdd((char *)c), "rb");
+		FILE *f = fopen(on_ps3((char *)c), "rb");
 		if (!f)
 			return 0x80010006;
 		fseek(f, -4, SEEK_END);

@@ -9,10 +9,11 @@ export interface Console {
 
 export interface Found {
   host: string;
-  version: string;
+  what: string;
 }
 
 export interface Status {
+  helper: string | null;
   webman: string | null;
   firmware: string | null;
   game: string | null;
@@ -21,6 +22,7 @@ export interface Status {
   sensors: { cpu_c: number | null; rsx_c: number | null; fan_percent: number | null };
   volumes: { path: string; free: number }[];
   web_commands: boolean;
+  can_install: boolean;
 }
 
 export interface RemoteEntry {

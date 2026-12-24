@@ -1,21 +1,31 @@
-//! Finding PS3s: connects to the FTP port of every address on this computer's own networks and
-//! reads the greeting. webMAN says its name there; nobody is logged in and nothing is changed.
+//! Finding PS3s: connects to a few ports of every address on this computer's own networks and reads
+//! the greeting. Nobody is logged in and nothing is changed.
+//!
+//! Never the loader's port, 9021: on a PS4 or PS5 on the same network, a connection there counts as
+//! something to run. Our loader says who it is on a port of its own.
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::Duration;
 
 use serde::Serialize;
+use tokio::io::AsyncReadExt;
+use tokio::net::TcpStream;
 use tokio::task::JoinSet;
+use tokio::time::timeout;
 
 use crate::ftp::Ftp;
 
 const WAIT: Duration = Duration::from_millis(700);
-const AT_ONCE: usize = 64;
+const AT_ONCE: usize = 96;
+pub const HELPER_PORT: u16 = 9140;
+pub const LOADER_NAME_PORT: u16 = 9141;
+pub const FTP_PORT: u16 = 21;
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct Found {
     pub host: String,
-    pub version: String,
+    /// What answered: `PS3Upload` or `webMAN 1.47.50h MOD`.
+    pub what: String,
 }
 
 /// The webMAN version in a greeting such as `webMANftpd 1.47.50h MOD [NTFS:0]`.
@@ -44,22 +54,23 @@ fn networks() -> Vec<Ipv4Addr> {
     nets
 }
 
-pub async fn scan(port: u16) -> Vec<Found> {
+pub async fn scan() -> Vec<Found> {
     let hosts = networks().into_iter().flat_map(|net| {
         let [a, b, c, _] = net.octets();
         (1..=254).map(move |d| IpAddr::V4(Ipv4Addr::new(a, b, c, d)))
     });
-    scan_hosts(hosts, port).await
+    scan_hosts(hosts, [HELPER_PORT, LOADER_NAME_PORT, FTP_PORT]).await
 }
 
-pub async fn scan_hosts(hosts: impl IntoIterator<Item = IpAddr>, port: u16) -> Vec<Found> {
+/// `ports`: the helper's, the loader's name port, webMAN's FTP.
+pub async fn scan_hosts(hosts: impl IntoIterator<Item = IpAddr>, ports: [u16; 3]) -> Vec<Found> {
     let mut hosts = hosts.into_iter();
     let mut running = JoinSet::new();
     let mut found = Vec::new();
     loop {
         while running.len() < AT_ONCE {
             let Some(ip) = hosts.next() else { break };
-            running.spawn(probe(ip, port));
+            running.spawn(probe(ip, ports));
         }
         match running.join_next().await {
             Some(result) => found.extend(result.ok().flatten()),
@@ -70,11 +81,33 @@ pub async fn scan_hosts(hosts: impl IntoIterator<Item = IpAddr>, port: u16) -> V
     found
 }
 
-async fn probe(ip: IpAddr, port: u16) -> Option<Found> {
-    let ftp = Ftp::open(SocketAddr::new(ip, port), WAIT).await.ok()?;
+async fn probe(ip: IpAddr, ports: [u16; 3]) -> Option<Found> {
+    let found = |what: String| Some(Found { host: ip.to_string(), what });
+    let [helper, name, webman] = ports.map(|p| SocketAddr::new(ip, p));
+    if let Ok(ftp) = Ftp::open(helper, WAIT).await {
+        let ours = ftp.helper().is_some();
+        ftp.quit().await;
+        if ours {
+            return found("PS3Upload".into());
+        }
+    }
+    if says(name, "PS3Upload loader ").await {
+        return found("PS3Upload".into());
+    }
+    let ftp = Ftp::open(webman, WAIT).await.ok()?;
     let version = webman_version(&ftp.banner);
     ftp.quit().await;
-    Some(Found { host: ip.to_string(), version: version? })
+    found(format!("webMAN {}", version?))
+}
+
+async fn says(at: SocketAddr, start: &str) -> bool {
+    let ask = async {
+        let mut stream = TcpStream::connect(at).await.ok()?;
+        let mut line = vec![0; start.len()];
+        stream.read_exact(&mut line).await.ok()?;
+        Some(line == start.as_bytes())
+    };
+    matches!(timeout(WAIT * 2, ask).await, Ok(Some(true)))
 }
 
 #[cfg(test)]

@@ -61,7 +61,7 @@ export function ConsoleForm({
                     onClick={() => setHost(f.host)}
                   >
                     <span className="font-medium">{f.host}</span>
-                    <span className="text-xs text-(--muted)">webMAN {f.version}</span>
+                    <span className="text-xs text-(--muted)">{f.what}</span>
                   </button>
                 </li>
               ))}

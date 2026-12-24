@@ -13,13 +13,13 @@ use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use ps3upload_core::ftp::{Entry, FtpError};
 use ps3upload_core::paths::{self, PathError};
-use ps3upload_core::webman::{parse_sensors, Power, Sensors, WebError, WebMan};
+use ps3upload_core::webman::{parse_helper_info, parse_sensors, Power, Sensors, WebError, WebMan};
 use ps3upload_core::{discover, ftp::Ftp};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::jobs::{now_ms, Kind, Options, Queue, Refused, View};
-use crate::store::{ftp_port, http_port, Console, Consoles};
+use crate::store::{ftp_port, helper_port, http_port, loader_port, Console, Consoles};
 use crate::transfer::{address, connect};
 use crate::walk;
 
@@ -179,7 +179,7 @@ async fn version() -> Json<Value> {
 }
 
 async fn find() -> Json<Vec<discover::Found>> {
-    Json(discover::scan(ftp_port()).await)
+    Json(discover::scan().await)
 }
 
 /// A console without its password.
@@ -212,6 +212,8 @@ struct ConsoleInput {
     host: Option<String>,
     ftp_port: Option<u16>,
     http_port: Option<u16>,
+    helper_port: Option<u16>,
+    loader_port: Option<u16>,
     /// Empty: no password. Missing: as it was.
     password: Option<String>,
 }
@@ -240,6 +242,8 @@ impl ConsoleInput {
         }
         c.ftp_port = self.ftp_port.unwrap_or(c.ftp_port);
         c.http_port = self.http_port.unwrap_or(c.http_port);
+        c.helper_port = self.helper_port.unwrap_or(c.helper_port);
+        c.loader_port = self.loader_port.unwrap_or(c.loader_port);
         Ok(())
     }
 }
@@ -256,12 +260,19 @@ async fn console_add(State(app): State<App>, Json(input): Json<ConsoleInput>) ->
         ftp_port: ftp_port(),
         http_port: http_port(),
         password: None,
+        // A server on a port of its own is something else, such as a pretend PS3.
+        helper_port: if input.ftp_port.is_none() { helper_port() } else { 0 },
+        loader_port: if input.ftp_port.or(input.helper_port).is_none() { loader_port() } else { 0 },
     };
     if input.host.is_none() {
         return Err(bad("Enter the PS3's address, like 192.168.1.50"));
     }
     input.apply(&mut console)?;
-    let taken = |c: &Console| c.host == console.host && c.ftp_port == console.ftp_port;
+    let taken = |c: &Console| {
+        c.host == console.host
+            && c.ftp_port == console.ftp_port
+            && c.helper_port == console.helper_port
+    };
     if app.consoles.all().iter().any(taken) {
         return Err(bad("This PS3 is in the list already"));
     }
@@ -325,6 +336,8 @@ struct Volume {
 
 #[derive(Serialize)]
 struct StatusView {
+    /// Our own helper's version, when it is what answers.
+    helper: Option<String>,
     webman: Option<String>,
     firmware: Option<String>,
     game: Option<String>,
@@ -332,8 +345,9 @@ struct StatusView {
     runtime: Option<String>,
     sensors: Sensors,
     volumes: Vec<Volume>,
-    /// Installs, power and messages need webMAN's web commands.
+    /// Messages and power.
     web_commands: bool,
+    can_install: bool,
 }
 
 async fn status(State(app): State<App>, Path(id): Path<String>) -> Api<StatusView> {
@@ -341,6 +355,22 @@ async fn status(State(app): State<App>, Path(id): Path<String>) -> Api<StatusVie
     let mut ftp = connect(&c).await?;
     let version = discover::webman_version(&ftp.banner);
     let root = ftp.list("/").await?;
+    if let Some(helper) = ftp.helper().map(str::to_string) {
+        let sensors = parse_helper_info(&ftp.ask("XINFO").await?);
+        ftp.quit().await;
+        return Ok(Json(StatusView {
+            helper: Some(helper),
+            webman: None,
+            firmware: None,
+            game: None,
+            uptime: None,
+            runtime: None,
+            sensors,
+            volumes: volumes(root.map(|l| l.entries).unwrap_or_default()),
+            web_commands: true,
+            can_install: false,
+        }));
+    }
     ftp.quit().await;
     let web = webman(&c).await?;
     // One after the other: webMAN has few connections to give.
@@ -358,19 +388,35 @@ async fn status(State(app): State<App>, Path(id): Path<String>) -> Api<StatusVie
     if !web_commands {
         sensors = Ok(parse_sensors(&footer));
     }
-    let stores = |e: &Entry| e.dir && paths::check_change(&format!("/{}/x", e.name)).is_ok();
-    let volumes = drives.into_iter().filter(stores);
     let [firmware, game, uptime, runtime] = info;
     Ok(Json(StatusView {
+        helper: None,
         webman: version,
         firmware,
         game,
         uptime,
         runtime,
         sensors: sensors.unwrap_or_default(),
-        volumes: volumes.map(|e| Volume { path: format!("/{}", e.name), free: e.size }).collect(),
+        volumes: volumes(drives),
         web_commands,
+        can_install: web_commands,
     }))
+}
+
+/// The drives a person stores things on, from the list of the root folder.
+fn volumes(root: Vec<Entry>) -> Vec<Volume> {
+    let stores = |e: &Entry| e.dir && paths::check_change(&format!("/{}/x", e.name)).is_ok();
+    let drives = root.into_iter().filter(stores);
+    drives.map(|e| Volume { path: format!("/{}", e.name), free: e.size }).collect()
+}
+
+/// Our helper, when it runs (or could be started); `None` when only webMAN is there.
+async fn helper(c: &Console) -> Result<Option<Ftp>, ApiError> {
+    if c.helper_port == 0 {
+        return Ok(None);
+    }
+    let ftp = connect(c).await?;
+    Ok(ftp.helper().is_some().then_some(ftp))
 }
 
 // ---- files on the PS3 --------------------------------------------------------------------------
@@ -487,7 +533,13 @@ async fn install(
     if !path.to_ascii_lowercase().ends_with(".pkg") {
         return Err(bad("This is not a package (.pkg)"));
     }
-    webman(&reach(&app, &id)?).await?.install(&path).await?;
+    let c = reach(&app, &id)?;
+    if helper(&c).await?.is_some() {
+        return Err(bad(
+            "PS3Upload cannot start installs yet. Install it on the PS3, from Package Manager",
+        ));
+    }
+    webman(&c).await?.install(&path).await?;
     Ok(Json(json!({})))
 }
 
@@ -501,7 +553,14 @@ async fn notify(
     Path(id): Path<String>,
     Json(input): Json<Message>,
 ) -> Api<Value> {
-    webman(&reach(&app, &id)?).await?.notify(&input.message).await?;
+    let c = reach(&app, &id)?;
+    if let Some(mut ftp) = helper(&c).await? {
+        let plain: String = input.message.chars().filter(|c| !c.is_control()).take(150).collect();
+        ftp.ask(&format!("XNOTE {plain}")).await?;
+        ftp.quit().await;
+        return Ok(Json(json!({})));
+    }
+    webman(&c).await?.notify(&input.message).await?;
     Ok(Json(json!({})))
 }
 
@@ -532,6 +591,12 @@ async fn power(
         PowerAction::Shutdown => Power::Shutdown,
         PowerAction::Restart => Power::Restart,
     };
+    if let Some(mut ftp) = helper(&c).await? {
+        let word = if what == Power::Restart { "restart" } else { "off" };
+        ftp.ask(&format!("XPOWER {word}")).await?;
+        app.consoles.leave_alone(&id, Duration::from_secs(45));
+        return Ok(Json(json!({})));
+    }
     // Also when the answer does not come: it may be on its way down already.
     let result = webman(&c).await?.power(what).await;
     if !matches!(result, Err(WebError::Refused(_))) {

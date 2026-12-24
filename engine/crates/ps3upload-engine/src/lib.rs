@@ -2,6 +2,7 @@
 //! and on the PS3 (see `api::guard`).
 
 pub mod api;
+pub mod helper;
 pub mod jobs;
 pub mod store;
 pub mod transfer;

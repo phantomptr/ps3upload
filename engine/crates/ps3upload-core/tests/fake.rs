@@ -98,7 +98,7 @@ async fn web_commands() {
 #[tokio::test]
 async fn finds_it() {
     let (_dir, ps3) = ps3().await;
-    let found = discover::scan_hosts([ps3.ftp.ip()], ps3.ftp.port()).await;
+    let found = discover::scan_hosts([ps3.ftp.ip()], [1, 1, ps3.ftp.port()]).await;
     assert_eq!(found.len(), 1);
-    assert_eq!(found[0].version, "1.47.50h MOD");
+    assert_eq!(found[0].what, "webMAN 1.47.50h MOD");
 }

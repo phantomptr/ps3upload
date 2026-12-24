@@ -39,6 +39,10 @@ pub enum FtpError {
     Closed,
     #[error("The PS3 did not accept the FTP password")]
     Login,
+    #[error(
+        "The PS3 is on, but PS3Upload does not run on it. Open PS3Upload there, in the Game column"
+    )]
+    NotRunning,
     #[error("The PS3 answered: {text}")]
     Reply { code: u16, text: String },
     #[error("The PS3 sent an answer PS3Upload does not understand: {0}")]
@@ -49,9 +53,9 @@ impl FtpError {
     /// Worth trying again on a new connection? A plain "no" from the PS3 is not.
     pub fn is_connection(&self) -> bool {
         match self {
-            FtpError::Io(_) | FtpError::Timeout | FtpError::Closed => true,
-            // 421: no free transfer slot or socket. 425: no data connection.
-            FtpError::Reply { code, .. } => matches!(code, 421 | 425),
+            FtpError::Io(_) | FtpError::Timeout | FtpError::Closed | FtpError::NotRunning => true,
+            // 421: no free transfer slot or socket. 425: no data connection. 426: it broke.
+            FtpError::Reply { code, .. } => matches!(code, 421 | 425 | 426),
             _ => false,
         }
     }
@@ -122,6 +126,16 @@ impl Ftp {
             Ftp { reader: BufReader::new(read), writer, peer: addr, banner: String::new() };
         ftp.banner = ftp.reply(wait.max(Duration::from_secs(3))).await?.ok(&[220])?.text;
         Ok(ftp)
+    }
+
+    /// The version of our own helper, when this is it and not another FTP server.
+    pub fn helper(&self) -> Option<&str> {
+        self.banner.strip_prefix("PS3Upload helper ").map(str::trim)
+    }
+
+    /// One of the helper's own commands. Answers its line.
+    pub async fn ask(&mut self, line: &str) -> Result<String> {
+        self.command(line).await?.ok(&[200, 211, 221]).map(|r| r.text)
     }
 
     async fn command(&mut self, line: &str) -> Result<Reply> {

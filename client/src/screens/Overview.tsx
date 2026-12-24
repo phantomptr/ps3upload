@@ -70,6 +70,7 @@ export function Overview({
           <h1 className="truncate text-2xl font-semibold">{console.name}</h1>
           <p className="text-(--muted)">
             {console.host}
+            {status?.helper && ` · PS3Upload ${status.helper}`}
             {status?.webman && ` · webMAN ${status.webman}`}
           </p>
         </div>
@@ -134,8 +135,10 @@ export function Overview({
       )}
 
       <div className="grid items-start gap-4 lg:grid-cols-2">
-        <Card title={t("send_package")}>
-          <p className="mb-4 text-(--muted)">{t("send_package_body")}</p>
+        <Card title={t(status?.can_install === false ? "send_package_only" : "send_package")}>
+          <p className="mb-4 text-(--muted)">
+            {t(status?.can_install === false ? "send_package_only_body" : "send_package_body")}
+          </p>
           <Button
             look="primary"
             icon={<PackagePlus size={16} />}
@@ -195,6 +198,7 @@ export function Overview({
           console={console.id}
           into={PACKAGES}
           packages
+          canInstall={status?.can_install !== false}
           onClose={() => setOpen(null)}
           onSent={onSent}
         />

@@ -56,6 +56,19 @@ pub struct Console {
     pub http_port: u16,
     #[serde(default)]
     pub password: Option<String>,
+    /// Our own helper, and the loader that starts it. 0: do not use them.
+    #[serde(default = "helper_port")]
+    pub helper_port: u16,
+    #[serde(default = "loader_port")]
+    pub loader_port: u16,
+}
+
+pub fn helper_port() -> u16 {
+    ps3upload_core::discover::HELPER_PORT
+}
+
+pub fn loader_port() -> u16 {
+    ps3upload_core::loader::PORT
 }
 
 pub fn ftp_port() -> u16 {

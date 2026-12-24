@@ -7,7 +7,8 @@ include $(PSL1GHT)/ppu_rules
 
 BUILDDIR := build
 OFILES := $(patsubst source/%.c,build/%.o,$(wildcard source/*.c))
-CFLAGS := -O2 -Wall -Wextra -Werror -mcpu=cell $(MACHDEP) -I../common $(LIBPSL1GHT_INC)
+# The compiler makes stpcpy out of strcpy, and the XMB does not have that.
+CFLAGS := -O2 -fno-optimize-strlen -Wall -Wextra -Werror -mcpu=cell $(MACHDEP) -I../common $(LIBPSL1GHT_INC)
 # No C library of its own: a plugin uses the XMB's (PSL1GHT's PRX.md, "VSH plugins").
 LDFLAGS := $(MACHDEP) -nostdlib -Wl,-Map,build/$(TARGET).map
 LIBPATHS := $(LIBPSL1GHT_LIB)

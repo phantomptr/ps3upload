@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The loader's source on this computer: python3 ps3/loader/test/test.py (needs only a C compiler)."""
+"""The loader's source on this computer: python3 ps3/test/test_loader.py (needs only a C compiler)."""
 import os
 import pathlib
 import socket
@@ -30,7 +30,7 @@ class Loader(unittest.TestCase):
         cls.dir = tempfile.TemporaryDirectory()
         cls.exe = f"{cls.dir.name}/loader"
         subprocess.run([os.environ.get("CC", "cc"), "-g", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", f"-I{HERE}/shim",
-                        f"-I{HERE}/../../common", str(HERE / "../source/main.c"), str(HERE / "host.c"), "-o", cls.exe, "-lpthread"], check=True)
+                        f"-I{HERE}/../common", str(HERE / "../loader/source/main.c"), str(HERE / "loader_host.c"), "-o", cls.exe, "-lpthread"], check=True)
 
     @classmethod
     def tearDownClass(cls):
@@ -39,10 +39,10 @@ class Loader(unittest.TestCase):
     def start(self, *taken):
         t = tempfile.TemporaryDirectory()
         self.addCleanup(t.cleanup)
-        self.hdd = pathlib.Path(t.name)
-        (self.hdd / "tmp").mkdir()
-        p = subprocess.Popen([self.exe, *map(str, taken)], env={**os.environ, "FAKE_HDD0": t.name}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        self.port = int(p.stdout.readline().split()[1])
+        self.hdd = pathlib.Path(t.name) / "dev_hdd0"
+        (self.hdd / "tmp").mkdir(parents=True)
+        p = subprocess.Popen([self.exe, *map(str, taken)], env={**os.environ, "FAKE_PS3": t.name}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.port, self.name_port = (int(p.stdout.readline().split()[1]) for _ in range(2))
 
         def stop():
             _, err = p.communicate(timeout=10)
@@ -99,13 +99,19 @@ class Loader(unittest.TestCase):
         self.assertIn("does not stop", self.send(sprx(3000000)))
         self.assertEqual(self.payload().read_bytes(), kept)  # what runs keeps its file
 
+    def test_says_who_it_is(self):
+        self.start()
+        with socket.create_connection(("127.0.0.1", self.name_port), timeout=10) as s:
+            self.assertEqual(s.recv(100), b"PS3Upload loader 0.0.1\n")
+        self.assertFalse(self.payload().exists())
+
     def test_no_slot(self):
         self.start(1, 2, 3, 4, 5, 6)
         self.assertIn("all six", self.send(sprx()))
 
     def test_with_the_engine(self):
         """The real sender and a real plugin, when both are built."""
-        engine, plugin = HERE / "../../../engine/target/debug/ps3upload-engine", HERE / "../../payload-hello/payload-hello.sprx"
+        engine, plugin = HERE / "../../engine/target/debug/ps3upload-engine", HERE / "../payload-hello/payload-hello.sprx"
         if not engine.exists() or not plugin.exists():
             self.skipTest("cargo build in engine/ and make in ps3/payload-hello first")
         self.start()

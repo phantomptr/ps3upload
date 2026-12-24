@@ -170,6 +170,15 @@ fn strip_tags(html: &str) -> String {
     out
 }
 
+/// Reads our helper's `cpu=61 rsx=57 fan=38 mode=0`.
+pub fn parse_helper_info(text: &str) -> Sensors {
+    let number = |key: &str| {
+        text.split(' ').find_map(|f| f.strip_prefix(key)?.strip_prefix('=')?.parse::<u8>().ok())
+    };
+    let warm = |v: Option<u8>| v.filter(|v| *v > 0);
+    Sensors { cpu_c: warm(number("cpu")), rsx_c: warm(number("rsx")), fan_percent: number("fan") }
+}
+
 /// Reads `CPU: 52°C  RSX: 55°C  FAN: 40%`, and the shorter `CPU: 52C | RSX: 55C` that ends an FTP
 /// listing.
 pub fn parse_sensors(text: &str) -> Sensors {
@@ -198,6 +207,12 @@ mod tests {
         let s = parse_sensors("[/] [CPU: 0C | RSX: 55C]");
         assert_eq!((s.cpu_c, s.rsx_c, s.fan_percent), (None, Some(55), None));
         assert_eq!(parse_sensors("[/dev_hdd0] [ 1.0 GB]"), Sensors::default());
+    }
+
+    #[test]
+    fn reads_the_helpers_line() {
+        let s = parse_helper_info("cpu=61 rsx=0 fan=-1 mode=0");
+        assert_eq!((s.cpu_c, s.rsx_c, s.fan_percent), (Some(61), None, None));
     }
 
     #[test]

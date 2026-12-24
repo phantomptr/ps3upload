@@ -21,6 +21,7 @@ use tokio::fs::File;
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt, SeekFrom};
 use tokio::net::lookup_host;
 
+use crate::helper;
 use crate::jobs::{Existing, Handle, Kind, Part, Signal, Status};
 use crate::store::{Console, Consoles};
 use crate::walk::{self, PlanFile, WalkError};
@@ -67,11 +68,39 @@ pub async fn address(host: &str, port: u16) -> Result<SocketAddr, String> {
     found.next().ok_or_else(|| format!("{host} has no address"))
 }
 
+async fn resolve(console: &Console, port: u16) -> Result<SocketAddr, FtpError> {
+    address(&console.host, port).await.map_err(|e| FtpError::Io(std::io::Error::other(e)))
+}
+
+/// Connects to our helper, which is started through the loader when it does not run yet. Without
+/// either, to webMAN's FTP server.
 pub async fn connect(console: &Console) -> Result<Ftp, FtpError> {
-    let addr = address(&console.host, console.ftp_port)
-        .await
-        .map_err(|e| FtpError::Io(std::io::Error::other(e)))?;
-    Ftp::connect(addr, console.password.as_deref()).await
+    if console.helper_port != 0 {
+        let at = resolve(console, console.helper_port).await?;
+        match Ftp::connect(at, None).await {
+            Ok(ftp) if ftp.helper().is_some() => return Ok(ftp),
+            // Nothing at all at this address: no need to try the other ports.
+            Err(FtpError::Timeout) => return Err(FtpError::Timeout),
+            _ => {}
+        }
+        if helper::start(console).await {
+            for _ in 0..20 {
+                tokio::time::sleep(Duration::from_millis(250)).await;
+                if let Ok(ftp) = Ftp::connect(at, None).await {
+                    return Ok(ftp);
+                }
+            }
+        }
+    }
+    let at = resolve(console, console.ftp_port).await?;
+    match Ftp::connect(at, console.password.as_deref()).await {
+        Err(FtpError::Io(e))
+            if console.helper_port != 0 && e.kind() == std::io::ErrorKind::ConnectionRefused =>
+        {
+            Err(FtpError::NotRunning)
+        }
+        other => other,
+    }
 }
 
 fn check(handle: &Handle) -> Step<()> {
@@ -265,6 +294,11 @@ async fn upload(handle: &Handle, ftp: &mut Ftp, console: &Console) -> Step<()> {
     }
     handle.save();
     if options.install && is_file {
+        if ftp.helper().is_some() {
+            return Err(failed(
+                "The package is on the PS3. Install it there, from Package Manager: PS3Upload cannot start installs yet",
+            ));
+        }
         let addr = address(&console.host, console.http_port).await.map_err(failed)?;
         WebMan::new(addr)
             .install(&dest)
