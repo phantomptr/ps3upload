@@ -1,0 +1,670 @@
+//! The HTTP API the app uses, on this computer only.
+
+use std::path::{Path as FsPath, PathBuf};
+use std::sync::Arc;
+
+use axum::body::Body;
+use axum::extract::{Path, Query, Request, State};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode, Uri};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, patch, post};
+use axum::{Json, Router};
+use ps3upload_core::ftp::{Entry, FtpError};
+use ps3upload_core::paths::{self, PathError};
+use ps3upload_core::webman::{parse_sensors, Power, Sensors, WebError, WebMan};
+use ps3upload_core::{discover, ftp::Ftp};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use crate::jobs::{now_ms, Kind, Options, Queue, Refused, View};
+use crate::store::{ftp_port, http_port, Console, Consoles};
+use crate::transfer::{address, connect};
+use crate::walk;
+
+#[derive(Clone)]
+struct App {
+    consoles: Arc<Consoles>,
+    queue: Arc<Queue>,
+}
+
+pub struct ApiError(StatusCode, String);
+type Api<T> = Result<Json<T>, ApiError>;
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        (self.0, Json(json!({ "error": self.1 }))).into_response()
+    }
+}
+
+fn bad(why: impl ToString) -> ApiError {
+    ApiError(StatusCode::BAD_REQUEST, why.to_string())
+}
+
+impl From<PathError> for ApiError {
+    fn from(e: PathError) -> Self {
+        bad(e)
+    }
+}
+
+impl From<FtpError> for ApiError {
+    fn from(e: FtpError) -> Self {
+        ApiError(StatusCode::BAD_GATEWAY, e.to_string())
+    }
+}
+
+impl From<WebError> for ApiError {
+    fn from(e: WebError) -> Self {
+        ApiError(StatusCode::BAD_GATEWAY, e.to_string())
+    }
+}
+
+impl From<std::io::Error> for ApiError {
+    fn from(e: std::io::Error) -> Self {
+        bad(e)
+    }
+}
+
+impl From<Refused> for ApiError {
+    fn from(e: Refused) -> Self {
+        match e {
+            Refused::NoSuchJob => {
+                ApiError(StatusCode::NOT_FOUND, "This transfer is not in the list".into())
+            }
+            Refused::NotNow => {
+                ApiError(StatusCode::CONFLICT, "This is not possible for this transfer now".into())
+            }
+        }
+    }
+}
+
+pub fn router(consoles: Arc<Consoles>, queue: Arc<Queue>) -> Router {
+    let api = Router::new()
+        .route("/version", get(version))
+        .route("/discover", post(find))
+        .route("/consoles", get(consoles_list).post(console_add))
+        .route("/consoles/{id}", patch(console_edit).delete(console_remove))
+        .route("/consoles/{id}/status", get(status))
+        .route("/consoles/{id}/files", get(files))
+        .route("/consoles/{id}/mkdir", post(make_dir))
+        .route("/consoles/{id}/rename", post(rename))
+        .route("/consoles/{id}/delete", post(delete))
+        .route("/consoles/{id}/install", post(install))
+        .route("/consoles/{id}/notify", post(notify))
+        .route("/consoles/{id}/power", post(power))
+        .route("/local", get(local))
+        .route("/transfers", get(transfers).post(transfer_add))
+        .route("/transfers/{id}", axum::routing::delete(transfer_remove))
+        .route("/transfers/{id}/{action}", post(transfer_action))
+        .fallback(|| async { ApiError(StatusCode::NOT_FOUND, "No such address".into()) });
+    Router::new()
+        .nest("/api", api)
+        .fallback(page)
+        .layer(middleware::from_fn(guard))
+        .with_state(App { consoles, queue })
+}
+
+// ---- who may ask -------------------------------------------------------------------------------
+
+/// Any web page open in a browser here can send requests to 127.0.0.1. So:
+///
+/// - `Host` must be this computer: a page elsewhere that points its own name at 127.0.0.1 (DNS
+///   rebinding) still sends its own name.
+/// - `Origin`, which browsers add to everything that changes something, must be this same page.
+/// - `Sec-Fetch-Site` stops other sites' plain GETs, such as an `<img>` pointing here.
+async fn guard(request: Request, next: Next) -> Response {
+    let headers = request.headers();
+    let cross = headers.get("sec-fetch-site").is_some_and(|s| s == "cross-site");
+    let api = request.uri().path().starts_with("/api/");
+    if !is_own_page(headers) || (api && cross) {
+        return ApiError(StatusCode::FORBIDDEN, "Only the app on this computer may do this".into())
+            .into_response();
+    }
+    let mut response = next.run(request).await;
+    let out = response.headers_mut();
+    out.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    out.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    response
+}
+
+fn is_local_authority(authority: &str) -> bool {
+    let host = match authority.rsplit_once(':') {
+        Some((host, port)) if port.bytes().all(|b| b.is_ascii_digit()) => host,
+        _ => authority,
+    };
+    ["127.0.0.1", "localhost", "[::1]"].contains(&host)
+}
+
+fn is_own_page(headers: &HeaderMap) -> bool {
+    let host = headers.get(header::HOST).and_then(|h| h.to_str().ok()).unwrap_or_default();
+    let origin = headers.get(header::ORIGIN);
+    is_local_authority(host) && origin.is_none_or(|o| *o == *format!("http://{host}"))
+}
+
+// ---- the page ----------------------------------------------------------------------------------
+
+#[derive(rust_embed::RustEmbed)]
+#[folder = "../../../client/dist"]
+#[allow_missing = true]
+struct Page;
+
+async fn page(uri: Uri) -> Response {
+    let name = uri.path().trim_start_matches('/');
+    let name = if Page::get(name).is_some() { name } else { "index.html" };
+    let Some(file) = Page::get(name) else {
+        return (StatusCode::NOT_FOUND, "The app's page is not built: npm run build in client/")
+            .into_response();
+    };
+    let kind = match name.rsplit('.').next() {
+        Some("html") => "text/html; charset=utf-8",
+        Some("js") => "text/javascript",
+        Some("css") => "text/css",
+        Some("svg") => "image/svg+xml",
+        Some("png") => "image/png",
+        _ => "application/octet-stream",
+    };
+    let policy = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:";
+    (
+        [(header::CONTENT_TYPE, kind), (header::CONTENT_SECURITY_POLICY, policy)],
+        Body::from(file.data),
+    )
+        .into_response()
+}
+
+// ---- consoles ----------------------------------------------------------------------------------
+
+async fn version() -> Json<Value> {
+    Json(json!({ "app": "PS3Upload", "version": env!("CARGO_PKG_VERSION") }))
+}
+
+async fn find() -> Json<Vec<discover::Found>> {
+    Json(discover::scan(ftp_port()).await)
+}
+
+/// A console without its password.
+#[derive(Serialize)]
+struct ConsoleView {
+    id: String,
+    name: String,
+    host: String,
+    ftp_port: u16,
+    http_port: u16,
+    has_password: bool,
+}
+
+impl From<Console> for ConsoleView {
+    fn from(c: Console) -> Self {
+        Self {
+            has_password: c.password.is_some(),
+            id: c.id,
+            name: c.name,
+            host: c.host,
+            ftp_port: c.ftp_port,
+            http_port: c.http_port,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct ConsoleInput {
+    name: Option<String>,
+    host: Option<String>,
+    ftp_port: Option<u16>,
+    http_port: Option<u16>,
+    /// Empty: no password. Missing: as it was.
+    password: Option<String>,
+}
+
+impl ConsoleInput {
+    fn apply(self, c: &mut Console) -> Result<(), ApiError> {
+        if let Some(host) = self.host {
+            let host = host.trim().to_string();
+            let fits = |ch: char| ch.is_ascii_alphanumeric() || ".-:".contains(ch);
+            if host.is_empty() || host.len() > 253 || !host.chars().all(fits) {
+                return Err(bad("Enter the PS3's address, like 192.168.1.50"));
+            }
+            c.host = host;
+        }
+        if let Some(name) = self.name {
+            c.name = name.trim().chars().take(60).collect();
+        }
+        if c.name.is_empty() {
+            c.name = "PS3".into();
+        }
+        if let Some(password) = self.password {
+            if password.chars().any(char::is_control) || password.len() > 20 {
+                return Err(bad("webMAN's FTP password has at most 20 plain characters"));
+            }
+            c.password = Some(password).filter(|p| !p.is_empty());
+        }
+        c.ftp_port = self.ftp_port.unwrap_or(c.ftp_port);
+        c.http_port = self.http_port.unwrap_or(c.http_port);
+        Ok(())
+    }
+}
+
+async fn consoles_list(State(app): State<App>) -> Json<Vec<ConsoleView>> {
+    Json(app.consoles.all().into_iter().map(Into::into).collect())
+}
+
+async fn console_add(State(app): State<App>, Json(input): Json<ConsoleInput>) -> Api<ConsoleView> {
+    let mut console = Console {
+        id: format!("{:x}", now_ms()),
+        name: String::new(),
+        host: String::new(),
+        ftp_port: ftp_port(),
+        http_port: http_port(),
+        password: None,
+    };
+    if input.host.is_none() {
+        return Err(bad("Enter the PS3's address, like 192.168.1.50"));
+    }
+    input.apply(&mut console)?;
+    let taken = |c: &Console| c.host == console.host && c.ftp_port == console.ftp_port;
+    if app.consoles.all().iter().any(taken) {
+        return Err(bad("This PS3 is in the list already"));
+    }
+    app.consoles.change(|list| {
+        while list.iter().any(|c| c.id == console.id) {
+            console.id.push('0');
+        }
+        list.push(console.clone());
+    })?;
+    Ok(Json(console.into()))
+}
+
+async fn console_edit(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Json(input): Json<ConsoleInput>,
+) -> Api<ConsoleView> {
+    let mut console = console(&app, &id)?;
+    input.apply(&mut console)?;
+    app.consoles.change(|list| {
+        if let Some(c) = list.iter_mut().find(|c| c.id == id) {
+            *c = console.clone();
+        }
+    })?;
+    Ok(Json(console.into()))
+}
+
+async fn console_remove(State(app): State<App>, Path(id): Path<String>) -> Api<Value> {
+    if app.queue.views().iter().any(|j| j.console == id && !j.status.is_over()) {
+        let why = "This PS3 has transfers that are not finished. Cancel them first";
+        return Err(ApiError(StatusCode::CONFLICT, why.into()));
+    }
+    app.consoles.change(|list| list.retain(|c| c.id != id))?;
+    Ok(Json(json!({})))
+}
+
+fn console(app: &App, id: &str) -> Result<Console, ApiError> {
+    let why = || ApiError(StatusCode::NOT_FOUND, "This PS3 is not in the list".into());
+    app.consoles.get(id).ok_or_else(why)
+}
+
+async fn webman(c: &Console) -> Result<WebMan, ApiError> {
+    let addr = address(&c.host, c.http_port);
+    Ok(WebMan::new(addr.await.map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e))?))
+}
+
+#[derive(Serialize)]
+struct Volume {
+    path: String,
+    free: u64,
+}
+
+#[derive(Serialize)]
+struct StatusView {
+    webman: Option<String>,
+    firmware: Option<String>,
+    game: Option<String>,
+    uptime: Option<String>,
+    runtime: Option<String>,
+    sensors: Sensors,
+    volumes: Vec<Volume>,
+    /// Installs, power and messages need webMAN's web commands.
+    web_commands: bool,
+}
+
+async fn status(State(app): State<App>, Path(id): Path<String>) -> Api<StatusView> {
+    let c = console(&app, &id)?;
+    let mut ftp = connect(&c).await?;
+    let version = discover::webman_version(&ftp.banner);
+    let root = ftp.list("/").await?;
+    ftp.quit().await;
+    let web = webman(&c).await?;
+    // One after the other: webMAN has few connections to give.
+    let mut sensors = web.sensors().await;
+    let mut info = [None, None, None, None];
+    if sensors.is_ok() {
+        for (slot, number) in info.iter_mut().zip([20, 15, 11, 13]) {
+            let text = web.info(number).await.unwrap_or_default();
+            let text = text.split_once(": ").map_or(text.as_str(), |(_, t)| t).trim();
+            *slot = Some(text.to_string()).filter(|t| !t.is_empty());
+        }
+    }
+    let web_commands = sensors.is_ok();
+    let (footer, drives) = root.map(|l| (l.footer, l.entries)).unwrap_or_default();
+    if !web_commands {
+        sensors = Ok(parse_sensors(&footer));
+    }
+    let stores = |e: &Entry| e.dir && paths::check_change(&format!("/{}/x", e.name)).is_ok();
+    let volumes = drives.into_iter().filter(stores);
+    let [firmware, game, uptime, runtime] = info;
+    Ok(Json(StatusView {
+        webman: version,
+        firmware,
+        game,
+        uptime,
+        runtime,
+        sensors: sensors.unwrap_or_default(),
+        volumes: volumes.map(|e| Volume { path: format!("/{}", e.name), free: e.size }).collect(),
+        web_commands,
+    }))
+}
+
+// ---- files on the PS3 --------------------------------------------------------------------------
+
+#[derive(Deserialize)]
+struct PathQuery {
+    path: Option<String>,
+}
+
+#[derive(Serialize)]
+struct FileView {
+    #[serde(flatten)]
+    entry: Entry,
+    /// May be removed or renamed.
+    can_change: bool,
+}
+
+#[derive(Serialize)]
+struct Folder {
+    path: String,
+    entries: Vec<FileView>,
+    /// Files may be sent here.
+    can_add: bool,
+}
+
+async fn files(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Query(q): Query<PathQuery>,
+) -> Api<Folder> {
+    let path = paths::clean(q.path.as_deref().unwrap_or("/"))?;
+    let mut ftp = connect(&console(&app, &id)?).await?;
+    let list = ftp.list(&path).await?;
+    ftp.quit().await;
+    let missing = || ApiError(StatusCode::NOT_FOUND, format!("This folder is not there: {path}"));
+    let mut entries: Vec<_> = list.ok_or_else(missing)?.entries;
+    entries.sort_by_cached_key(|e| (!e.dir, e.name.to_lowercase()));
+    let entries = entries.into_iter().map(|entry| {
+        let can_change = paths::check_remove(&paths::join(&path, &entry.name)).is_ok();
+        FileView { entry, can_change }
+    });
+    let can_add = path != "/" && paths::check_change(&path).is_ok();
+    Ok(Json(Folder { entries: entries.collect(), can_add, path }))
+}
+
+#[derive(Deserialize)]
+struct OnePath {
+    path: String,
+}
+
+async fn make_dir(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Json(input): Json<OnePath>,
+) -> Api<Value> {
+    let path = paths::check_change(&input.path)?;
+    let mut ftp = connect(&console(&app, &id)?).await?;
+    ftp.make_dir(&path).await?;
+    ftp.quit().await;
+    Ok(Json(json!({ "path": path })))
+}
+
+#[derive(Deserialize)]
+struct FromTo {
+    from: String,
+    to: String,
+}
+
+async fn exists(ftp: &mut Ftp, path: &str) -> Result<bool, FtpError> {
+    Ok(ftp.is_dir(path).await? || ftp.size(path).await?.is_some())
+}
+
+async fn rename(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Json(input): Json<FromTo>,
+) -> Api<Value> {
+    let (from, to) = (paths::check_remove(&input.from)?, paths::check_change(&input.to)?);
+    if paths::volume(&from) != paths::volume(&to) {
+        return Err(bad("The PS3 can only move things within one drive"));
+    }
+    let mut ftp = connect(&console(&app, &id)?).await?;
+    // A FAT32 drive does not tell "a" from "A", so changing only that would look taken.
+    if !from.eq_ignore_ascii_case(&to) && exists(&mut ftp, &to).await? {
+        return Err(bad("There is something with this name already"));
+    }
+    ftp.rename(&from, &to).await?;
+    ftp.quit().await;
+    Ok(Json(json!({ "path": to })))
+}
+
+async fn delete(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Json(input): Json<OnePath>,
+) -> Api<Value> {
+    let path = paths::check_remove(&input.path)?;
+    let mut ftp = connect(&console(&app, &id)?).await?;
+    if ftp.is_dir(&path).await? {
+        ftp.delete_dir(&path).await?;
+    } else {
+        ftp.delete_file(&path).await?;
+    }
+    ftp.quit().await;
+    Ok(Json(json!({})))
+}
+
+async fn install(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Json(input): Json<OnePath>,
+) -> Api<Value> {
+    let path = paths::clean(&input.path)?;
+    if !path.to_ascii_lowercase().ends_with(".pkg") {
+        return Err(bad("This is not a package (.pkg)"));
+    }
+    webman(&console(&app, &id)?).await?.install(&path).await?;
+    Ok(Json(json!({})))
+}
+
+#[derive(Deserialize)]
+struct Message {
+    message: String,
+}
+
+async fn notify(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Json(input): Json<Message>,
+) -> Api<Value> {
+    webman(&console(&app, &id)?).await?.notify(&input.message).await?;
+    Ok(Json(json!({})))
+}
+
+#[derive(Deserialize)]
+struct PowerInput {
+    action: PowerAction,
+}
+
+#[derive(Deserialize, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+enum PowerAction {
+    Shutdown,
+    Restart,
+}
+
+async fn power(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Json(input): Json<PowerInput>,
+) -> Api<Value> {
+    use crate::jobs::Status::Running;
+    let c = console(&app, &id)?;
+    if app.queue.views().iter().any(|j| j.console == id && j.status == Running) {
+        let why = "A transfer is running. Pause it first";
+        return Err(ApiError(StatusCode::CONFLICT, why.into()));
+    }
+    let what = match input.action {
+        PowerAction::Shutdown => Power::Shutdown,
+        PowerAction::Restart => Power::Restart,
+    };
+    webman(&c).await?.power(what).await?;
+    Ok(Json(json!({})))
+}
+
+// ---- files here --------------------------------------------------------------------------------
+
+#[derive(Serialize)]
+struct LocalEntry {
+    name: String,
+    path: String,
+    dir: bool,
+    size: u64,
+}
+
+#[derive(Serialize)]
+struct LocalFolder {
+    path: String,
+    parent: Option<String>,
+    entries: Vec<LocalEntry>,
+}
+
+async fn local(Query(q): Query<PathQuery>) -> Api<LocalFolder> {
+    let path = q.path.filter(|p| !p.is_empty()).map(PathBuf::from);
+    let path = path.or_else(dirs::home_dir).unwrap_or_else(|| PathBuf::from("/"));
+    if !path.is_absolute() {
+        return Err(bad("This is not a full path"));
+    }
+    let read = tokio::task::spawn_blocking(move || read_local(&path)).await;
+    Ok(Json(read.map_err(bad)??))
+}
+
+fn read_local(path: &FsPath) -> std::io::Result<LocalFolder> {
+    let mut entries = Vec::new();
+    for entry in std::fs::read_dir(path)?.flatten() {
+        // Names that are not text cannot be sent back here either.
+        let (Ok(name), Ok(meta)) =
+            (entry.file_name().into_string(), std::fs::metadata(entry.path()))
+        else {
+            continue;
+        };
+        if name.starts_with('.') {
+            continue;
+        }
+        let path = entry.path().to_string_lossy().into_owned();
+        entries.push(LocalEntry { name, path, dir: meta.is_dir(), size: meta.len() });
+    }
+    entries.sort_by_cached_key(|e| (!e.dir, e.name.to_lowercase()));
+    let text = |p: &FsPath| p.to_string_lossy().into_owned();
+    Ok(LocalFolder { path: text(path), parent: path.parent().map(text), entries })
+}
+
+// ---- transfers ---------------------------------------------------------------------------------
+
+async fn transfers(State(app): State<App>) -> Json<Vec<View>> {
+    Json(app.queue.views())
+}
+
+#[derive(Deserialize)]
+struct TransferInput {
+    kind: Kind,
+    console: String,
+    source: String,
+    /// The folder it goes into; it keeps its name.
+    into: String,
+    #[serde(default)]
+    options: Options,
+}
+
+async fn transfer_add(State(app): State<App>, Json(input): Json<TransferInput>) -> Api<View> {
+    console(&app, &input.console)?;
+    let TransferInput { kind, console, source, into, mut options } = input;
+    let (source, dest) = match kind {
+        Kind::Upload => {
+            let from = PathBuf::from(&source);
+            if !from.is_absolute() {
+                return Err(bad("This is not a full path"));
+            }
+            let meta = std::fs::metadata(&from).map_err(|e| bad(format!("{source}: {e}")))?;
+            let name = from.file_name().and_then(|n| n.to_str());
+            let name = name.ok_or_else(|| bad("Choose a file or folder"))?;
+            options.install &= meta.is_file() && name.to_ascii_lowercase().ends_with(".pkg");
+            let dest = paths::join(&paths::clean(&into)?, name);
+            (source, paths::check_change(&dest)?)
+        }
+        Kind::Download => {
+            let from = paths::clean(&source)?;
+            let into = PathBuf::from(&into);
+            if paths::parent(&from) == "/" {
+                return Err(bad("Choose a file or folder on a drive"));
+            }
+            if !into.is_absolute() || !into.is_dir() {
+                return Err(bad("Choose a folder on this computer"));
+            }
+            options = Options::default();
+            let name: String = paths::name(&from)
+                .chars()
+                .map(|c| if "<>:\"|?*".contains(c) { '_' } else { c })
+                .collect();
+            let dest = walk::free_name(&into, &name);
+            (from, dest.to_string_lossy().into_owned())
+        }
+    };
+    Ok(Json(app.queue.add(kind, console, source, dest, options)))
+}
+
+async fn transfer_action(
+    State(app): State<App>,
+    Path((id, action)): Path<(String, String)>,
+) -> Api<View> {
+    let view = match action.as_str() {
+        "pause" => app.queue.pause(&id),
+        "resume" => app.queue.resume(&id),
+        "cancel" => app.queue.cancel(&id),
+        _ => return Err(ApiError(StatusCode::NOT_FOUND, "No such action".into())),
+    };
+    Ok(Json(view?))
+}
+
+async fn transfer_remove(State(app): State<App>, Path(id): Path<String>) -> Api<Value> {
+    app.queue.remove(&id)?;
+    Ok(Json(json!({})))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_this_computer() {
+        for ok in ["127.0.0.1:19410", "localhost", "localhost:19410", "[::1]:19410"] {
+            assert!(is_local_authority(ok), "{ok}");
+        }
+        for no in ["evil.com", "evil.com:19410", "127.0.0.1.evil.com", "localhost.evil.com:19410"] {
+            assert!(!is_local_authority(no), "{no}");
+        }
+        let page = |origin: &'static str| {
+            let host = (header::HOST, HeaderValue::from_static("127.0.0.1:19410"));
+            is_own_page(
+                &[host, (header::ORIGIN, HeaderValue::from_static(origin))].into_iter().collect(),
+            )
+        };
+        assert!(page("http://127.0.0.1:19410"));
+        assert!(!page("https://evil.com") && !page("null") && !page("http://127.0.0.1:3000"));
+        assert!(!is_own_page(&HeaderMap::new()));
+    }
+}

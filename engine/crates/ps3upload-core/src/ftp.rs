@@ -294,7 +294,8 @@ impl Upload<'_> {
     pub async fn failure(self, error: FtpError) -> FtpError {
         drop(self.data);
         match self.ftp.reply(Duration::from_secs(5)).await {
-            Ok(reply) if reply.code >= 400 => {
+            // Its plain "Action aborted" only says that the connection broke.
+            Ok(reply) if reply.code >= 400 && !reply.text.contains("aborted") => {
                 FtpError::Reply { code: reply.code, text: reply.text }
             }
             _ => error,

@@ -1,0 +1,460 @@
+//! The transfer queue. One transfer runs at a time, in order; each is a file of its own on disk,
+//! so a restart loses nothing. How a file is sent is in `transfer.rs`.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+use tokio::sync::{watch, Notify};
+
+use crate::store::{self, Consoles};
+use crate::transfer;
+use crate::walk::Plan;
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    Upload,
+    Download,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Status {
+    Queued,
+    Running,
+    Paused,
+    Done,
+    Failed,
+    Cancelled,
+}
+
+impl Status {
+    pub fn is_over(self) -> bool {
+        matches!(self, Status::Done | Status::Failed | Status::Cancelled)
+    }
+}
+
+/// What to do with a file that is on the PS3 already.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Existing {
+    #[default]
+    Replace,
+    /// Leave it when it has the same size.
+    SkipSameSize,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Options {
+    pub existing: Existing,
+    /// Read every file back from the PS3 and compare it.
+    pub verify: bool,
+    /// Start installing the package once it is there (one `.pkg` file).
+    pub install: bool,
+}
+
+/// The unfinished file on the other side.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Part {
+    pub file: usize,
+    pub path: String,
+    /// The connection broke while this was being written: the PS3 may still delete it by name.
+    pub broken: bool,
+    /// It is complete and was about to get its real name.
+    #[serde(default)]
+    pub complete: bool,
+}
+
+impl Part {
+    pub fn new(file: usize, path: String) -> Self {
+        Self { file, path, broken: false, complete: false }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Job {
+    pub id: String,
+    pub kind: Kind,
+    pub console: String,
+    /// Upload: a path here, sent to `dest` on the PS3. Download: the other way round. `dest` is
+    /// the final path of the file or folder itself, not the folder it goes in.
+    pub source: String,
+    pub dest: String,
+    #[serde(default)]
+    pub options: Options,
+    pub status: Status,
+    /// Why it failed or is paused, or what it is waiting for.
+    #[serde(default)]
+    pub message: Option<String>,
+    pub created: u64,
+    #[serde(default)]
+    pub finished: Option<u64>,
+    /// In a file of its own: it can be large, and the rest is saved after every file.
+    #[serde(skip)]
+    pub plan: Option<Arc<Plan>>,
+    /// Files are sent in order: those before this one are done.
+    #[serde(default)]
+    pub next: usize,
+    #[serde(default)]
+    pub part: Option<Part>,
+    /// Numbers the temporary names, so that none is ever used twice.
+    #[serde(default)]
+    pub part_count: u32,
+    /// Temporary files left behind by breaks, removed at the end.
+    #[serde(default)]
+    pub leftovers: Vec<String>,
+    /// Bytes of finished files.
+    #[serde(default)]
+    pub bytes_done: u64,
+    #[serde(default)]
+    pub skipped: usize,
+}
+
+impl Job {
+    pub fn total(&self) -> u64 {
+        self.plan.as_ref().map_or(0, |p| p.files.iter().map(|f| f.size).sum())
+    }
+}
+
+/// A job as the app sees it: without the file list, with live figures.
+#[derive(Debug, Clone, Serialize)]
+pub struct View {
+    pub id: String,
+    pub kind: Kind,
+    pub console: String,
+    pub source: String,
+    pub dest: String,
+    pub options: Options,
+    pub status: Status,
+    pub message: Option<String>,
+    pub created: u64,
+    pub finished: Option<u64>,
+    pub files_total: usize,
+    pub files_done: usize,
+    pub skipped: usize,
+    pub links: usize,
+    pub bytes_total: u64,
+    pub bytes_done: u64,
+    pub current: Option<String>,
+    pub bytes_per_second: Option<u64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Signal {
+    Go,
+    Pause,
+    Cancel,
+}
+
+/// Live figures of the running file.
+#[derive(Default)]
+pub struct Live {
+    pub file_bytes: u64,
+    /// Bytes of the finished files, and the most there ever was in all: whether a try got further.
+    pub base: u64,
+    pub best: u64,
+    pub current: Option<String>,
+    /// (when, bytes moved since the job started): the last few seconds.
+    samples: std::collections::VecDeque<(Instant, u64)>,
+    moved: u64,
+}
+
+const RATE_WINDOW: Duration = Duration::from_secs(5);
+
+impl Live {
+    pub fn moved(&mut self, bytes: u64) {
+        self.moved += bytes;
+        self.file_bytes += bytes;
+        self.best = self.best.max(self.base + self.file_bytes);
+        let now = Instant::now();
+        if self.samples.back().is_none_or(|(t, _)| now - *t >= Duration::from_millis(200)) {
+            self.samples.push_back((now, self.moved));
+        }
+        while self.samples.front().is_some_and(|(t, _)| now - *t > RATE_WINDOW) {
+            self.samples.pop_front();
+        }
+    }
+
+    fn rate(&self) -> Option<u64> {
+        let (start, before) = self.samples.front()?;
+        let time = start.elapsed().as_secs_f64();
+        (time >= 0.5).then(|| ((self.moved - before) as f64 / time) as u64)
+    }
+}
+
+fn plan_path(job: &Path) -> PathBuf {
+    job.with_extension("files")
+}
+
+/// Lock order: `job`, then `live`.
+pub struct Handle {
+    pub job: Mutex<Job>,
+    pub live: Mutex<Live>,
+    pub signal: watch::Sender<Signal>,
+    path: PathBuf,
+}
+
+impl Handle {
+    pub fn save(&self) {
+        let job = self.job.lock().unwrap().clone();
+        if let Err(e) = store::save(&self.path, &job, false) {
+            eprintln!("Could not save the transfer {}: {e}", job.id);
+        }
+    }
+
+    pub fn set_plan(&self, plan: Plan) {
+        if let Err(e) = store::save(&plan_path(&self.path), &plan, false) {
+            eprintln!("Could not save a file list: {e}");
+        }
+        self.edit(|job| job.plan = Some(Arc::new(plan)));
+    }
+
+    pub fn edit<R>(&self, f: impl FnOnce(&mut Job) -> R) -> R {
+        f(&mut self.job.lock().unwrap())
+    }
+
+    pub fn view(&self) -> View {
+        let job = self.job.lock().unwrap();
+        let live = self.live.lock().unwrap();
+        let running = job.status == Status::Running;
+        let files = job.plan.as_ref().map(|p| p.files.as_slice()).unwrap_or_default();
+        let total = job.total();
+        View {
+            id: job.id.clone(),
+            kind: job.kind,
+            console: job.console.clone(),
+            source: job.source.clone(),
+            dest: job.dest.clone(),
+            options: job.options,
+            status: job.status,
+            message: job.message.clone(),
+            created: job.created,
+            finished: job.finished,
+            files_total: files.len(),
+            files_done: job.next,
+            skipped: job.skipped,
+            links: job.plan.as_ref().map_or(0, |p| p.links),
+            bytes_total: total,
+            bytes_done: (job.bytes_done + live.file_bytes).min(total),
+            current: live.current.clone().filter(|_| running),
+            bytes_per_second: running.then(|| live.rate()).flatten(),
+        }
+    }
+}
+
+pub struct Queue {
+    dir: PathBuf,
+    jobs: Mutex<BTreeMap<String, Arc<Handle>>>,
+    wake: Notify,
+    pub consoles: Arc<Consoles>,
+}
+
+pub fn now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refused {
+    NoSuchJob,
+    /// Not possible in the state it is in.
+    NotNow,
+}
+
+impl Queue {
+    pub fn open(state: &Path, consoles: Arc<Consoles>) -> Arc<Self> {
+        let dir = state.join("transfers");
+        let mut jobs = BTreeMap::new();
+        for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.extension().is_none_or(|e| e != "json") {
+                continue;
+            }
+            let Some(mut job) = store::load::<Job>(&path) else { continue };
+            job.plan = store::load(&plan_path(&path)).map(Arc::new);
+            if job.plan.is_none() {
+                // Without its list it starts from the beginning.
+                (job.next, job.bytes_done, job.skipped) = (0, 0, 0);
+            }
+            // Stopped in the middle: nothing starts by itself, and what was being written then may
+            // have been cut off.
+            if job.status == Status::Running {
+                job.status = Status::Paused;
+                job.message = Some("PS3Upload was closed during this transfer".into());
+                if let Some(part) = &mut job.part {
+                    part.broken = true;
+                }
+            } else if job.status == Status::Queued {
+                job.status = Status::Paused;
+                job.message = None;
+            }
+            jobs.insert(job.id.clone(), Self::handle(&dir, job));
+        }
+        Arc::new(Self { dir, jobs: Mutex::new(jobs), wake: Notify::new(), consoles })
+    }
+
+    fn handle(dir: &Path, job: Job) -> Arc<Handle> {
+        Arc::new(Handle {
+            path: dir.join(format!("{}.json", job.id)),
+            job: Mutex::new(job),
+            live: Mutex::default(),
+            signal: watch::channel(Signal::Go).0,
+        })
+    }
+
+    pub fn views(&self) -> Vec<View> {
+        self.jobs.lock().unwrap().values().map(|h| h.view()).collect()
+    }
+
+    pub fn get(&self, id: &str) -> Option<Arc<Handle>> {
+        self.jobs.lock().unwrap().get(id).cloned()
+    }
+
+    pub fn add(
+        &self,
+        kind: Kind,
+        console: String,
+        source: String,
+        dest: String,
+        options: Options,
+    ) -> View {
+        let mut jobs = self.jobs.lock().unwrap();
+        // Ids sort in the order the transfers were added.
+        let mut stamp = now_ms();
+        while jobs.contains_key(&format!("{stamp:013}")) {
+            stamp += 1;
+        }
+        let job = Job {
+            id: format!("{stamp:013}"),
+            kind,
+            console,
+            source,
+            dest,
+            options,
+            status: Status::Queued,
+            message: None,
+            created: stamp,
+            finished: None,
+            plan: None,
+            next: 0,
+            part: None,
+            part_count: 0,
+            leftovers: vec![],
+            bytes_done: 0,
+            skipped: 0,
+        };
+        let handle = Self::handle(&self.dir, job);
+        handle.save();
+        let view = handle.view();
+        jobs.insert(view.id.clone(), handle);
+        drop(jobs);
+        self.wake.notify_one();
+        view
+    }
+
+    fn change(&self, id: &str, f: impl FnOnce(&Handle, &mut Job) -> bool) -> Result<View, Refused> {
+        let handle = self.get(id).ok_or(Refused::NoSuchJob)?;
+        if !handle.edit(|job| f(&handle, job)) {
+            return Err(Refused::NotNow);
+        }
+        handle.save();
+        self.wake.notify_one();
+        Ok(handle.view())
+    }
+
+    pub fn pause(&self, id: &str) -> Result<View, Refused> {
+        self.change(id, |h, job| match job.status {
+            Status::Queued => {
+                job.status = Status::Paused;
+                true
+            }
+            Status::Running => h.signal.send_replace(Signal::Pause) != Signal::Cancel,
+            _ => false,
+        })
+    }
+
+    /// Goes on with a paused or failed transfer.
+    pub fn resume(&self, id: &str) -> Result<View, Refused> {
+        self.change(id, |h, job| {
+            let can = matches!(job.status, Status::Paused | Status::Failed);
+            if can {
+                job.status = Status::Queued;
+                job.message = None;
+                job.finished = None;
+                h.signal.send_replace(Signal::Go);
+            }
+            can
+        })
+    }
+
+    /// Stops it for good. The runner then removes the unfinished file from the PS3.
+    pub fn cancel(&self, id: &str) -> Result<View, Refused> {
+        self.change(id, |h, job| {
+            if job.status.is_over() && job.status != Status::Failed {
+                return false;
+            }
+            h.signal.send_replace(Signal::Cancel);
+            if job.status != Status::Running {
+                let clean = job.part.is_none() && job.leftovers.is_empty();
+                job.status = if clean { Status::Cancelled } else { Status::Queued };
+                job.message = None;
+                job.finished = Some(now_ms());
+            }
+            true
+        })
+    }
+
+    /// Takes a transfer that is over off the list.
+    pub fn remove(&self, id: &str) -> Result<(), Refused> {
+        let mut jobs = self.jobs.lock().unwrap();
+        let handle = jobs.get(id).ok_or(Refused::NoSuchJob)?;
+        let (over, unfinished) =
+            handle.edit(|j| (j.status.is_over(), j.status == Status::Failed && j.part.is_some()));
+        // A failed one with a partial file must be cancelled first, which cleans up the PS3.
+        if !over || unfinished {
+            return Err(Refused::NotNow);
+        }
+        let _ = std::fs::remove_file(&handle.path);
+        let _ = std::fs::remove_file(plan_path(&handle.path));
+        jobs.remove(id);
+        Ok(())
+    }
+
+    fn next(&self) -> Option<Arc<Handle>> {
+        let jobs = self.jobs.lock().unwrap();
+        jobs.values()
+            .find(|h| {
+                h.edit(|job| {
+                    let start = job.status == Status::Queued;
+                    if start {
+                        job.status = Status::Running;
+                    }
+                    start
+                })
+            })
+            .cloned()
+    }
+
+    pub async fn run(self: Arc<Self>) {
+        loop {
+            let Some(handle) = self.next() else {
+                self.wake.notified().await;
+                continue;
+            };
+            let base = handle.edit(|j| j.bytes_done);
+            *handle.live.lock().unwrap() = Live { base, best: base, ..Live::default() };
+            handle.save();
+            let (status, message) = transfer::run(&handle, &self.consoles).await;
+            *handle.live.lock().unwrap() = Live::default();
+            handle.edit(|job| {
+                job.status = status;
+                job.message = message;
+                job.finished = status.is_over().then(now_ms);
+            });
+            handle.save();
+        }
+    }
+}

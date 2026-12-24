@@ -1,7 +1,20 @@
 [package]
 name = "ps3upload-engine"
+description = "PS3Upload's engine: the transfer queue and the local API the app uses"
 edition.workspace = true
 license.workspace = true
 version.workspace = true
 
 [dependencies]
+axum.workspace = true
+dirs.workspace = true
+ps3upload-core.workspace = true
+rust-embed.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+ps3upload-fake.workspace = true

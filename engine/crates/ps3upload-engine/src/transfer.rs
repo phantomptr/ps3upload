@@ -1,0 +1,637 @@
+//! Carries out one transfer.
+//!
+//! An upload is written under a temporary name and gets its real one when its size (and, if
+//! asked, its content) is right, so an existing file is replaced only by a complete one.
+//!
+//! After a break the PS3 may still be holding the old connection. When it gives up, it deletes
+//! the file *by name*, possibly while the app is already going on with it. So the unfinished file
+//! first gets a new name that the old connection does not know; if the PS3 does not allow that,
+//! the file is started over under a new name.
+
+use std::collections::{HashMap, HashSet};
+use std::net::SocketAddr;
+use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use ps3upload_core::ftp::{Entry, Ftp, FtpError};
+use ps3upload_core::paths;
+use ps3upload_core::webman::WebMan;
+use tokio::fs::File;
+use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt, SeekFrom};
+use tokio::net::lookup_host;
+
+use crate::jobs::{Existing, Handle, Kind, Part, Signal, Status};
+use crate::store::{Console, Consoles};
+use crate::walk::{self, PlanFile, WalkError};
+
+const BLOCK: usize = 256 * 1024;
+/// How much of an unfinished file is compared before going on with it.
+const TAIL: u64 = 1024 * 1024;
+/// Tries in a row without a single byte getting across.
+const TRIES: u32 = 6;
+/// A file whose size comes out wrong is sent again this many times.
+const FILE_TRIES: u32 = 2;
+
+enum Stop {
+    Paused,
+    Cancelled,
+    /// The connection: try again.
+    Lost(String),
+    Failed(String),
+}
+
+type Step<T> = Result<T, Stop>;
+
+impl From<FtpError> for Stop {
+    fn from(e: FtpError) -> Self {
+        if e.is_connection() {
+            Stop::Lost(e.to_string())
+        } else {
+            Stop::Failed(e.to_string())
+        }
+    }
+}
+
+fn failed(what: impl Into<String>) -> Stop {
+    Stop::Failed(what.into())
+}
+
+pub async fn address(host: &str, port: u16) -> Result<SocketAddr, String> {
+    let mut found = lookup_host((host, port)).await.map_err(|e| format!("{host}: {e}"))?;
+    found.next().ok_or_else(|| format!("{host} has no address"))
+}
+
+pub async fn connect(console: &Console) -> Result<Ftp, FtpError> {
+    let addr = address(&console.host, console.ftp_port)
+        .await
+        .map_err(|e| FtpError::Io(std::io::Error::other(e)))?;
+    Ftp::connect(addr, console.password.as_deref()).await
+}
+
+fn check(handle: &Handle) -> Step<()> {
+    match *handle.signal.borrow() {
+        Signal::Go => Ok(()),
+        Signal::Pause => Err(Stop::Paused),
+        Signal::Cancel => Err(Stop::Cancelled),
+    }
+}
+
+pub async fn run(handle: &Handle, consoles: &Consoles) -> (Status, Option<String>) {
+    let id = handle.edit(|j| j.console.clone());
+    let Some(console) = consoles.get(&id) else {
+        if matches!(check(handle), Err(Stop::Cancelled)) {
+            return (Status::Cancelled, None);
+        }
+        return (Status::Failed, Some("This PS3 is no longer in the list".into()));
+    };
+    let mut tries = 0;
+    loop {
+        let before = progress(handle);
+        let stop = match attempt(handle, &console).await {
+            Ok(()) => return (Status::Done, None),
+            Err(stop) => stop,
+        };
+        // What was counted for the unfinished file is counted again when it goes on.
+        handle.live.lock().unwrap().file_bytes = 0;
+        match stop {
+            Stop::Paused => return (Status::Paused, None),
+            Stop::Cancelled => return (Status::Cancelled, clean_up(handle, &console).await),
+            Stop::Failed(why) => return (Status::Failed, Some(why)),
+            Stop::Lost(why) => {
+                tries = if progress(handle) > before { 1 } else { tries + 1 };
+                if tries >= TRIES {
+                    return (Status::Failed, Some(why));
+                }
+                handle.edit(|j| j.message = Some(format!("{why}. Trying again...")));
+                handle.save();
+                let wait = Duration::from_secs(1 << tries.min(4));
+                let mut signal = handle.signal.subscribe();
+                let _ = tokio::time::timeout(wait, signal.wait_for(|s| *s != Signal::Go)).await;
+            }
+        }
+    }
+}
+
+/// The most that was ever across. A file that breaks at the same place every time does not count
+/// as progress, so its tries run out.
+fn progress(handle: &Handle) -> u64 {
+    handle.live.lock().unwrap().best
+}
+
+async fn attempt(handle: &Handle, console: &Console) -> Step<()> {
+    check(handle)?;
+    let mut ftp = connect(console).await?;
+    handle.edit(|j| j.message = None);
+    let kind = handle.edit(|j| j.kind);
+    let result = match kind {
+        Kind::Upload => upload(handle, &mut ftp, console).await,
+        Kind::Download => download(handle, &mut ftp).await,
+    };
+    if result.is_ok() {
+        ftp.quit().await;
+    }
+    result
+}
+
+/// Cancelled: removes what is unfinished. Done files stay, since they may have replaced others.
+/// Says so when something could not be removed.
+async fn clean_up(handle: &Handle, console: &Console) -> Option<String> {
+    let (kind, part, leftovers) =
+        handle.edit(|j| (j.kind, j.part.take(), std::mem::take(&mut j.leftovers)));
+    let unfinished: Vec<String> = part.map(|p| p.path).into_iter().chain(leftovers).collect();
+    if unfinished.is_empty() {
+        return None;
+    }
+    if kind == Kind::Download {
+        for path in unfinished {
+            let _ = std::fs::remove_file(path);
+        }
+        return None;
+    }
+    let Ok(mut ftp) = connect(console).await else {
+        let names = unfinished.join(", ");
+        return Some(format!("The PS3 does not answer, so this may still be on it: {names}"));
+    };
+    for path in unfinished {
+        let _ = ftp.delete_file(&path).await;
+    }
+    ftp.quit().await;
+    None
+}
+
+fn target(dest: &str, rel: &str) -> String {
+    if rel.is_empty() {
+        dest.to_string()
+    } else {
+        paths::join(dest, rel)
+    }
+}
+
+fn local_path(base: &Path, rel: &str) -> PathBuf {
+    if rel.is_empty() {
+        base.to_path_buf()
+    } else {
+        rel.split('/').fold(base.to_path_buf(), |p, part| p.join(part))
+    }
+}
+
+// ---- upload ------------------------------------------------------------------------------------
+
+async fn upload(handle: &Handle, ftp: &mut Ftp, console: &Console) -> Step<()> {
+    let (source, dest, options) =
+        handle.edit(|j| (PathBuf::from(&j.source), j.dest.clone(), j.options));
+    if handle.edit(|j| j.plan.is_none()) {
+        let from = source.clone();
+        let plan = tokio::task::spawn_blocking(move || walk::local(&from))
+            .await
+            .map_err(|e| failed(e.to_string()))?
+            .map_err(|e| failed(format!("{}: {e}", source.display())))?;
+        handle.set_plan(plan);
+    }
+    let (plan, first) = handle.edit(|j| (j.plan.clone().unwrap_or_default(), j.next));
+    preflight(handle, ftp, &dest, &plan.files[first..]).await?;
+
+    // Every folder from the drive down. What is in them already is read once, for the names that
+    // are taken.
+    let is_file = plan.files.len() == 1 && plan.files[0].rel.is_empty();
+    let base = if is_file { paths::parent(&dest) } else { dest.as_str() };
+    let mut made = HashSet::new();
+    let wanted =
+        std::iter::once(base.to_string()).chain(plan.dirs.iter().map(|d| target(&dest, d)));
+    for dir in wanted {
+        make_tree(ftp, &dir, &mut made).await?;
+    }
+
+    let mut known: HashMap<String, HashMap<String, Entry>> = HashMap::new();
+    for (index, file) in plan.files.iter().enumerate().skip(first) {
+        check(handle)?;
+        let to = target(&dest, &file.rel);
+        let dir = paths::parent(&to).to_string();
+        if !known.contains_key(&dir) {
+            let list = ftp.list(&dir).await?.ok_or_else(|| failed(format!("{dir} is gone")))?;
+            let names = list.entries.into_iter().map(|e| (e.name.clone(), e)).collect();
+            known.insert(dir.clone(), names);
+        }
+        let there = known[&dir].get(paths::name(&to));
+        if there.is_some_and(|e| e.dir) {
+            return Err(failed(format!("There is a folder with this name already: {to}")));
+        }
+        let same = there.is_some_and(|e| e.size == file.size);
+        if same && options.existing == Existing::SkipSameSize {
+            finish_file(handle, true);
+            continue;
+        }
+        let from = local_path(&source, &file.rel);
+        handle.live.lock().unwrap().current = Some(paths::name(&to).to_string());
+        send_file(handle, ftp, index, &from, &to, there.is_some(), options.verify).await?;
+        finish_file(handle, false);
+    }
+
+    for old in handle.edit(|j| std::mem::take(&mut j.leftovers)) {
+        let _ = ftp.delete_file(&old).await;
+    }
+    handle.save();
+    if options.install && is_file {
+        let addr = address(&console.host, console.http_port).await.map_err(failed)?;
+        WebMan::new(addr)
+            .install(&dest)
+            .await
+            .map_err(|e| failed(format!("The package is on the PS3, but: {e}")))?;
+    }
+    Ok(())
+}
+
+fn finish_file(handle: &Handle, skipped: bool) {
+    handle.edit(|j| {
+        j.part = None;
+        j.skipped += usize::from(skipped);
+        j.bytes_done += j.plan.as_ref().and_then(|p| p.files.get(j.next)).map_or(0, |f| f.size);
+        j.next += 1;
+        let mut live = handle.live.lock().unwrap();
+        live.file_bytes = 0;
+        live.base = j.bytes_done;
+        live.best = live.best.max(j.bytes_done);
+    });
+    handle.save();
+}
+
+async fn preflight(handle: &Handle, ftp: &mut Ftp, dest: &str, files: &[PlanFile]) -> Step<()> {
+    for file in files {
+        let to = target(dest, &file.rel);
+        // The temporary name is longer, and must fit too.
+        paths::check_change(&to).map_err(|e| failed(e.to_string()))?;
+        if paths::is_usb(&to) && file.size > paths::FAT32_MAX_FILE {
+            return Err(failed(format!(
+                "{} is larger than 4 GB, which a USB drive for the PS3 (FAT32) cannot hold. Send it to the internal drive",
+                paths::name(&to)
+            )));
+        }
+    }
+    let volume = paths::volume(dest);
+    let root = ftp.list("/").await?.ok_or_else(|| failed("The PS3 does not list its drives"))?;
+    let Some(drive) = root.entries.iter().find(|e| e.name == volume[1..]) else {
+        return Err(failed(format!("This drive is not connected to the PS3: {volume}")));
+    };
+    let (part, skips) =
+        handle.edit(|j| (j.part.clone(), j.options.existing == Existing::SkipSameSize));
+    let have = match part {
+        Some(part) => ftp.size(&part.path).await?.unwrap_or(0),
+        None => 0,
+    };
+    let need = files.iter().map(|f| f.size).sum::<u64>().saturating_sub(have);
+    // When files may be skipped the need is not known yet; the PS3 then says when it is full.
+    if drive.size > 0 && need > drive.size && !skips {
+        return Err(failed(format!(
+            "Not enough space on {volume}: {} needed, {} free",
+            size_text(need),
+            size_text(drive.size)
+        )));
+    }
+    Ok(())
+}
+
+fn size_text(bytes: u64) -> String {
+    if bytes >= 1_000_000_000 {
+        format!("{:.1} GB", bytes as f64 / 1e9)
+    } else {
+        format!("{:.1} MB", bytes as f64 / 1e6)
+    }
+}
+
+async fn make_tree(ftp: &mut Ftp, dir: &str, made: &mut HashSet<String>) -> Step<()> {
+    let volume = paths::volume(dir);
+    let mut at = volume.to_string();
+    for part in dir[volume.len()..].split('/').filter(|p| !p.is_empty()) {
+        at = paths::join(&at, part);
+        if made.insert(at.clone()) {
+            ftp.make_dir(&at).await.map_err(|e| match Stop::from(e) {
+                Stop::Failed(why) => failed(format!("The folder {at} could not be made. {why}")),
+                other => other,
+            })?;
+        }
+    }
+    Ok(())
+}
+
+fn new_part(handle: &Handle, index: usize, to: &str) -> Step<String> {
+    let path = handle.edit(|j| {
+        j.part_count += 1;
+        format!("{to}.ps3up{}", j.part_count)
+    });
+    paths::check_change(&path).map_err(|e| failed(e.to_string()))?;
+    handle.edit(|j| j.part = Some(Part::new(index, path.clone())));
+    handle.save();
+    Ok(path)
+}
+
+/// Where to go on with a file: the temporary file's path and how much of it is right.
+async fn pick_up(
+    handle: &Handle,
+    ftp: &mut Ftp,
+    index: usize,
+    from: &mut File,
+    size: u64,
+    to: &str,
+) -> Step<(String, u64)> {
+    let Some(part) = handle.edit(|j| j.part.clone()).filter(|p| p.file == index) else {
+        return Ok((new_part(handle, index, to)?, 0));
+    };
+    let mut path = part.path;
+    if part.broken {
+        handle.edit(|j| j.leftovers.push(path.clone()));
+        let fresh = new_part(handle, index, to)?;
+        match ftp.rename(&path, &fresh).await {
+            Ok(()) => path = fresh,
+            Err(e) if e.is_connection() => {
+                // Unknown whether it was renamed: the next try starts from the new name.
+                handle.edit(|j| j.part.iter_mut().for_each(|p| p.broken = true));
+                return Err(e.into());
+            }
+            Err(_) => return Ok((fresh, 0)),
+        }
+    }
+    let have = ftp.size(&path).await?.unwrap_or(0);
+    if have == 0 || have > size || !tail_matches(ftp, &path, have, from).await? {
+        return Ok((path, 0));
+    }
+    Ok((path, have))
+}
+
+async fn tail_matches(ftp: &mut Ftp, path: &str, have: u64, from: &mut File) -> Step<bool> {
+    let start = have.saturating_sub(TAIL);
+    same_content(ftp, path, start, have, from, None).await
+}
+
+/// Compares the PS3's file from `start` to `end` with the local one.
+async fn same_content(
+    ftp: &mut Ftp,
+    path: &str,
+    start: u64,
+    end: u64,
+    from: &mut File,
+    stop: Option<&Handle>,
+) -> Step<bool> {
+    let io = |e: std::io::Error| failed(e.to_string());
+    from.seek(SeekFrom::Start(start)).await.map_err(io)?;
+    let mut down = ftp.retrieve(path, start).await?;
+    let (mut theirs, mut ours) = (vec![0u8; BLOCK], vec![0u8; BLOCK]);
+    let (mut at, mut same) = (start, true);
+    // Read to the end even after a difference, so that the connection stays usable.
+    loop {
+        if let Some(handle) = stop {
+            check(handle)?;
+        }
+        let n = down.read(&mut theirs).await?;
+        if n == 0 {
+            break;
+        }
+        at += n as u64;
+        if same && at <= end {
+            same = from.read_exact(&mut ours[..n]).await.is_ok() && ours[..n] == theirs[..n];
+        } else {
+            same = false;
+        }
+    }
+    down.finish().await?;
+    Ok(same && at == end)
+}
+
+async fn send_file(
+    handle: &Handle,
+    ftp: &mut Ftp,
+    index: usize,
+    from: &Path,
+    to: &str,
+    replaces: bool,
+    verify: bool,
+) -> Step<()> {
+    let io = |e: std::io::Error| failed(format!("{}: {e}", from.display()));
+    let mut file = File::open(from).await.map_err(io)?;
+    let meta = file.metadata().await.map_err(io)?;
+    let (size, modified) = (meta.len(), walk::modified_ms(&meta));
+    // Changed since the plan was made: what is on the PS3 already is of the old file.
+    let changed = handle.edit(|j| {
+        let mut plan = Arc::unwrap_or_clone(j.plan.clone()?);
+        let file = plan.files.get_mut(index)?;
+        if (file.size, file.modified) == (size, modified) {
+            return None;
+        }
+        (file.size, file.modified) = (size, modified);
+        let old = j.part.take().map(|p| p.path);
+        j.leftovers.extend(old);
+        Some(plan)
+    });
+    if let Some(plan) = changed {
+        handle.set_plan(plan);
+    }
+    // The connection broke while it got its name: did it?
+    let named = handle.edit(|j| j.part.clone()).filter(|p| p.file == index && p.complete);
+    if let Some(part) = named {
+        if ftp.size(&part.path).await?.is_none() && ftp.size(to).await? == Some(size) {
+            return Ok(());
+        }
+    }
+
+    for attempt in 1.. {
+        let (path, start) = pick_up(handle, ftp, index, &mut file, size, to).await?;
+        file.seek(SeekFrom::Start(start)).await.map_err(io)?;
+        handle.live.lock().unwrap().file_bytes = start;
+        send_bytes(handle, ftp, &mut file, &path, start, size).await?;
+
+        let now = file.metadata().await.map_err(io)?;
+        if now.len() != size || walk::modified_ms(&now) != modified {
+            return Err(failed(format!("{} changed while it was being sent", from.display())));
+        }
+        let arrived = ftp.size(&path).await?;
+        let right = arrived == Some(size)
+            && (!verify || same_content(ftp, &path, 0, size, &mut file, Some(handle)).await?);
+        if right {
+            handle.edit(|j| j.part.iter_mut().for_each(|p| p.complete = true));
+            handle.save();
+            if replaces {
+                let _ = ftp.delete_file(to).await;
+            }
+            let mut named = ftp.rename(&path, to).await;
+            // Someone put a file there since the folder was read.
+            if matches!(named, Err(FtpError::Reply { .. })) && ftp.size(to).await?.is_some() {
+                let _ = ftp.delete_file(to).await;
+                named = ftp.rename(&path, to).await;
+            }
+            return named.map_err(|e| match Stop::from(e) {
+                Stop::Failed(why) => failed(format!(
+                    "{to} is on the PS3 complete, but could not get its name (it is {path}). {why}"
+                )),
+                other => other,
+            });
+        }
+        handle.edit(|j| {
+            j.part = None;
+            j.leftovers.push(path.clone());
+        });
+        if attempt >= FILE_TRIES {
+            return Err(failed(format!("{to} did not arrive correctly, {attempt} times")));
+        }
+    }
+    unreachable!()
+}
+
+async fn send_bytes(
+    handle: &Handle,
+    ftp: &mut Ftp,
+    file: &mut File,
+    path: &str,
+    start: u64,
+    size: u64,
+) -> Step<()> {
+    if start == size && size > 0 {
+        return Ok(());
+    }
+    // Until this ends cleanly, the file is one the PS3 may delete.
+    let broken = |is: bool| {
+        handle.edit(|j| j.part.iter_mut().for_each(|p| p.broken = is));
+        handle.save();
+    };
+    broken(true);
+    let mut up = ftp.store(path, start).await?;
+    let mut buf = vec![0u8; BLOCK];
+    let mut left = size - start;
+    let mut stop = None;
+    while left > 0 {
+        if let Err(e) = check(handle) {
+            stop = Some(e);
+            break;
+        }
+        let want = left.min(BLOCK as u64) as usize;
+        let n = match file.read(&mut buf[..want]).await {
+            Ok(0) => break, // shorter than it was: found by the check after
+            Ok(n) => n,
+            Err(e) => {
+                stop = Some(failed(format!("This file could not be read: {e}")));
+                break;
+            }
+        };
+        if let Err(e) = up.write(&buf[..n]).await {
+            return Err(up.failure(e).await.into());
+        }
+        left -= n as u64;
+        handle.live.lock().unwrap().moved(n as u64);
+    }
+    up.finish().await?;
+    broken(false);
+    stop.map_or(Ok(()), Err)
+}
+
+// ---- download ----------------------------------------------------------------------------------
+
+async fn download(handle: &Handle, ftp: &mut Ftp) -> Step<()> {
+    let (source, dest) = handle.edit(|j| (j.source.clone(), PathBuf::from(&j.dest)));
+    if handle.edit(|j| j.plan.is_none()) {
+        let plan = walk::remote(ftp, &source).await.map_err(|e| match e {
+            WalkError::Ftp(e) => e.into(),
+            other => failed(other.to_string()),
+        })?;
+        handle.set_plan(plan);
+    }
+    let (plan, first) = handle.edit(|j| (j.plan.clone().unwrap_or_default(), j.next));
+    let io = |p: &Path, e: std::io::Error| failed(format!("{}: {e}", p.display()));
+    let is_file = plan.files.len() == 1 && plan.files[0].rel.is_empty();
+    let base = if is_file { dest.parent().unwrap_or(&dest).to_path_buf() } else { dest.clone() };
+    for dir in std::iter::once(base).chain(plan.dirs.iter().map(|d| local_path(&dest, d))) {
+        tokio::fs::create_dir_all(&dir).await.map_err(|e| io(&dir, e))?;
+    }
+    for (index, file) in plan.files.iter().enumerate().skip(first) {
+        check(handle)?;
+        let to = local_path(&dest, &file.rel);
+        debug_assert!(to.components().all(|c| c != Component::ParentDir));
+        let from = target(&source, &file.rel);
+        let mut part = to.clone().into_os_string();
+        part.push(".ps3part");
+        let part = PathBuf::from(part);
+        handle.live.lock().unwrap().current = Some(paths::name(&from).to_string());
+        let resumes = handle.edit(|j| {
+            let same = j.part.as_ref().is_some_and(|p| p.file == index);
+            let path = part.to_string_lossy().into_owned();
+            j.part = Some(Part::new(index, path));
+            same
+        });
+        handle.save();
+        fetch_file(handle, ftp, &from, &part, file.size, resumes).await?;
+        tokio::fs::rename(&part, &to).await.map_err(|e| io(&to, e))?;
+        finish_file(handle, false);
+    }
+    Ok(())
+}
+
+async fn fetch_file(
+    handle: &Handle,
+    ftp: &mut Ftp,
+    from: &str,
+    part: &Path,
+    size: u64,
+    resumes: bool,
+) -> Step<()> {
+    let io = |e: std::io::Error| failed(format!("{}: {e}", part.display()));
+    let mut open = tokio::fs::OpenOptions::new();
+    open.read(true).write(true).create(true).truncate(!resumes);
+    let mut file = open.open(part).await.map_err(io)?;
+    let now = ftp.size(from).await?;
+    if now != Some(size) {
+        return Err(failed(format!("{from} changed on the PS3 since this transfer was started")));
+    }
+    let mut at = file.metadata().await.map_err(io)?.len();
+    if at > size || (at > 0 && at < size && !tail_is_ours(ftp, from, at, &mut file).await?) {
+        at = 0;
+    }
+    file.set_len(at).await.map_err(io)?;
+    file.seek(SeekFrom::Start(at)).await.map_err(io)?;
+    handle.live.lock().unwrap().file_bytes = at;
+    if at < size {
+        let mut down = ftp.retrieve(from, at).await?;
+        let mut buf = vec![0u8; BLOCK];
+        loop {
+            if let Err(stop) = check(handle) {
+                file.flush().await.map_err(io)?;
+                return Err(stop); // the connection is dropped with it
+            }
+            let n = down.read(&mut buf).await?;
+            if n == 0 {
+                break;
+            }
+            file.write_all(&buf[..n]).await.map_err(io)?;
+            at += n as u64;
+            handle.live.lock().unwrap().moved(n as u64);
+        }
+        file.flush().await.map_err(io)?;
+        down.finish().await?;
+    }
+    file.sync_all().await.map_err(io)?;
+    if at != size {
+        // Ended early without an error: go on from there on a new connection.
+        return Err(Stop::Lost("The PS3 stopped sending".into()));
+    }
+    Ok(())
+}
+
+/// Compares the last bytes of an unfinished download. RETR sends everything from an offset, so
+/// this stops reading after them and leaves the connection for a new one.
+async fn tail_is_ours(ftp: &mut Ftp, from: &str, have: u64, file: &mut File) -> Step<bool> {
+    let start = have.saturating_sub(64 * 1024);
+    let mut ours = vec![0u8; (have - start) as usize];
+    let io = |e: std::io::Error| failed(e.to_string());
+    file.seek(SeekFrom::Start(start)).await.map_err(io)?;
+    file.read_exact(&mut ours).await.map_err(io)?;
+    let mut down = ftp.retrieve(from, start).await?;
+    let mut theirs = vec![0u8; ours.len()];
+    let mut got = 0;
+    while got < theirs.len() {
+        let n = down.read(&mut theirs[got..]).await?;
+        if n == 0 {
+            break;
+        }
+        got += n;
+    }
+    // The PS3 finds the data connection closed and answers 451; that is expected.
+    let _ = down.finish().await;
+    Ok(got == ours.len() && ours == theirs)
+}
