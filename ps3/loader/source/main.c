@@ -1,0 +1,322 @@
+/* PS3Upload's loader: a plugin of the XMB that waits on TCP 9021 for another plugin (a signed
+ * .sprx), starts it, and says how that went. Like the ELF loader on newer consoles.
+ *
+ * One connection carries one plugin: the file's bytes, then the answer, one line:
+ *     OK slot 6
+ *     ERROR <what went wrong>
+ * There is no header of our own: `nc <ps3> 9021 < plugin.sprx` works too. The file says itself how
+ * long it is, so one that was cut off is never started.
+ *
+ * A plugin sent before by this loader is stopped first. Only computers with a private (home
+ * network) address are answered. */
+#include <stdio.h>
+#include <string.h>
+#include <net/net.h>
+#include <net/poll.h>
+#include <net/socket.h>
+#include <netinet/in.h>
+#include <sys/file.h>
+#include <sys/moduleexport.h>
+#include <sys/systime.h>
+#include <vsh/plugin.h>
+#include <vsh/vsh.h>
+
+#include "cobra.h"
+
+SYS_MODULE_INFO(ps3upload_loader, 0, 0, 1);
+SYS_MODULE_START(loader_start);
+SYS_MODULE_STOP(loader_stop);
+
+#define PORT 9021
+#define DIR "/dev_hdd0/tmp/ps3upload"
+#define PAYLOAD DIR "/payload.sprx"
+#define LOG DIR "/loader.log"
+#define LARGEST (16u * 1024 * 1024)
+/* A sender that says nothing for this long is gone. */
+#define SILENCE_MS 15000
+#define STEP_MS 250
+
+#define SCE_HEADER 0x40
+#define ELF_TYPE_PRX 0xFFA4
+
+static vsh_plugin_thread worker;
+static u8 buffer[16 * 1024] __attribute__((aligned(16)));
+
+static int pause_ms(vsh_plugin_thread *t, u32 ms)
+{
+	for (; ms > 0 && !vshPluginShouldStop(t); ms -= ms < STEP_MS ? ms : STEP_MS)
+		sysUsleep((ms < STEP_MS ? ms : STEP_MS) * 1000);
+	return !vshPluginShouldStop(t);
+}
+
+/* One line in the log, on the drive before this returns: it must survive a crash right after. */
+static void note(const char *text)
+{
+	s32 fd;
+	u64 wrote;
+
+	if (sysLv2FsOpen(LOG, SYS_O_WRONLY | SYS_O_CREAT | SYS_O_APPEND, &fd, 0666, NULL, 0) != 0)
+		return;
+	sysLv2FsWrite(fd, text, strlen(text), &wrote);
+	sysLv2FsWrite(fd, "\n", 1, &wrote);
+	sysLv2FsFsync(fd);
+	sysLv2FsClose(fd);
+}
+
+static void answer(s32 client, const char *text)
+{
+	char line[160];
+	int n = snprintf(line, sizeof(line), "%s\n", text);
+
+	note(text);
+	if (n > (int)sizeof(line) - 1)
+		n = sizeof(line) - 1;
+	netSend(client, line, n, 0);
+}
+
+/* Waits until `s` can be read: 1; 0 after `ms`; -1 when the plugin must stop or the socket broke. */
+static int readable(vsh_plugin_thread *t, s32 s, u32 ms)
+{
+	u32 waited;
+
+	for (waited = 0; waited < ms; waited += STEP_MS) {
+		struct pollfd p = { .fd = s, .events = POLLIN, .revents = 0 };
+		s32 n;
+
+		if (vshPluginShouldStop(t))
+			return -1;
+		n = netPoll(&p, 1, STEP_MS);
+		if (n < 0)
+			return -1;
+		if (n > 0)
+			return 1; /* also an end or an error: the read after this says which */
+	}
+	return 0;
+}
+
+static u64 be64(const u8 *p)
+{
+	u64 v = 0;
+	int i;
+
+	for (i = 0; i < 8; i++)
+		v = v << 8 | p[i];
+	return v;
+}
+
+/* 10/8, 172.16/12, 192.168/16, 169.254/16 and this console itself. */
+static int is_private(u32 ip)
+{
+	return ip >> 24 == 10 || ip >> 20 == 0xAC1 || ip >> 16 == 0xC0A8 || ip >> 16 == 0xA9FE || ip >> 24 == 127;
+}
+
+/* The length a file must have, from its header; 0 with a reason when it is not a plugin. */
+static u32 length_of(const u8 *head, u32 have, const char **why)
+{
+	u64 header, elf, at;
+
+	*why = "this is not a signed PS3 file (.sprx)";
+	if (have < SCE_HEADER || memcmp(head, "SCE\0", 4) != 0)
+		return 0;
+	header = be64(head + 0x10);
+	elf = be64(head + 0x18);
+	at = be64(head + 0x30);
+	if (header < 0x230 || header > 0x10000 || at > have - 20 || memcmp(head + at, "\x7f" "ELF", 4) != 0)
+		return 0;
+	*why = "this is a program (SELF), and only plugins (.sprx) can run in the background";
+	if ((head[at + 16] << 8 | head[at + 17]) != ELF_TYPE_PRX)
+		return 0;
+	*why = "this file is too large";
+	if (elf > LARGEST || header + elf > LARGEST)
+		return 0;
+	return header + elf;
+}
+
+/* Takes the file. NULL when it is complete on the drive, or what went wrong. */
+static const char *receive(vsh_plugin_thread *t, s32 client)
+{
+	const char *why = "the connection ended before the file did";
+	u32 got = 0, need = 0, head = 0;
+	s32 fd;
+
+	/* Enough for the headers first; they may come in pieces. */
+	while (head < 512) {
+		s32 n = readable(t, client, SILENCE_MS) == 1 ? netRecv(client, buffer + head, sizeof(buffer) - head, 0) : 0;
+		if (n <= 0)
+			break;
+		head += n;
+	}
+	need = length_of(buffer, head, &why);
+	if (need == 0)
+		return why;
+	if (sysLv2FsOpen(PAYLOAD, SYS_O_WRONLY | SYS_O_CREAT | SYS_O_TRUNC, &fd, 0666, NULL, 0) != 0)
+		return "the file could not be written to the internal drive";
+	for (;;) {
+		u32 part = head < need - got ? head : need - got;
+		u64 wrote = 0;
+
+		if (sysLv2FsWrite(fd, buffer, part, &wrote) != 0 || wrote != part) {
+			why = "the file could not be written to the internal drive";
+			break;
+		}
+		got += part;
+		if (got == need) {
+			why = NULL;
+			break;
+		}
+		if (readable(t, client, SILENCE_MS) != 1) {
+			why = "the sender went silent";
+			break;
+		}
+		s32 n = netRecv(client, buffer, sizeof(buffer), 0);
+		if (n <= 0) {
+			why = "the connection ended before the file did";
+			break;
+		}
+		head = n;
+	}
+	if (sysLv2FsClose(fd) != 0 && !why)
+		why = "the file could not be written to the internal drive";
+	return why;
+}
+
+static void serve(vsh_plugin_thread *t, s32 client)
+{
+	char text[128];
+	const char *why;
+	u32 slot;
+	s32 r = 0;
+
+	/* The old one first: its file is about to be replaced. */
+	slot = cobra_find_plugin(PAYLOAD);
+	if (slot) {
+		r = cobra_unload_plugin(slot);
+		if (r != 0) {
+			snprintf(text, sizeof(text), "ERROR the plugin sent before does not stop (0x%08x), restart the PS3", (u32)r);
+			answer(client, text);
+			return;
+		}
+		note("stopped the plugin sent before");
+	}
+	why = receive(t, client);
+	if (why) {
+		sysLv2FsUnlink(PAYLOAD);
+		snprintf(text, sizeof(text), "ERROR %s", why);
+		answer(client, text);
+		return;
+	}
+	note("starting a plugin");
+	slot = cobra_load_into_free_slot(PAYLOAD, &r);
+	if (slot)
+		snprintf(text, sizeof(text), "OK slot %u", slot);
+	else if (r == COBRA_SLOT_TAKEN)
+		snprintf(text, sizeof(text), "ERROR all six plugin slots are taken");
+	else
+		snprintf(text, sizeof(text), "ERROR the PS3 did not start it (0x%08x)", (u32)r);
+	answer(client, text);
+}
+
+/* Hangs up. What is still coming is read first: closing on it would reset the connection, and the
+ * sender would lose the answer. */
+static void hang_up(vsh_plugin_thread *t, s32 client)
+{
+	u32 rest = LARGEST;
+
+	netShutdown(client, SHUT_WR);
+	while (rest > 0 && readable(t, client, 2000) == 1) {
+		s32 n = netRecv(client, buffer, sizeof(buffer), 0);
+		if (n <= 0)
+			break;
+		rest -= (u32)n < rest ? (u32)n : rest;
+	}
+	netClose(client);
+}
+
+static s32 open_port(void)
+{
+	struct sockaddr_in a;
+	s32 s, on = 1;
+
+	s = netSocket(AF_INET, SOCK_STREAM, 0);
+	if (s < 0)
+		return s;
+	netSetSockOpt(s, SOL_SOCKET, SO_REUSEADDR, &on, sizeof(on));
+	memset(&a, 0, sizeof(a));
+	a.sin_len = sizeof(a);
+	a.sin_family = AF_INET;
+	a.sin_port = htons(PORT);
+	a.sin_addr.s_addr = htonl(INADDR_ANY);
+	if (netBind(s, (struct sockaddr *)&a, sizeof(a)) < 0 || netListen(s, 2) < 0) {
+		netClose(s);
+		return -1;
+	}
+	return s;
+}
+
+static void run(vsh_plugin_thread *t)
+{
+	s32 port = -1;
+	int told = 0, i;
+
+	sysLv2FsMkdir(DIR, 0777);
+	note("loader 0.0.1 started");
+	/* Started by our app, the XMB is not back yet; at boot it is still coming up. */
+	for (i = 0; i < 40 && vshmain_get_running_mode() != VSH_RUNNING_XMB; i++)
+		if (!pause_ms(t, 500))
+			return;
+	if (!pause_ms(t, 3000))
+		return;
+
+	while (!vshPluginShouldStop(t)) {
+		struct sockaddr_in from;
+		socklen_t len = sizeof(from);
+		s32 client;
+		int ready;
+
+		if (port < 0) {
+			port = open_port();
+			if (port < 0) { /* no network yet */
+				pause_ms(t, 3000);
+				continue;
+			}
+			note("waiting on port 9021");
+			if (!told)
+				vshNotify("PS3Upload: ready for this console's network (port 9021)");
+			told = 1;
+		}
+		ready = readable(t, port, 60000);
+		if (ready == 0)
+			continue;
+		memset(&from, 0, sizeof(from));
+		client = ready == 1 ? netAccept(port, (struct sockaddr *)&from, &len) : -1;
+		if (client < 0) { /* the network went away: open the port again */
+			netClose(port);
+			port = -1;
+			pause_ms(t, 1000);
+			continue;
+		}
+		if (is_private(ntohl(from.sin_addr.s_addr)))
+			serve(t, client);
+		hang_up(t, client);
+	}
+	if (port >= 0)
+		netClose(port);
+	note("loader stopped");
+}
+
+int loader_start(size_t args, void *argp)
+{
+	(void)args;
+	(void)argp;
+	/* On Cobra's own thread, with a 4 KiB stack: start ours and return. */
+	vshPluginThreadStart(&worker, run, 1000, 0x4000, "ps3upload_loader");
+	return SYS_PRX_RESIDENT;
+}
+
+int loader_stop(size_t args, void *argp)
+{
+	(void)args;
+	(void)argp;
+	vshPluginThreadStop(&worker);
+	return SYS_PRX_STOP_OK;
+}

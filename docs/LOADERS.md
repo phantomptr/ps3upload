@@ -1,5 +1,13 @@
 # Running our own programs on a PS3
 
+> **Decision (owner, 2026-12-24): PS3Upload does not rely on webMAN.** Way E below is what we build:
+> `ps3/loader` (a plugin that waits on TCP 9021), `ps3/setup` (an app in the Game column that starts
+> it, without touching what runs at boot) and `ps3/payload-hello` (the first thing to send). Next:
+> the helper plugin with files, status, power and installs. webMAN support stays as an option.
+> Others do the same with the same SDK: ps3-gippad (a VSH plugin proven on a real 4.93), PSL1GHT's own
+> plugin template (tested on CFW 4.93), and ps3-pkg-manager, which hands packages to the PS3's own
+> installer by writing an install task instead of using webMAN.
+
 Research of 2026-12-24, read from source code: webMAN MOD d61ff32, Cobra 8.5 608ac4a (4.93 PEX),
 PS3LoadPlugin 1775bda, PS3LoadX bac7dde, PSL1GHT a443fc5. **Nothing here was run on a PS3 yet.**
 
@@ -60,9 +68,9 @@ From PSL1GHT's `PRX.md`, all learned on real consoles:
 
 - Start in the PS3's recovery menu (safe mode): Evilnat's Cobra then renames `boot_plugins.txt` to
   `.bak` by itself (`modulespatch.c`).
-- Or hold Select + L3 + L2 + R2 on the XMB in the first minute: webMAN deletes the list.
-- `/dev_usb000/boot_plugins.txt` is read before the one on the internal drive: a USB stick with a
-  harmless list wins.
+- A USB stick with its own `boot_plugins.txt` is **not** a sure way out. Cobra looks for
+  `/dev_usb000/boot_plugins.txt` first, but it does so when the internal drive is mounted, and
+  nothing makes sure that the stick is mounted by then (`storage_ext.c`). Not tried.
 
 ## webMAN that comes with the firmware
 

@@ -16,3 +16,5 @@ client/src-tauri/icons/ios/
 *.sprx
 *.prx
 *.o
+*.pkg
+*.elf.map

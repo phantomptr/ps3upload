@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""The loader's source on this computer: python3 ps3/loader/test/test.py (needs only a C compiler)."""
+import os
+import pathlib
+import socket
+import struct
+import subprocess
+import tempfile
+import time
+import unittest
+
+HERE = pathlib.Path(__file__).resolve().parent
+
+
+def sprx(size=20000, tail=b"end.", elf_type=0xFFA4):
+    """What the headers of a signed, padded plugin look like."""
+    b = bytearray(os.urandom(size))
+    b[:16] = b"SCE\0" + struct.pack(">IHHI", 2, 1, 1, 0x240)
+    b[16:32] = struct.pack(">QQ", 0x580, size - 0x580)
+    b[0x30:0x38] = struct.pack(">Q", 0x90)
+    b[0x90:0x94] = b"\x7fELF"
+    b[0xA0:0xA2] = struct.pack(">H", elf_type)
+    b[-4:] = tail
+    return bytes(b)
+
+
+class Loader(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.dir = tempfile.TemporaryDirectory()
+        cls.exe = f"{cls.dir.name}/loader"
+        subprocess.run([os.environ.get("CC", "cc"), "-g", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", f"-I{HERE}/shim",
+                        f"-I{HERE}/../../common", str(HERE / "../source/main.c"), str(HERE / "host.c"), "-o", cls.exe, "-lpthread"], check=True)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.dir.cleanup()
+
+    def start(self, *taken):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.hdd = pathlib.Path(t.name)
+        (self.hdd / "tmp").mkdir()
+        p = subprocess.Popen([self.exe, *map(str, taken)], env={**os.environ, "FAKE_HDD0": t.name}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.port = int(p.stdout.readline().split()[1])
+
+        def stop():
+            _, err = p.communicate(timeout=10)
+            self.assertEqual(p.returncode, 0, err)
+        self.addCleanup(stop)
+
+    def send(self, data, pieces=None, cut=False):
+        with socket.create_connection(("127.0.0.1", self.port), timeout=10) as s:
+            for i in range(0, len(data), pieces or len(data) or 1):
+                s.sendall(data[i:i + (pieces or len(data))])
+                if pieces:
+                    time.sleep(0.002)
+            if cut:
+                s.shutdown(socket.SHUT_WR)
+            answer = b""
+            while b := s.recv(200):
+                answer += b
+            return answer.decode()
+
+    def payload(self):
+        return self.hdd / "tmp/ps3upload/payload.sprx"
+
+    def test_starts_and_replaces(self):
+        self.start(1, 6)
+        a, b = sprx(), sprx(300000)
+        self.assertEqual(self.send(a), "OK slot 5\n")
+        self.assertEqual(self.payload().read_bytes(), a)
+        self.assertEqual(self.send(b, pieces=7000), "OK slot 5\n")  # the first one was stopped
+        self.assertEqual(self.payload().read_bytes(), b)
+        self.assertEqual(self.send(a[:600], pieces=100, cut=True), "ERROR the connection ended before the file did\n")
+        self.assertFalse(self.payload().exists())
+        self.assertEqual(self.send(a, pieces=333), "OK slot 5\n")
+
+    def test_more_than_the_file_is_not_written(self):
+        self.start()
+        a = sprx()
+        self.send(a + b"extra")
+        self.assertEqual(self.payload().read_bytes(), a)
+
+    def test_refuses(self):
+        self.start()
+        for data, why in ((b"", "signed"), (b"GET / HTTP/1.1\r\n\r\n", "signed"), (os.urandom(5000), "signed"), (sprx(elf_type=2), "program (SELF)"),
+                          (sprx()[:0x18] + b"\xff" * 8 + sprx()[0x20:], "too large"), (sprx()[:0x30] + b"\xff" * 8 + sprx()[0x38:], "signed")):
+            answer = self.send(data, cut=True)
+            self.assertIn(why, answer)
+            self.assertTrue(answer.startswith("ERROR "))
+            self.assertFalse(self.payload().exists())
+
+    def test_what_the_ps3_says(self):
+        self.start()
+        self.assertIn("0x80010009", self.send(sprx(tail=b"BAD!")))
+        self.assertEqual(self.send(sprx(tail=b"STAY")), "OK slot 6\n")
+        kept = self.payload().read_bytes()
+        self.assertIn("does not stop", self.send(sprx(3000000)))
+        self.assertEqual(self.payload().read_bytes(), kept)  # what runs keeps its file
+
+    def test_no_slot(self):
+        self.start(1, 2, 3, 4, 5, 6)
+        self.assertIn("all six", self.send(sprx()))
+
+    def test_with_the_engine(self):
+        """The real sender and a real plugin, when both are built."""
+        engine, plugin = HERE / "../../../engine/target/debug/ps3upload-engine", HERE / "../../payload-hello/payload-hello.sprx"
+        if not engine.exists() or not plugin.exists():
+            self.skipTest("cargo build in engine/ and make in ps3/payload-hello first")
+        self.start()
+        r = subprocess.run([engine, "send", f"127.0.0.1:{self.port}", plugin], capture_output=True, text=True)
+        self.assertEqual((r.returncode, r.stdout), (0, "It runs on the PS3 (slot 6)\n"), r.stderr)
+        self.assertEqual(self.payload().read_bytes(), plugin.read_bytes())
+
+    def test_log(self):
+        self.start()
+        self.send(sprx())
+        log = (self.hdd / "tmp/ps3upload/loader.log").read_text()
+        for line in ("started", "waiting on port", "starting a plugin", "OK slot 6"):
+            self.assertIn(line, log)
+
+
+if __name__ == "__main__":
+    unittest.main()

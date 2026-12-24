@@ -4,5 +4,6 @@
 
 pub mod discover;
 pub mod ftp;
+pub mod loader;
 pub mod paths;
 pub mod webman;

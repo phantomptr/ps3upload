@@ -1,7 +1,37 @@
+//! `ps3upload-engine`: the engine and the app's page.
+//! `ps3upload-engine send <PS3's address[:port]> <file.sprx>`: runs a plugin through PS3Upload's loader.
+
 use std::net::Ipv4Addr;
+
+use ps3upload_core::loader;
+
+async fn send(to: &str, file: &str) -> Result<String, String> {
+    let (host, port) = match to.rsplit_once(':') {
+        Some((host, port)) => (host, port.parse().map_err(|_| format!("No such port: {port}"))?),
+        None => (to, loader::PORT),
+    };
+    let bytes = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
+    let at = ps3upload_engine::transfer::address(host, port).await?;
+    loader::send(at, &bytes).await.map_err(|e| e.to_string())
+}
 
 #[tokio::main]
 async fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        [] => {}
+        ["send", to, file] => match send(to, file).await {
+            Ok(answer) => return println!("It runs on the PS3 ({answer})"),
+            Err(why) => {
+                eprintln!("{why}");
+                std::process::exit(1);
+            }
+        },
+        _ => {
+            eprintln!("ps3upload-engine [send <PS3's address> <file.sprx>]");
+            std::process::exit(2);
+        }
+    }
     let port = std::env::var("PS3UPLOAD_PORT").ok().and_then(|p| p.parse().ok());
     let port = port.unwrap_or(ps3upload_engine::PORT);
     let listener = match tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await {

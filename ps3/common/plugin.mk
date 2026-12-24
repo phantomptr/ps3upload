@@ -1,0 +1,28 @@
+# Builds $(TARGET).sprx, a plugin of the XMB, from source/*.c. Needs the SDK: scripts/install-ps3-sdk.sh.
+ifeq ($(strip $(PS3DEV)),)
+$(error Set PS3DEV to the SDK, see scripts/install-ps3-sdk.sh)
+endif
+export PSL1GHT ?= $(PS3DEV)
+include $(PSL1GHT)/ppu_rules
+
+BUILDDIR := build
+OFILES := $(patsubst source/%.c,build/%.o,$(wildcard source/*.c))
+CFLAGS := -O2 -Wall -Wextra -Werror -mcpu=cell $(MACHDEP) -I../common $(LIBPSL1GHT_INC)
+# No C library of its own: a plugin uses the XMB's (PSL1GHT's PRX.md, "VSH plugins").
+LDFLAGS := $(MACHDEP) -nostdlib -Wl,-Map,build/$(TARGET).map
+LIBPATHS := $(LIBPSL1GHT_LIB)
+LIBS := -lnet -llv2 -lvsh -lgcc
+LD := $(CC)
+# Cobra refuses a file shorter than its header says, and signing makes it shorter.
+SPRX_FLAGS := --pad
+
+.DEFAULT_GOAL := all
+all: $(TARGET).sprx
+build/%.o: source/%.c $(wildcard ../common/*.h)
+	@mkdir -p build
+	$(CC) $(CFLAGS) -c $< -o $@
+$(TARGET).prx: $(OFILES)
+clean:
+	rm -rf build $(TARGET).prx $(TARGET).prx.elf $(TARGET).sprx
+.PHONY: all clean
+.SECONDARY:

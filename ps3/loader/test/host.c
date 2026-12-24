@@ -1,0 +1,78 @@
+/* Runs the loader's real source on this computer. Prints its port, stops at the end of stdin.
+ * The pretend Cobra: slot 6 can be taken from the start, a plugin can refuse to start or to stop. */
+#include <stdlib.h>
+#include "shim.h"
+#undef netBind
+
+static char slots[7][512];
+static int refuse_stop;
+
+const char *on_hdd(const char *path)
+{
+	static _Thread_local char full[1024];
+	snprintf(full, sizeof(full), "%s%s", getenv("FAKE_HDD0"), path + strlen("/dev_hdd0"));
+	return full;
+}
+
+int fake_bind(int s, const struct sockaddr *a, socklen_t n)
+{
+	struct sockaddr_in here = *(const struct sockaddr_in *)a;
+	socklen_t len = sizeof(here);
+	(void)n;
+	here.sin_port = 0;
+	here.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	int r = bind(s, (struct sockaddr *)&here, sizeof(here));
+	getsockname(s, (struct sockaddr *)&here, &len);
+	printf("port %d\n", ntohs(here.sin_port));
+	fflush(stdout);
+	return r;
+}
+
+void vshNotify(const char *text) { fprintf(stderr, "TV: %s\n", text); }
+
+u64 fake_syscall(u64 number, u64 a, u64 b, u64 c, u64 d, u64 e)
+{
+	(void)number;
+	if (a == 0x1EE7) { /* load into slot b the file c */
+		char tail[4] = "";
+		if (slots[b][0])
+			return 0x80010011;
+		FILE *f = fopen(on_hdd((char *)c), "rb");
+		if (!f)
+			return 0x80010006;
+		fseek(f, -4, SEEK_END);
+		size_t got = fread(tail, 1, 4, f);
+		fclose(f);
+		if (got == 4 && !memcmp(tail, "BAD!", 4))
+			return 0x80010009;
+		refuse_stop = got == 4 && !memcmp(tail, "STAY", 4);
+		strcpy(slots[b], (char *)c);
+		return 0;
+	}
+	if (a == 0x364F) { /* unload slot b */
+		if (refuse_stop)
+			return 0x8001000A;
+		slots[b][0] = 0;
+		return 0;
+	}
+	if (a == 0x7777 && b == 0x0047) { /* what is in slot c */
+		strcpy((char *)d, slots[c][0] ? "a_plugin" : "");
+		strcpy((char *)e, slots[c]);
+		return 0;
+	}
+	return 0x80010003;
+}
+
+int loader_start(size_t, void *);
+int loader_stop(size_t, void *);
+
+int main(int argc, char **argv)
+{
+	for (int i = 1; i < argc; i++)
+		strcpy(slots[atoi(argv[i])], "/dev_hdd0/plugins/somebody_elses.sprx");
+	loader_start(0, NULL);
+	while (getchar() != EOF)
+		;
+	loader_stop(0, NULL);
+	return 0;
+}
