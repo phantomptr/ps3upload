@@ -18,6 +18,7 @@ use ps3upload_core::{discover, ftp::Ftp};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use crate::helper;
 use crate::jobs::{now_ms, Kind, Options, Queue, Refused, View};
 use crate::store::{ftp_port, helper_port, http_port, loader_port, Console, Consoles};
 use crate::transfer::{address, connect};
@@ -353,9 +354,17 @@ struct StatusView {
 async fn status(State(app): State<App>, Path(id): Path<String>) -> Api<StatusView> {
     let c = reach(&app, &id)?;
     let mut ftp = connect(&c).await?;
+    let busy = || app.queue.views().iter().any(|j| j.console == id && !j.status.is_over());
+    if ftp.helper().is_some_and(helper::has_newer) && !busy() {
+        // The loader stops the old one and starts ours. Should that fail, the old one may still run.
+        ftp.quit().await;
+        helper::start(&c).await;
+        ftp = connect(&c).await?;
+    }
     let version = discover::webman_version(&ftp.banner);
     let root = ftp.list("/").await?;
     if let Some(helper) = ftp.helper().map(str::to_string) {
+        let _ = helper::renew_loader(&c, &mut ftp).await;
         let sensors = parse_helper_info(&ftp.ask("XINFO").await?);
         ftp.quit().await;
         return Ok(Json(StatusView {
@@ -411,7 +420,7 @@ fn volumes(root: Vec<Entry>) -> Vec<Volume> {
 }
 
 /// Our helper, when it runs (or could be started); `None` when only webMAN is there.
-async fn helper(c: &Console) -> Result<Option<Ftp>, ApiError> {
+async fn our_helper(c: &Console) -> Result<Option<Ftp>, ApiError> {
     if c.helper_port == 0 {
         return Ok(None);
     }
@@ -534,7 +543,7 @@ async fn install(
         return Err(bad("This is not a package (.pkg)"));
     }
     let c = reach(&app, &id)?;
-    if helper(&c).await?.is_some() {
+    if our_helper(&c).await?.is_some() {
         return Err(bad(
             "PS3Upload cannot start installs yet. Install it on the PS3, from Package Manager",
         ));
@@ -554,7 +563,7 @@ async fn notify(
     Json(input): Json<Message>,
 ) -> Api<Value> {
     let c = reach(&app, &id)?;
-    if let Some(mut ftp) = helper(&c).await? {
+    if let Some(mut ftp) = our_helper(&c).await? {
         let plain: String = input.message.chars().filter(|c| !c.is_control()).take(150).collect();
         ftp.ask(&format!("XNOTE {plain}")).await?;
         ftp.quit().await;
@@ -591,7 +600,7 @@ async fn power(
         PowerAction::Shutdown => Power::Shutdown,
         PowerAction::Restart => Power::Restart,
     };
-    if let Some(mut ftp) = helper(&c).await? {
+    if let Some(mut ftp) = our_helper(&c).await? {
         let word = if what == Power::Restart { "restart" } else { "off" };
         ftp.ask(&format!("XPOWER {word}")).await?;
         app.consoles.leave_alone(&id, Duration::from_secs(45));

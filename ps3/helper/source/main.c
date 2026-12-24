@@ -26,7 +26,9 @@
 #include <vsh/plugin.h>
 #include <vsh/vsh.h>
 
+#ifndef VERSION /* the tests build an old one */
 #define VERSION "0.0.1"
+#endif
 
 SYS_MODULE_INFO(ps3upload_helper, 0, 0, 1);
 SYS_MODULE_START(helper_start);

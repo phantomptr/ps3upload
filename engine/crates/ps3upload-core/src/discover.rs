@@ -91,7 +91,7 @@ async fn probe(ip: IpAddr, ports: [u16; 3]) -> Option<Found> {
             return found("PS3Upload".into());
         }
     }
-    if says(name, "PS3Upload loader ").await {
+    if loader_version(name).await.is_some() {
         return found("PS3Upload".into());
     }
     let ftp = Ftp::open(webman, WAIT).await.ok()?;
@@ -100,14 +100,19 @@ async fn probe(ip: IpAddr, ports: [u16; 3]) -> Option<Found> {
     found(format!("webMAN {}", version?))
 }
 
-async fn says(at: SocketAddr, start: &str) -> bool {
+/// Where a loader says who it is: 9141 for 9021.
+pub fn name_port(loader_port: u16) -> u16 {
+    loader_port.wrapping_add(LOADER_NAME_PORT - crate::loader::PORT)
+}
+
+/// The version of our loader, when it runs at this address (its name port).
+pub async fn loader_version(at: SocketAddr) -> Option<String> {
     let ask = async {
-        let mut stream = TcpStream::connect(at).await.ok()?;
-        let mut line = vec![0; start.len()];
-        stream.read_exact(&mut line).await.ok()?;
-        Some(line == start.as_bytes())
+        let mut line = String::new();
+        TcpStream::connect(at).await.ok()?.take(64).read_to_string(&mut line).await.ok()?;
+        Some(line.strip_prefix("PS3Upload loader ")?.trim().to_string())
     };
-    matches!(timeout(WAIT * 2, ask).await, Ok(Some(true)))
+    timeout(WAIT * 4, ask).await.ok()?
 }
 
 #[cfg(test)]

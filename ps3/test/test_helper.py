@@ -231,57 +231,112 @@ class Helper(unittest.TestCase):
                 p.kill()
                 p.wait()
 
-    def test_the_engine_starts_it_through_the_loader(self):
+    def with_a_loader(self, running=None, app_installed=False):
+        """The engine, a stand-in for the loader that starts the real helper, and maybe an old helper that runs already."""
         engine, plugin = HERE / "../../engine/target/debug/ps3upload-engine", HERE / "../dist/helper.sprx"
         if not engine.exists() or not plugin.exists():
             self.skipTest("make -C ps3 and cargo build in engine/ first")
         import json
-        import urllib.error
         import urllib.request
-        loader = socket.create_server(("127.0.0.1", 0))
+        while True:
+            loader = socket.create_server(("127.0.0.1", 0))
+            try:
+                names = socket.create_server(("127.0.0.1", loader.getsockname()[1] + 120))
+                break
+            except (OSError, OverflowError):
+                loader.close()
         self.addCleanup(loader.close)
+        self.addCleanup(names.close)
         ports = []
         for _ in range(2):
             with socket.socket() as s:
                 s.bind(("127.0.0.1", 0))
                 ports.append(s.getsockname()[1])
-        got, started = [], []
+        got, runs = [], []
 
-        def be_the_loader():
-            c, _ = loader.accept()
-            with c:
-                data = b""
-                while len(data) < plugin.stat().st_size:
-                    data += c.recv(65536)
-                got.append(data)
-                started.append(subprocess.Popen([self.exe], env={**os.environ, "FAKE_PS3": str(self.root), "FAKE_PORT": str(ports[0])}, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
-                c.sendall(b"OK slot 6\n")
-        threading.Thread(target=be_the_loader, daemon=True).start()
+        def run(exe):
+            for h in runs:
+                h.stdin.close()
+                h.wait(15)
+            runs[:] = [subprocess.Popen([exe], env={**os.environ, "FAKE_PS3": str(self.root), "FAKE_PORT": str(ports[0])}, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)]
+            time.sleep(0.3)
+
+        def take_plugins():
+            while True:
+                try:
+                    c, _ = loader.accept()
+                except OSError:
+                    return
+                with c:
+                    data = b""
+                    while len(data) < plugin.stat().st_size:
+                        data += c.recv(65536)
+                    got.append(data)
+                    run(self.exe)
+                    c.sendall(b"OK slot 6\n")
+
+        def say_name():
+            while True:
+                try:
+                    c, _ = names.accept()
+                except OSError:
+                    return
+                with c:
+                    c.sendall(b"PS3Upload loader 0.0.0\n")
+        for f in (take_plugins, say_name):
+            threading.Thread(target=f, daemon=True).start()
+        if running:
+            run(running)
+        in_app = self.root / "dev_hdd0/game/PSUP00001/USRDIR/loader.sprx"
+        if app_installed:
+            in_app.parent.mkdir(parents=True)
+            in_app.write_bytes(b"old loader")
 
         def ask(method, path, body=None):
             r = urllib.request.Request(f"http://127.0.0.1:{ports[1]}/api{path}", method=method, data=None if body is None else json.dumps(body).encode(), headers={"content-type": "application/json"})
             with urllib.request.urlopen(r, timeout=30) as a:
                 return json.load(a)
-        with tempfile.TemporaryDirectory() as t:
-            p = subprocess.Popen([engine], env={**os.environ, "PS3UPLOAD_PORT": str(ports[1]), "PS3UPLOAD_STATE_DIR": t}, stdout=subprocess.DEVNULL)
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        p = subprocess.Popen([engine], env={**os.environ, "PS3UPLOAD_PORT": str(ports[1]), "PS3UPLOAD_STATE_DIR": t.name}, stdout=subprocess.DEVNULL)
+
+        def stop():
+            p.kill()
+            p.wait()
+            for h in runs:
+                h.stdin.close()
+                h.wait(15)
+        self.addCleanup(stop)
+        for _ in range(200):
             try:
-                for _ in range(200):
-                    try:
-                        ask("GET", "/version")
-                        break
-                    except OSError:
-                        time.sleep(0.05)
-                c = ask("POST", "/consoles", {"host": "127.0.0.1", "helper_port": ports[0], "loader_port": loader.getsockname()[1]})["id"]
-                self.assertEqual(ask("GET", f"/consoles/{c}/status")["helper"], "0.0.1")
-                self.assertEqual(got, [plugin.read_bytes()])
-                ask("GET", f"/consoles/{c}/files?path=/dev_hdd0")
-                self.assertEqual(len(got), 1)  # it runs: not sent again
-            finally:
-                p.kill()
-                p.wait()
-                for h in started:
-                    h.stdin.close()
-                    h.wait(15)
+                ask("GET", "/version")
+                break
+            except OSError:
+                time.sleep(0.05)
+        c = ask("POST", "/consoles", {"host": "127.0.0.1", "helper_port": ports[0], "loader_port": loader.getsockname()[1]})["id"]
+        return ask, c, got, plugin.read_bytes(), in_app
+
+    def test_the_engine_starts_it_through_the_loader(self):
+        ask, c, got, plugin, in_app = self.with_a_loader()
+        self.assertEqual(ask("GET", f"/consoles/{c}/status")["helper"], "0.0.1")
+        self.assertEqual(got, [plugin])
+        ask("GET", f"/consoles/{c}/files?path=/dev_hdd0")
+        self.assertEqual(len(got), 1)  # it runs: not sent again
+        self.assertFalse(in_app.exists())  # no app there to renew
+
+    def test_the_engine_replaces_old_ones(self):
+        old = f"{self.dir.name}/old"
+        subprocess.run([os.environ.get("CC", "cc"), '-DVERSION="0.0.0"', f"-I{HERE}/shim", f"-I{HERE}/../common", str(HERE / "../helper/source/main.c"),
+                        str(HERE / "helper_host.c"), "-o", old, "-lpthread"], check=True)
+        ask, c, got, plugin, in_app = self.with_a_loader(running=old, app_installed=True)
+        self.assertEqual(ask("GET", f"/consoles/{c}/files?path=/dev_hdd0")["path"], "/dev_hdd0")  # an old one works too
+        self.assertEqual(got, [])
+        self.assertEqual(ask("GET", f"/consoles/{c}/status")["helper"], "0.0.1")
+        self.assertEqual(got, [plugin])
+        self.assertEqual(in_app.read_bytes(), (HERE / "../dist/loader.sprx").read_bytes())
+        self.assertEqual([f.name for f in in_app.parent.iterdir()], ["loader.sprx"])
+        self.assertEqual(ask("GET", f"/consoles/{c}/status")["helper"], "0.0.1")
+        self.assertEqual(len(got), 1)
 
 
 if __name__ == "__main__":
