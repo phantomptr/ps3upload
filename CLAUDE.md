@@ -8,6 +8,8 @@ no helper of our own on the console. It talks to webMAN MOD (FTP 21, web command
   `ps3upload-fake` (a pretend PS3 for tests and `make demo`).
 - `client/`: React + Vite + Tailwind; `src-tauri/` is the desktop shell, with the engine inside it.
   It is its own Cargo workspace. All words are in `client/src/strings.ts`.
+- `tests/pretend_ps3.py`: the real engine against console-testbed's pretend PS3 (another project's, made
+  from webMAN's source on its own). Run it after changing transfers; about 45 s.
 - `docs/WEBMAN.md`: how webMAN really behaves. Read it before changing `ftp.rs` or `transfer.rs`.
   New findings go there, and into the fake PS3 when they matter for safety.
 - `docs/LESSONS.md`: what the siblings learned the hard way, what is done here and what is left, and
