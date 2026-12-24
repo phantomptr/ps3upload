@@ -92,15 +92,17 @@ now reports the stop itself, which may cure it. Try it before promising anything
 
 `ps3/setup` beeps three times on a PS3 without these calls; it should tell the reason on the screen.
 
-## Installing packages without webMAN (next)
+## Installing packages without webMAN
 
-ps3-pkg-manager's `docs/DETAILS.md` describes two ways it uses today, from an ordinary app:
-- **Hand over:** move the package to `/dev_hdd0/vsh/game_pkg/` and add an install task; the XMB lists it
-  under Package Manager, and the person starts it there.
-- **Unpack:** write the package's files into `/dev_hdd0/game` itself, then have the PS3's installer take a
-  tiny package with only PARAM.SFO and the icon, because the XMB lists only what that installer has
-  seen. Unpacking on the computer and sending the files would make this a real stream install,
-  without space for the package. Not tried.
+Built (`install.rs`, `pkg.rs`), tested against our helper's source, **not on a PS3**:
+- **Games, updates, homebrew** are decrypted and unpacked on the computer while they are sent. A new one is
+  collected in `/dev_hdd0/tmp/ps3upload/install/<content ID>` and moved to `/dev_hdd0/game/<title>` at once.
+- The XMB lists only what its own installer has seen, so an install task with a tiny package (PARAM.SFO and
+  the icon) goes to `/dev_hdd0/vsh/game_pkg/8000000x`. The person installs that once on the PS3.
+- **Themes and the rest** go whole into such a task.
+
+To find out on the PS3: does the XMB show a new task without a restart? Can our plugin start the waiting
+install by itself (webMAN does, through `game_ext_plugin`)? Then nothing is left to do on the PS3.
 
 ## Remote control and Remote Play (looked at 2026-12-24, nothing tried)
 

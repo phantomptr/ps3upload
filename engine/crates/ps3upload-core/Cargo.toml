@@ -5,8 +5,10 @@ license.workspace = true
 version.workspace = true
 
 [dependencies]
+aes.workspace = true
 if-addrs.workspace = true
 serde.workspace = true
+sha1.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 

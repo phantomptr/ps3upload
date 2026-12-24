@@ -137,7 +137,13 @@ export function Overview({
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <Card title={t(status?.can_install === false ? "send_package_only" : "send_package")}>
           <p className="mb-4 text-(--muted)">
-            {t(status?.can_install === false ? "send_package_only_body" : "send_package_body")}
+            {t(
+              status?.can_install === false
+                ? "send_package_only_body"
+                : status?.helper
+                  ? "send_package_stream_body"
+                  : "send_package_body",
+            )}
           </p>
           <Button
             look="primary"

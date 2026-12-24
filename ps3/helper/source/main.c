@@ -174,6 +174,9 @@ static int may_change(const char *path)
 	static const char *const drives[] = { "/dev_hdd0/", "/dev_hdd1/", "/dev_cf/", "/dev_sd/", "/dev_ms/" };
 	u32 i;
 
+	/* The PS3's own list of packages that wait to be installed: PS3Upload adds to it. */
+	if (is_or_in(path, "/dev_hdd0/vsh/game_pkg"))
+		return 1;
 	for (i = 0; i < sizeof(system_folders) / sizeof(*system_folders); i++)
 		if (is_or_in(path, system_folders[i]))
 			return 0;
@@ -186,7 +189,7 @@ static int may_change(const char *path)
 static int may_remove(const char *path)
 {
 	static const char *const kept[] = { "/dev_hdd0/game", "/dev_hdd0/home", "/dev_hdd0/tmp", "/dev_hdd0/theme", "/dev_hdd0/photo",
-					    "/dev_hdd0/music", "/dev_hdd0/video", "/dev_hdd0/savedata", "/dev_hdd0/crash" };
+					    "/dev_hdd0/music", "/dev_hdd0/video", "/dev_hdd0/savedata", "/dev_hdd0/crash", "/dev_hdd0/vsh/game_pkg" };
 	u32 i;
 
 	if (!may_change(path))

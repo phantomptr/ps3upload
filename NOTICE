@@ -1,0 +1,9 @@
+PS3Upload
+Copyright (C) 2026 PhantomPtr. GPL-3.0-or-later, see LICENSE.
+
+How a package is made visible to the PS3's own installer (engine/crates/ps3upload-core/src/pkg.rs) was
+learned from PKG Manager for PS3 (https://github.com/HunterBowTen/ps3-pkg-manager), Copyright (C) 2026
+HunterBowTen, GPL-3.0-or-later. The install task's fixed bytes are the ones it and PKGi PS3 use.
+
+Not affiliated with Sony Interactive Entertainment. "PlayStation" and "PS3" are its trademarks and are used
+only to name the console this works with.

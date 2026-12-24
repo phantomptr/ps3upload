@@ -10,7 +10,8 @@ Send files and packages from your computer to a jailbroken PS3, and copy files b
 - Sends files and folders, pauses them, and goes on where they stopped, also after the app was closed
 - Compares the size of every file after sending, and its content too if you ask. A file on the PS3
   is only replaced once the new one is complete
-- Sends packages; you install them on the PS3 (with webMAN MOD it can also start the install)
+- Installs packages from the computer: a game is unpacked while it is sent, so the PS3 needs no room for
+  the package itself. One short step is left on the PS3, so that it lists the game
 - Browses the PS3's drives: new folder, rename, delete, copy to your computer
 - Shows temperatures, fan and free space; restarts the PS3 or turns it off
 

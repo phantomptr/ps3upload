@@ -131,6 +131,16 @@ pub fn check_change(path: &str) -> Result<String, PathError> {
     Ok(path)
 }
 
+/// Like [`check_change`], for what PS3Upload itself writes: also the PS3's list of packages that wait
+/// to be installed.
+pub fn check_ours(path: &str) -> Result<String, PathError> {
+    let path = clean(path)?;
+    match path.strip_prefix(crate::pkg::TASKS) {
+        Some(rest) if rest.is_empty() || rest.starts_with('/') => Ok(path),
+        _ => check_change(&path),
+    }
+}
+
 /// May `path` itself be removed, renamed or moved? Returns the cleaned path.
 pub fn check_remove(path: &str) -> Result<String, PathError> {
     let path = check_change(path)?;
@@ -176,6 +186,15 @@ mod tests {
         }
         for ok in ["/dev_hdd0/packages/a.pkg", "/dev_usb000/x", "/dev_hdd0/boot_plugins.txt"] {
             assert!(check_change(ok).is_ok(), "{ok}");
+        }
+    }
+
+    #[test]
+    fn our_own_places() {
+        assert!(check_ours("/dev_hdd0/vsh/game_pkg/80000002/d0.pdb").is_ok());
+        for bad in ["/dev_hdd0/vsh/game_pkgs/x", "/dev_hdd0/vsh/etc", "/dev_hdd0/vsh/game_pkg/../x"]
+        {
+            assert!(check_ours(bad).is_err(), "{bad}");
         }
     }
 

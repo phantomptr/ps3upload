@@ -1,0 +1,209 @@
+//! Installs a package without another program on the PS3.
+//!
+//! Games and apps are unpacked while they are sent: no room for the package itself is needed, and a
+//! break goes on inside the file it happened in. A new game is collected in a folder of its own and
+//! moved into place at once, so a half one never looks installed. The PS3 lists only what its own
+//! installer has seen, so it gets a tiny package with the game's description to install.
+//!
+//! Everything else (themes and such) goes over whole, into the PS3's own list of waiting packages.
+
+use std::io;
+use std::path::Path;
+
+use ps3upload_core::ftp::Ftp;
+use ps3upload_core::paths;
+use ps3upload_core::pkg::{self, Package};
+use serde::{Deserialize, Serialize};
+
+use crate::jobs::{Handle, Options};
+use crate::transfer::{failed, send_tree, Step};
+use crate::walk::{modified_ms, Plan, PlanFile};
+
+const STAGING: &str = "/dev_hdd0/tmp/ps3upload/install";
+const GAMES: &str = "/dev_hdd0/game";
+
+/// What the rest of the transfer needs to know of the package.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PackagePlan {
+    pub cipher: pkg::Cipher,
+    pub data_at: u64,
+    pub content_id: String,
+    pub content_type: u32,
+    pub title: String,
+    pub sfo: Option<Vec<u8>>,
+    pub icon: Option<Vec<u8>>,
+    pub route: Route,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Route {
+    /// A new game: collected in the first folder, then moved to the second.
+    New { from: String, to: String },
+    /// An update or add-on: file by file into the game that is there.
+    Into { to: String },
+    /// Whole, into the install task in this folder.
+    Task { folder: String },
+}
+
+impl Route {
+    /// The folder that is only there for this install.
+    pub fn own_folder(&self) -> Option<String> {
+        match self {
+            Route::New { from, .. } => Some(from.clone()),
+            Route::Task { folder } => Some(folder.clone()),
+            Route::Into { .. } => None,
+        }
+    }
+}
+
+fn plan(source: &Path, package: Package, there: bool, task: String) -> io::Result<Plan> {
+    let meta = std::fs::metadata(source)?;
+    let modified = modified_ms(&meta);
+    let to = paths::join(GAMES, &package.folder);
+    let route = if package.only_by_ps3.is_some() {
+        Route::Task { folder: task }
+    } else if there {
+        Route::Into { to }
+    } else {
+        Route::New { from: paths::join(STAGING, &package.content_id), to }
+    };
+    let mut plan = Plan::default();
+    if let Route::Task { .. } = route {
+        plan.files.push(PlanFile { size: meta.len(), modified, ..PlanFile::default() });
+    } else {
+        for item in package.items {
+            if item.folder {
+                plan.dirs.push(item.name);
+                continue;
+            }
+            // Not every package lists its folders.
+            let mut folder = paths::parent(&item.name);
+            while folder != "/" && !folder.is_empty() && folder != item.name {
+                plan.dirs.push(folder.to_string());
+                folder = match folder.rfind('/') {
+                    Some(at) => &folder[..at],
+                    None => "",
+                };
+            }
+            plan.files.push(PlanFile {
+                rel: item.name,
+                size: item.size,
+                modified,
+                inside: Some(item.at),
+                keep: !item.overwrite,
+            });
+        }
+        // In the order they lie in the package.
+        plan.files.sort_by_key(|f| f.inside);
+        plan.dirs.sort();
+        plan.dirs.dedup();
+    }
+    plan.package = Some(PackagePlan {
+        cipher: package.cipher,
+        data_at: package.data_at,
+        content_id: package.content_id,
+        content_type: package.content_type,
+        title: package.title,
+        sfo: package.sfo,
+        icon: package.icon,
+        route,
+    });
+    Ok(plan)
+}
+
+/// A folder for a new install task: numbers that are taken belong to packages that still wait.
+async fn free_task(ftp: &mut Ftp) -> Step<String> {
+    let taken = ftp.list(pkg::TASKS).await?.map(|l| l.entries).unwrap_or_default();
+    let free = (pkg::FIRST_TASK..).find(|n| !taken.iter().any(|e| e.name == n.to_string()));
+    Ok(paths::join(pkg::TASKS, &free.unwrap_or(pkg::FIRST_TASK).to_string()))
+}
+
+/// Sends and installs; answers what the person still has to do on the PS3.
+pub async fn run(handle: &Handle, ftp: &mut Ftp, source: &Path, options: Options) -> Step<String> {
+    if handle.edit(|j| j.plan.is_none()) {
+        let path = source.to_path_buf();
+        let read =
+            move || Package::read(&mut std::fs::File::open(path).map_err(pkg::PkgError::Io)?);
+        let package = tokio::task::spawn_blocking(read)
+            .await
+            .map_err(|e| failed(e.to_string()))?
+            .map_err(|e| failed(e.to_string()))?;
+        let there = ftp.is_dir(&paths::join(GAMES, &package.folder)).await?;
+        let task = free_task(ftp).await?;
+        let plan = plan(source, package, there, task).map_err(|e| failed(e.to_string()))?;
+        handle.set_plan(plan);
+    }
+    let plan = handle.edit(|j| j.plan.clone()).unwrap_or_default();
+    let Some(package) = plan.package.clone() else { return Err(failed("Not a package")) };
+    let all_sent = handle.edit(|j| j.next >= plan.files.len());
+
+    let dest = match &package.route {
+        Route::New { from, to } => {
+            // The move may have been the last thing before a break.
+            let moved = all_sent && !ftp.is_dir(from).await? && ftp.is_dir(to).await?;
+            if !moved {
+                send_tree(handle, ftp, source, from, options).await?;
+                if ftp.is_dir(to).await? {
+                    return Err(failed(format!(
+                        "{to} was made by something else in the meantime. Start this install again"
+                    )));
+                }
+                ftp.rename(from, to).await?;
+            }
+            to.clone()
+        }
+        Route::Into { to } => {
+            send_tree(handle, ftp, source, to, options).await?;
+            to.clone()
+        }
+        Route::Task { folder } => paths::join(folder, &format!("{}.pkg", package.content_id)),
+    };
+    handle.edit(|j| j.dest = dest.clone());
+    handle.save();
+
+    let place = "Game > Package Manager > PlayStation Network Content";
+    if let Route::Task { folder } = &package.route {
+        send_tree(handle, ftp, source, &dest, options).await?;
+        describe_task(ftp, folder, &package, plan.files[0].size).await?;
+        return Ok(format!("It is on the PS3. Install it there: {place}"));
+    }
+    let Some(sfo) = &package.sfo else {
+        return Ok("Its files are in place".into()); // an add-on: nothing to list
+    };
+    let mut files: Vec<(&str, &[u8])> = vec![("PARAM.SFO", sfo)];
+    if let Some(icon) = &package.icon {
+        files.insert(0, ("ICON0.PNG", icon));
+    }
+    let small = pkg::write(&package.content_id, package.content_type, &files);
+    let folder = free_task(ftp).await?;
+    ftp.make_dir(pkg::TASKS).await?;
+    ftp.make_dir(&folder).await?;
+    put(ftp, &paths::join(&folder, &format!("{}.pkg", package.content_id)), &small).await?;
+    describe_task(ftp, &folder, &package, small.len() as u64).await?;
+    Ok(format!(
+        "Its files are in place. To see it on the PS3, choose \u{201c}Install {}\u{201d} there once: {place}. It takes a second",
+        package.title
+    ))
+}
+
+async fn describe_task(ftp: &mut Ftp, folder: &str, package: &PackagePlan, size: u64) -> Step<()> {
+    let name = format!("{}.pkg", package.content_id);
+    put(ftp, &paths::join(folder, "ICON_FILE"), package.icon.as_deref().unwrap_or_default())
+        .await?;
+    for (file, content) in pkg::task_files(folder, &package.title, &name, size) {
+        put(ftp, &paths::join(folder, file), &content).await?;
+    }
+    Ok(())
+}
+
+/// Writes a small file and checks its size.
+async fn put(ftp: &mut Ftp, path: &str, content: &[u8]) -> Step<()> {
+    let mut up = ftp.store(path, 0).await?;
+    up.write(content).await?;
+    up.finish().await?;
+    if ftp.size(path).await? != Some(content.len() as u64) {
+        return Err(failed(format!("{path} did not arrive correctly")));
+    }
+    Ok(())
+}

@@ -40,6 +40,8 @@ const en = {
   total_time: "Total running time",
   send_package: "Send and install a package",
   send_package_body: "Choose a .pkg file on this computer. It goes to the PS3's packages folder and the install starts by itself.",
+  send_package_stream_body:
+    "Choose a .pkg file on this computer. PS3Upload unpacks it while it sends it, so the PS3 needs no extra space for the package.",
   send_package_only: "Send a package",
   send_package_only_body:
     "Choose a .pkg file on this computer. It goes to the PS3's packages folder; then install it on the PS3, from Package Manager.",

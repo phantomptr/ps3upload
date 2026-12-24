@@ -8,7 +8,9 @@ use ps3upload_core::ftp::{Ftp, FtpError};
 use ps3upload_core::paths;
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+use crate::install::PackagePlan;
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PlanFile {
     /// Path below the source, with `/`. Empty when the source is one file.
     pub rel: String,
@@ -16,6 +18,12 @@ pub struct PlanFile {
     /// Milliseconds since 1970 (uploads only).
     #[serde(default)]
     pub modified: u64,
+    /// It is inside a package, this far into its data.
+    #[serde(default)]
+    pub inside: Option<u64>,
+    /// A file of that name on the PS3 stays.
+    #[serde(default)]
+    pub keep: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -25,6 +33,8 @@ pub struct Plan {
     pub dirs: Vec<String>,
     /// Links, which are not followed.
     pub links: usize,
+    #[serde(default)]
+    pub package: Option<PackagePlan>,
 }
 
 /// Files a computer leaves behind that a PS3 has no use for.
@@ -44,7 +54,7 @@ pub fn local(source: &Path) -> io::Result<Plan> {
     let mut plan = Plan::default();
     if meta.is_file() {
         let modified = modified_ms(&meta);
-        plan.files.push(PlanFile { rel: String::new(), size: meta.len(), modified });
+        plan.files.push(PlanFile { size: meta.len(), modified, ..PlanFile::default() });
         return Ok(plan);
     }
     if !meta.is_dir() {
@@ -68,7 +78,12 @@ pub fn local(source: &Path) -> io::Result<Plan> {
                 todo.push((entry.path(), rel));
             } else if meta.is_file() {
                 let modified = modified_ms(&meta);
-                plan.files.push(PlanFile { rel, size: meta.len(), modified });
+                plan.files.push(PlanFile {
+                    rel,
+                    size: meta.len(),
+                    modified,
+                    ..PlanFile::default()
+                });
             } else {
                 plan.links += 1;
             }
@@ -102,7 +117,7 @@ pub async fn remote(ftp: &mut Ftp, source: &str) -> Result<Plan, WalkError> {
             if first {
                 let size = ftp.size(source).await?;
                 let size = size.ok_or_else(|| WalkError::Missing(source.into()))?;
-                plan.files.push(PlanFile { rel: String::new(), size, modified: 0 });
+                plan.files.push(PlanFile { size, ..PlanFile::default() });
                 return Ok(plan);
             }
             return Err(WalkError::Missing(dir));
@@ -115,7 +130,7 @@ pub async fn remote(ftp: &mut Ftp, source: &str) -> Result<Plan, WalkError> {
             let rel =
                 if prefix.is_empty() { entry.name } else { format!("{prefix}/{}", entry.name) };
             if !entry.dir {
-                plan.files.push(PlanFile { rel, size: entry.size, modified: 0 });
+                plan.files.push(PlanFile { rel, size: entry.size, ..PlanFile::default() });
             } else if depth < MAX_DEPTH {
                 plan.dirs.push(rel.clone());
                 todo.push((paths::join(source, &rel), rel, depth + 1));

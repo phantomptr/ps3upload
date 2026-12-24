@@ -377,7 +377,7 @@ async fn status(State(app): State<App>, Path(id): Path<String>) -> Api<StatusVie
             sensors,
             volumes: volumes(root.map(|l| l.entries).unwrap_or_default()),
             web_commands: true,
-            can_install: false,
+            can_install: true,
         }));
     }
     ftp.quit().await;
@@ -544,9 +544,8 @@ async fn install(
     }
     let c = reach(&app, &id)?;
     if our_helper(&c).await?.is_some() {
-        return Err(bad(
-            "PS3Upload cannot start installs yet. Install it on the PS3, from Package Manager",
-        ));
+        let why = "Install it on the PS3, from Package Manager. PS3Upload installs packages that are on this computer";
+        return Err(bad(why));
     }
     webman(&c).await?.install(&path).await?;
     Ok(Json(json!({})))

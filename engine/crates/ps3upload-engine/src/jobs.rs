@@ -406,7 +406,8 @@ impl Queue {
             }
             h.signal.send_replace(Signal::Cancel);
             if job.status != Status::Running {
-                let clean = job.part.is_none() && job.leftovers.is_empty();
+                let installs = job.plan.as_ref().is_some_and(|p| p.package.is_some());
+                let clean = job.part.is_none() && job.leftovers.is_empty() && !installs;
                 job.status = if clean { Status::Cancelled } else { Status::Queued };
                 job.message = None;
                 job.finished = Some(now_ms());
@@ -419,8 +420,10 @@ impl Queue {
     pub fn remove(&self, id: &str) -> Result<(), Refused> {
         let mut jobs = self.jobs.lock().unwrap();
         let handle = jobs.get(id).ok_or(Refused::NoSuchJob)?;
-        let (over, unfinished) =
-            handle.edit(|j| (j.status.is_over(), j.status == Status::Failed && j.part.is_some()));
+        let (over, unfinished) = handle.edit(|j| {
+            let installs = j.plan.as_ref().is_some_and(|p| p.package.is_some());
+            (j.status.is_over(), j.status == Status::Failed && (j.part.is_some() || installs))
+        });
         // A failed one with a partial file must be cancelled first, which cleans up the PS3.
         if !over || unfinished {
             return Err(Refused::NotNow);

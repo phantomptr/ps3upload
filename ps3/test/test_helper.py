@@ -5,8 +5,10 @@ With engine/ built (cargo build) it also runs PS3Upload's own engine against it.
 import ftplib
 import os
 import pathlib
+import hashlib
 import random
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -15,6 +17,34 @@ import time
 import unittest
 
 HERE = pathlib.Path(__file__).resolve().parent
+
+
+def package(content_id, kind, files):
+    """A debug package, written here on its own from the format's description. files: name -> bytes, or None for a folder."""
+    def crypt(seed, data):
+        out = bytearray(data)
+        for n in range(0, len(data), 16):
+            k = hashlib.sha1(seed[:8] * 2 + seed[8:] * 2 + bytes(24) + struct.pack(">Q", n // 16)).digest()
+            for i in range(n, min(n + 16, len(data))):
+                out[i] ^= k[i - n]
+        return bytes(out)
+    table, names, bodies = [], b"", b""
+    base = len(files) * 32
+    spaced = [n.encode() for n in files]
+    names_size = sum(-(-len(n) // 16) * 16 for n in spaced)
+    for n, body in zip(spaced, files.values()):
+        table.append(struct.pack(">IIQQII", base + len(names), len(n), base + names_size + len(bodies), len(body or b""), 0x80000004 if body is None else 0x80000003, 0))
+        names += n.ljust(-(-len(n) // 16) * 16, b"\0")
+        bodies += (body or b"").ljust(-(-len(body or b"") // 16) * 16, b"\0")
+    data = b"".join(table) + names + bodies
+    seed = hashlib.md5(data).digest()
+    head = b"\x7fPKG" + struct.pack(">HHIIIIQQQ", 0, 1, 0xC0, 1, 0x80, len(files), 0x140 + len(data), 0x140, len(data)) + content_id.encode().ljust(0x30, b"\0") + seed + bytes(16)
+    return (head + bytes(0x40) + struct.pack(">III", 2, 4, kind)).ljust(0x140, b"\0") + crypt(seed, data)
+
+
+def sfo(title):
+    v = title.encode() + b"\0"
+    return b"\0PSF\1\1\0\0" + struct.pack("<III", 36, 44, 1) + struct.pack("<HHIII", 0, 0x0204, len(v), 128, 0) + b"TITLE\0\0\0" + v
 
 
 class Helper(unittest.TestCase):
@@ -33,7 +63,7 @@ class Helper(unittest.TestCase):
         t = tempfile.TemporaryDirectory()
         self.addCleanup(t.cleanup)
         self.root = pathlib.Path(t.name)
-        for d in ("dev_hdd0/game", "dev_hdd0/packages", "dev_hdd0/mms/db", "dev_hdd0/home/00000001/savedata/S", "dev_usb000", "dev_flash/vsh"):
+        for d in ("dev_hdd0/game", "dev_hdd0/packages", "dev_hdd0/mms/db", "dev_hdd0/vsh", "dev_hdd0/home/00000001/savedata/S", "dev_usb000", "dev_flash/vsh"):
             (self.root / d).mkdir(parents=True)
         self.p = subprocess.Popen([self.exe], env={**os.environ, "FAKE_PS3": t.name}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         self.port = int(self.p.stdout.readline().split()[1])
@@ -337,6 +367,118 @@ class Helper(unittest.TestCase):
         self.assertEqual([f.name for f in in_app.parent.iterdir()], ["loader.sprx"])
         self.assertEqual(ask("GET", f"/consoles/{c}/status")["helper"], "0.0.1")
         self.assertEqual(len(got), 1)
+
+
+class Installs(Helper):
+    """Packages, with the real engine."""
+
+    def setUp(self):
+        super().setUp()
+        self.t = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(__import__("shutil").rmtree, self.t)
+        self.ask, self.c, *_ = self.with_a_loader(running=self.exe)
+
+    def install(self, raw, during=None):
+        (self.t / "x.pkg").write_bytes(raw)
+        id = self.ask("POST", "/transfers", {"kind": "upload", "console": self.c, "source": str(self.t / "x.pkg"), "into": "/dev_hdd0/packages", "options": {"install": True, "verify": True}})["id"]
+        if during:
+            during(id)
+        return self.until(id)
+
+    def until(self, id, what=("done", "failed", "cancelled")):
+        end = time.monotonic() + 40
+        while True:
+            j = next(j for j in self.ask("GET", "/transfers") if j["id"] == id)
+            if j["status"] in what:
+                return j
+            self.assertLess(time.monotonic(), end, j)
+            time.sleep(0.02)
+
+    def hdd(self, path):
+        return self.root / "dev_hdd0" / path
+
+    def tasks(self):
+        return sorted(p.name for p in self.hdd("vsh/game_pkg").iterdir()) if self.hdd("vsh/game_pkg").exists() else []
+
+    ID = "UP0001-TEST00001_00-0000000000000000"
+
+    def test_a_new_game(self):
+        eboot, icon = os.urandom(2500001), os.urandom(3000)
+        files = {"USRDIR": None, "PARAM.SFO": sfo("My Game"), "ICON0.PNG": icon, "USRDIR/EBOOT.BIN": eboot, "USRDIR/deep/er/a b": b"x", "USRDIR/none": b""}
+
+        def stop_and_go(id):
+            self.ask("POST", f"/transfers/{id}/pause")
+            self.assertFalse(self.hdd("game/TEST00001").exists())  # nothing half installed
+            if self.until(id, ("paused", "done"))["status"] == "paused":
+                self.ask("POST", f"/transfers/{id}/resume")
+        j = self.install(package(self.ID, 5, files), stop_and_go)
+        self.assertEqual((j["status"], j["dest"]), ("done", "/dev_hdd0/game/TEST00001"), j)
+        self.assertIn("\u201cInstall My Game\u201d", j["message"])
+        for name, body in files.items():
+            if body is not None:
+                self.assertEqual(self.hdd(f"game/TEST00001/{name}").read_bytes(), body)
+        self.assertFalse(self.hdd(f"tmp/ps3upload/install/{self.ID}").exists())
+        self.assertFalse(self.hdd("packages/x.pkg").exists())
+        # What makes the PS3 list it: a tiny package that says the same as the big one.
+        self.assertEqual(self.tasks(), ["80000002"])
+        task = self.hdd("vsh/game_pkg/80000002")
+        self.assertEqual(sorted(p.name for p in task.iterdir()), ["ICON_FILE", f"{self.ID}.pkg", "d0.pdb", "d1.pdb", "f0.pdb"])
+        self.assertEqual((task / "ICON_FILE").read_bytes(), icon)
+        small = task / f"{self.ID}.pkg"
+        self.assertLess(small.stat().st_size, 5000)
+        self.assertIn('Install "My Game"'.encode(), (task / "d0.pdb").read_bytes())
+        self.assertIn(struct.pack(">III", 0xCE, 8, 8) + struct.pack(">Q", small.stat().st_size), (task / "d1.pdb").read_bytes())
+
+    def test_an_update(self):
+        self.install(package(self.ID, 5, {"PARAM.SFO": sfo("G"), "USRDIR/a": b"old", "USRDIR/b": b"stays"}))
+        j = self.install(package(self.ID, 4, {"PARAM.SFO": sfo("G"), "USRDIR/a": b"new one"}))
+        self.assertEqual(j["status"], "done", j)
+        self.assertEqual(self.hdd("game/TEST00001/USRDIR/a").read_bytes(), b"new one")
+        self.assertEqual(self.hdd("game/TEST00001/USRDIR/b").read_bytes(), b"stays")
+        self.assertEqual(self.tasks(), ["80000002", "80000003"])
+
+    def test_a_theme_goes_whole(self):
+        raw = package(self.ID, 9, {"theme.p3t": os.urandom(400000)})
+        j = self.install(raw)
+        self.assertEqual(j["status"], "done", j)
+        self.assertEqual((self.hdd(f"vsh/game_pkg/80000002/{self.ID}.pkg")).read_bytes(), raw)
+        self.assertTrue(self.hdd("vsh/game_pkg/80000002/d1.pdb").exists())
+
+    def test_cancelled(self):
+        def cancel(id):
+            time.sleep(0.05)
+            self.ask("POST", f"/transfers/{id}/cancel")
+        j = self.install(package(self.ID, 5, {"PARAM.SFO": sfo("G"), "USRDIR/a": os.urandom(3000000)}), cancel)
+        if j["status"] == "cancelled":
+            self.assertFalse(self.hdd(f"tmp/ps3upload/install/{self.ID}").exists())
+            self.assertFalse(self.hdd("game/TEST00001").exists())
+            self.assertEqual(self.tasks(), [])
+
+    def test_bad_ones(self):
+        good = package(self.ID, 5, {"PARAM.SFO": sfo("G"), "USRDIR/a": b"x" * 5000})
+        for raw in (b"", b"no package", good[:-40], good[:0x14] + b"\xff\xff\xff\xff" + good[0x18:]):
+            j = self.install(raw)
+            self.assertEqual(j["status"], "failed", j)
+        # Out of its folder: left to the PS3's own installer, never unpacked by us.
+        self.install(package(self.ID, 5, {"../../evil": b"x", "PARAM.SFO": sfo("G")}))
+        self.assertEqual([p for p in self.root.rglob("evil")], [])
+
+    def test_our_own_package(self):
+        built, inside = HERE / "../dist/PS3Upload.pkg", HERE / "../setup/build/pkg"
+        if not inside.exists():
+            self.skipTest("make -C ps3 first")
+        j = self.install(built.read_bytes())  # a retail kind, made by the SDK's own tools
+        self.assertEqual((j["status"], j["dest"]), ("done", "/dev_hdd0/game/PSUP00001"), j)
+        for f in inside.rglob("*"):
+            if f.is_file():
+                got = (self.hdd("game/PSUP00001") / f.relative_to(inside)).read_bytes()
+                self.assertTrue(got.startswith(f.read_bytes()), f)
+                self.assertFalse(got[f.stat().st_size:].strip(b"\0"), f)  # the SDK's packager adds zeros to programs
+
+
+# Only once each: Installs has the others from its parent.
+for name in [n for n in dir(Helper) if n.startswith("test_")]:
+    setattr(Installs, name, None)
 
 
 if __name__ == "__main__":
