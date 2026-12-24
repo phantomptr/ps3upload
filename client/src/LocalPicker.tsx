@@ -70,7 +70,7 @@ export function LocalPicker({
               <input
                 type="checkbox"
                 aria-label={entry.name}
-                className="ml-3 size-4 accent-(--accent-fill)"
+                className="ml-3 size-4 accent-(--color-accent-solid)"
                 checked={chosen.some((c) => c.path === entry.path)}
                 onChange={() => toggle(entry)}
               />

@@ -1,3 +1,5 @@
+<img src="logo.png" alt="PS3Upload" width="420">
+
 # PS3Upload
 
 Send files and packages from your computer to a jailbroken PS3, and copy files back.
@@ -14,8 +16,9 @@ Send files and packages from your computer to a jailbroken PS3, and copy files b
   the package itself. One short step is left on the PS3, so that it lists the game
 - Browses the PS3's drives: new folder, rename, delete, copy to your computer
 - Controls the PS3 from the computer, with a controller, the keyboard or buttons on the screen
-- Shows the PS3's picture and plays its sound here, through the PS3's own Remote Play. For now only when a
-  PSP, PS Vita or phone was paired with that PS3 before
+- Shows the PS3's menu here while you control it. Slower than Remote Play and without sound, and not in games
+- Or shows picture and sound through the PS3's own Remote Play, when a PSP, PS Vita or phone was paired with that
+  PS3 before
 - Can start with the PS3, and turns that off by itself when a start goes wrong
 - Shows temperatures, fan and free space; restarts the PS3 or turns it off
 - Runs a plugin (.sprx) of yours on the PS3
@@ -57,5 +60,7 @@ make app    # the desktop app
 make demo   # a pretend PS3 to try it with
 make check  # what CI checks
 ```
+
+The name in the logo is set in Titan One (SIL Open Font License, `branding/fonts`).
 
 GPL-3.0-or-later. Not affiliated with Sony or with webMAN MOD.

@@ -681,6 +681,9 @@ async fn bug_report(State(app): State<App>) -> Api<Value> {
 struct PlayQuery {
     #[serde(default)]
     picture: bool,
+    /// The menu's picture, read by our plugin: needs no paired device.
+    #[serde(default)]
+    menu: bool,
 }
 
 async fn play_here(
@@ -693,7 +696,7 @@ async fn play_here(
     if c.helper_port == 0 {
         return Err(bad(NEEDS_HELPER));
     }
-    Ok(socket.max_message_size(1024).on_upgrade(move |page| play::run(page, c, q.picture)))
+    Ok(socket.max_message_size(1024).on_upgrade(move |page| play::run(page, c, q.picture, q.menu)))
 }
 
 #[derive(Deserialize)]

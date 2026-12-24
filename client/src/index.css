@@ -1,38 +1,404 @@
 @import "tailwindcss";
 
-/* The look is shared with PS4Upload and PS5Upload: a calm window, cards a step lighter, one blue. */
+/* The look of PS4Upload and PS5Upload: colours, corners, panels and navigation are taken from their
+ * client/src/index.css as they are, so that the three read as one family. Change it there first.
+ * Dark has no attribute; theme.ts sets `data-theme` for the others. */
+
+@theme {
+  --font-sans:
+    system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans", Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+
+/* ── Dark ─────────────────────────────────────────────────────────────── */
 :root {
-  color-scheme: dark light;
-  --bg: light-dark(#f2f2f4, #1e1e20);
-  --side: light-dark(rgb(0 0 0 / 0.035), rgb(255 255 255 / 0.035));
-  --card: light-dark(#ffffff, rgb(255 255 255 / 0.06));
-  --float: light-dark(#ffffff, #2c2c2e);
-  --hover: light-dark(rgb(0 0 0 / 0.05), rgb(255 255 255 / 0.07));
-  --pill: light-dark(rgb(0 0 0 / 0.08), rgb(255 255 255 / 0.12));
-  --line: light-dark(rgb(0 0 0 / 0.1), rgb(255 255 255 / 0.1));
-  --text: light-dark(#1d1d1f, #f5f5f7);
-  --muted: light-dark(#5f5f66, #aaaab1);
-  --accent: light-dark(#005fc8, #4da3ff);
-  --accent-fill: light-dark(#0071e3, #0a72e8);
-  --good: light-dark(#0f7a38, #32d074);
-  --warn: light-dark(#8f5200, #ffb340);
-  --bad: light-dark(#c4251c, #ff6961);
+  color-scheme: dark;
+
+  /* Surfaces, from the deepest well to the most raised. */
+  --color-surface: rgb(255 255 255 / 0.04);
+  --color-surface-2: rgb(255 255 255 / 0.06);
+  --color-surface-3: rgb(255 255 255 / 0.1);
+  --color-surface-raised: rgb(255 255 255 / 0.07);
+  /* Floating layers (menus, dialogs): nearly opaque, so what is behind them
+   * never competes with their text. */
+  --color-float: rgb(44 44 46 / 0.96);
+  /* The sidebar material. */
+  --color-canvas: rgb(255 255 255 / 0.035);
+  --glass-edge: rgb(255 255 255 / 0.1);
+  /* The selected sidebar row / chip. */
+  --color-pill: rgb(255 255 255 / 0.12);
+
+  --color-border: rgb(255 255 255 / 0.1);
+  --color-border-strong: rgb(255 255 255 / 0.2);
+  --color-muted: #aaaab1;
+  --color-text: #f5f5f7;
+  --color-accent: #4da3ff;
+  --color-accent-contrast: #ffffff;
+  /* Soft accent for hover/selected chip backgrounds that should read
+   * as "accent-adjacent" without competing with the primary accent. */
+  --color-accent-soft: rgb(10 132 255 / 0.18);
+  --color-accent-bright: #3b9bff;
+  --color-accent-pink: #3b9bff;
+  /* The accent filled under white words (4.6:1 here): --color-accent itself is for words and lines,
+   * and in the dark themes too pale to sit under white (2.6:1). */
+  --color-accent-solid: #0a72e8;
+  --accent-fill: linear-gradient(var(--color-accent-solid), var(--color-accent-solid));
+  --accent-glow: 0 1px 2px rgb(0 0 0 / 0.3);
+
+  --color-good: #32d074;
+  --color-good-soft: rgb(50 208 116 / 0.14);
+  --color-warn: #ffb340;
+  --color-warn-soft: rgb(255 179 64 / 0.14);
+  --color-bad: #ff6961;
+  --color-bad-soft: rgb(255 105 97 / 0.14);
+
+  /* Hero logo drop shadow (About screen). */
+  --shadow-logo: 0 12px 40px -10px rgb(0 0 0 / 0.5);
+  /* Raised panel (cards): barely there. */
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.18);
+  /* Floating chrome (menus, popovers). */
+  --shadow-2: 0 10px 30px -10px rgb(0 0 0 / 0.55), 0 0 0 0.5px rgb(0 0 0 / 0.4);
+  /* Modal layer. */
+  --shadow-3: 0 24px 70px -20px rgb(0 0 0 / 0.7), 0 0 0 0.5px rgb(0 0 0 / 0.4);
+  /* The bright top edge of a panel. */
+  --edge-highlight: inset 0 1px 0 rgb(255 255 255 / 0.05);
+  --overlay-scrim: rgb(0 0 0 / 0.45);
+
+  /* The window background: flat and neutral. */
+  --atmosphere-base: #1e1e20;
+  --atmosphere: none;
+  --dot-color: transparent;
+
+  --glass-blur: 24px;
+
+  /* Product shell — one shared rhythm for every screen. Concentric: each
+   * radius is the one outside it minus the padding between them. */
+  --color-accent-glow: rgb(10 132 255 / 0.25);
+  --radius-control: 999px;
+  --radius-field: 0.5rem;
+  --radius-card: 0.875rem;
+  --radius-panel: 1rem;
+  --radius-canvas: 0px;
+  /* No cap: every screen uses the whole window (the user asked for this repeatedly). Running
+   * text keeps its own readable width (PageHeader descriptions, .readable); lists flow into
+   * more columns instead of stretching one row across a wide window (.card-flow). */
+  --content-max: none;
+}
+
+/* ── Light ────────────────────────────────────────────────────────────── */
+:root:is([data-theme="light"], [data-theme="peach"]) {
+  color-scheme: light;
+
+  --color-surface: rgb(0 0 0 / 0.03);
+  --color-surface-2: #ffffff;
+  --color-surface-3: rgb(0 0 0 / 0.07);
+  --color-surface-raised: #ffffff;
+  --color-float: rgb(255 255 255 / 0.97);
+  --color-canvas: rgb(0 0 0 / 0.025);
+  --glass-edge: rgb(0 0 0 / 0.08);
+  --color-pill: rgb(0 0 0 / 0.08);
+
+  --color-border: rgb(0 0 0 / 0.1);
+  --color-border-strong: rgb(0 0 0 / 0.2);
+  --color-muted: #5f5f66;
+  --color-text: #1d1d1f;
+  --color-accent: #0064d2;
+  --color-accent-contrast: #ffffff;
+  --color-accent-soft: rgb(0 113 227 / 0.12);
+  /* Words in the accent (links, chosen tabs, accent badges) sit on the window grey and on their own
+   * tint: #005fc8 is 5.6:1 on the window and 4.5:1 on a badge's tint (#0071e3 was 4.3 and 3.6).
+   * The fill behind white words stays #0071e3 (4.7:1). */
+  --color-accent-bright: #005fc8;
+  --color-accent-pink: #005fc8;
+  --color-accent-solid: #0071e3;
+  --accent-glow: 0 1px 2px rgb(0 0 0 / 0.12);
+
+  /* Status words on their own tint (a badge on the window): good 4.6:1, bad 4.7:1, warn 4.8:1. */
+  --color-good: #16703a;
+  --color-good-soft: rgb(26 127 67 / 0.12);
+  --color-warn: #8a5200;
+  --color-warn-soft: rgb(214 140 30 / 0.16);
+  --color-bad: #b8202a;
+  --color-bad-soft: rgb(215 0 21 / 0.1);
+
+  --shadow-logo: 0 12px 40px -10px rgb(0 0 0 / 0.2);
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.05);
+  --shadow-2: 0 10px 30px -10px rgb(0 0 0 / 0.22), 0 0 0 0.5px rgb(0 0 0 / 0.12);
+  --shadow-3: 0 24px 70px -20px rgb(0 0 0 / 0.3), 0 0 0 0.5px rgb(0 0 0 / 0.12);
+  --edge-highlight: inset 0 0 0 0 transparent;
+  --overlay-scrim: rgb(0 0 0 / 0.2);
+
+  --atmosphere-base: #f5f5f7;
+  --atmosphere: none;
+  --dot-color: transparent;
+
+  --color-accent-glow: rgb(0 113 227 / 0.22);
+}
+
+/* ── Peach ────────────────────────────────────────────────────────────── */
+/* Light, warmed: a cream window, brown text, and a burnt-peach accent.
+ * Status and PS4/PS5 colours stay light's so they keep their meaning.
+ * Contrast on the window: text 14.9:1, muted 6.5:1, accent 5.2:1, accent
+ * words 5.8:1 (4.7:1 on a badge's tint); white on the fill 5.2:1. */
+:root[data-theme="peach"] {
+  --color-surface: rgb(120 60 20 / 0.04);
+  --color-surface-3: rgb(120 60 20 / 0.08);
+  --color-float: rgb(255 252 249 / 0.97);
+  --color-canvas: rgb(120 60 20 / 0.03);
+  --glass-edge: rgb(90 45 15 / 0.1);
+  --color-pill: rgb(194 65 12 / 0.1);
+
+  --color-border: rgb(90 45 15 / 0.12);
+  --color-border-strong: rgb(90 45 15 / 0.24);
+  --color-muted: #6e5244;
+  --color-text: #2b1d16;
+  --color-accent: #b93d0a;
+  --color-accent-soft: rgb(234 88 12 / 0.12);
+  --color-accent-bright: #ad3808;
+  --color-accent-pink: #ad3808;
+  --color-accent-solid: #c2410c;
+  --color-accent-glow: rgb(234 88 12 / 0.22);
+
+  --shadow-logo: 0 12px 40px -10px rgb(90 45 15 / 0.22);
+  --shadow-1: 0 1px 2px rgb(90 45 15 / 0.06);
+  --shadow-2: 0 10px 30px -10px rgb(90 45 15 / 0.22), 0 0 0 0.5px rgb(90 45 15 / 0.12);
+  --shadow-3: 0 24px 70px -20px rgb(90 45 15 / 0.3), 0 0 0 0.5px rgb(90 45 15 / 0.12);
+  --overlay-scrim: rgb(60 30 10 / 0.22);
+
+  --atmosphere-base: #fbf4ee;
+}
+
+/* ── OLED ─────────────────────────────────────────────────────────────── */
+/* Dark on pure black: the window and sidebar are #000 so those pixels stay
+ * off, cards are a faint lift off black, and nothing glows. Text, accent
+ * and status colours are dark's. */
+:root[data-theme="oled"] {
+  --color-surface: rgb(255 255 255 / 0.05);
+  --color-surface-2: rgb(255 255 255 / 0.07);
+  --color-surface-raised: rgb(255 255 255 / 0.08);
+  --color-float: rgb(20 20 22 / 0.98);
+  --color-canvas: transparent;
+
+  --shadow-logo: none;
+  --shadow-1: none;
+  --shadow-2: 0 0 0 0.5px rgb(255 255 255 / 0.14);
+  --shadow-3: 0 0 0 0.5px rgb(255 255 255 / 0.16);
+  --edge-highlight: inset 0 0 0 0 transparent;
+  --overlay-scrim: rgb(0 0 0 / 0.7);
+
+  --atmosphere-base: #000000;
+  --glass-blur: 0px;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --glass-blur: 0px;
+    --color-surface-2: rgb(44 44 46 / 0.96);
+    --color-surface-raised: rgb(50 50 52 / 0.96);
+    --color-canvas: rgb(30 30 32 / 0.96);
+  }
+  :root:is([data-theme="light"], [data-theme="peach"]) {
+    --color-surface-2: rgb(255 255 255 / 0.9);
+    --color-surface-raised: rgb(255 255 255 / 0.92);
+    --color-canvas: rgb(255 255 255 / 0.75);
+  }
+  :root[data-theme="oled"] {
+    --color-surface-2: rgb(18 18 20 / 0.98);
+    --color-surface-raised: rgb(26 26 28 / 0.98);
+    --color-canvas: transparent;
+  }
+}
+
+/* Short names for the same colours. */
+:root {
+  --bg: var(--atmosphere-base);
+  --card: var(--color-surface-raised);
+  --float: var(--color-float);
+  --hover: var(--color-surface);
+  --pill: var(--color-pill);
+  --line: var(--color-border);
+  --text: var(--color-text);
+  --muted: var(--color-muted);
+  --accent: var(--color-accent-bright);
+  --good: var(--color-good);
+  --warn: var(--color-warn);
+  --bad: var(--color-bad);
 }
 
 html,
 body,
 #root {
-  height: 100%;
+  height: 100dvh;
+  margin: 0;
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: 18px; /* every size is in rem: text and layout grow together */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  -webkit-font-smoothing: antialiased;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+}
+html {
+  background: var(--atmosphere-base);
 }
 body {
-  background: var(--bg);
-  color: var(--text);
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
-  font-size: 14px;
-  -webkit-font-smoothing: antialiased;
+  position: relative;
+  overscroll-behavior-y: contain;
 }
-:focus-visible {
-  outline: 2px solid var(--accent);
+#root {
+  font-size: 0.875rem;
+}
+
+.app-page {
+  width: 100%;
+  padding: 1.75rem clamp(2rem, 2.5vw, 3rem) 2.5rem;
+}
+@media (max-width: 767px) {
+  .app-page {
+    padding: 1rem 1rem 6.5rem; /* clear of the floating bar */
+  }
+}
+
+.glass {
+  background: var(--color-surface-2);
+  border: 1px solid var(--glass-edge);
+  box-shadow: var(--edge-highlight), var(--shadow-1);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.4);
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.4);
+}
+
+.glass-float {
+  background: var(--color-float);
+  border: 1px solid var(--glass-edge);
+  box-shadow: var(--edge-highlight), var(--shadow-2);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.4);
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.4);
+}
+
+/* White circular icon button (the bell / avatar of the reference). */
+.icon-orb-button {
+  display: inline-grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  flex: none;
+  border-radius: 9999px;
+  border: 1px solid var(--glass-edge);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  box-shadow: var(--edge-highlight), var(--shadow-1);
+  transition:
+    transform 140ms ease,
+    background-color 140ms ease,
+    box-shadow 140ms ease;
+}
+.icon-orb-button:hover {
+  background: var(--color-float);
+  transform: translateY(-1px);
+}
+
+/* A main action on Home: a plain glass tile with an icon, a label and a
+ * status line. */
+.action-tile {
+  display: block;
+  container-type: inline-size;
+  min-height: 5.5rem;
+  padding: 1rem 1.125rem;
+  border-radius: var(--radius-card);
+  border: 1px solid var(--glass-edge);
+  background: var(--color-surface-raised);
+  box-shadow: var(--edge-highlight), var(--shadow-1);
+  transition:
+    transform 160ms ease,
+    background-color 160ms ease,
+    box-shadow 160ms ease;
+}
+.action-tile:not([aria-disabled="true"]):hover {
+  background: var(--color-float);
+  transform: translateY(-2px);
+  box-shadow: var(--edge-highlight), var(--shadow-2);
+}
+.action-tile[aria-disabled="true"] {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+.action-tile-inner {
+  display: flex;
+  min-height: 3.5rem;
+  align-items: center;
+  gap: 0.875rem;
+}
+/* A tile too narrow for icon + label side by side (two tiles across on a phone, or three
+ * across at a large Text size) stacks them, and the chevron goes. Labels used to break
+ * mid-word ("Uplo|ad") and, at a large Text size, one letter per line. The limit is in rem
+ * so it scales with the text. */
+@container (max-width: 15rem) {
+  .action-tile-inner {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.625rem;
+    min-height: 0;
+  }
+  .action-tile-inner .action-tile-chevron {
+    display: none;
+  }
+}
+@media (max-width: 639px) {
+  .action-tile {
+    min-height: 0;
+    padding: 0.875rem;
+  }
+}
+
+.metric-row {
+  display: flex;
+  min-height: 2.25rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  border-bottom: 1px solid var(--color-border);
+  font-size: 0.8125rem;
+}
+
+.metric-row:last-child {
+  border-bottom: 0;
+}
+
+/* The sidebar: a translucent material up to the window's edge. */
+@media (min-width: 768px) {
+  .shell-sidebar {
+    background: var(--color-canvas);
+    border-inline-end: 1px solid var(--color-border);
+  }
+}
+
+/* Sidebar nav item: a pill. Selected = a tinted row with an accent icon. */
+.nav-pill {
+  color: var(--color-text);
+}
+.nav-pill:hover {
+  background: var(--color-surface);
+}
+.nav-pill.active,
+.nav-pill[aria-current="page"] {
+  background: var(--color-pill);
+  font-weight: 600;
+}
+.nav-pill .nav-pill-icon {
+  color: var(--color-muted);
+}
+.nav-pill.active .nav-pill-icon,
+.nav-pill[aria-current="page"] .nav-pill-icon {
+  color: var(--color-accent-bright);
+}
+
+::selection {
+  background: var(--color-accent-solid);
+  color: var(--color-accent-contrast);
+}
+:where(a, button, input, select, [tabindex]):focus-visible {
+  outline: 2px solid var(--color-accent);
   outline-offset: 2px;
 }
 button:not(:disabled) {
@@ -40,28 +406,57 @@ button:not(:disabled) {
 }
 
 .card {
-  border-radius: 0.875rem;
-  border: 1px solid var(--line);
-  background: var(--card);
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--radius-panel);
+  background: var(--color-surface-raised);
+  box-shadow: var(--edge-highlight), var(--shadow-1);
 }
 .field {
   min-height: 2.25rem;
   width: 100%;
-  border-radius: 0.5rem;
-  border: 1px solid var(--line);
-  background: var(--hover);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-field);
+  background: var(--color-surface);
   padding: 0.375rem 0.75rem;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border-strong) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: var(--color-border-strong);
+  border-radius: 8px;
+  /* Padding trick: transparent border shrinks the visible thumb inside the
+   * 10px rail so it reads as a slim 6px pill. */
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--color-muted);
+  background-clip: padding-box;
 }
 
 dialog.sheet {
   margin: auto;
   width: min(36rem, calc(100vw - 2rem));
   max-height: calc(100dvh - 3rem);
-  border-radius: 1rem;
-  border: 1px solid var(--line);
-  background: var(--float);
-  color: var(--text);
-  box-shadow: 0 24px 70px -20px rgb(0 0 0 / 0.7);
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--radius-panel);
+  background: linear-gradient(var(--color-float), var(--color-float)), var(--atmosphere-base);
+  color: var(--color-text);
+  box-shadow: var(--edge-highlight), var(--shadow-3);
 }
 dialog.sheet[open] {
   display: flex;
@@ -73,7 +468,8 @@ dialog:modal {
 dialog::backdrop {
   overflow: hidden;
   overscroll-behavior: contain;
-  background: rgb(0 0 0 / 0.45);
+  background: var(--overlay-scrim);
+  backdrop-filter: blur(6px);
 }
 
 progress {
@@ -84,17 +480,26 @@ progress {
   border: 0 solid;
   border-radius: 1e5px;
   overflow: clip;
-  background: var(--pill);
+  background: var(--color-surface-3);
 }
 progress::-webkit-progress-bar {
   background: transparent;
 }
 progress::-webkit-progress-value {
-  background: var(--accent-fill);
+  background: var(--color-accent-solid);
   border-radius: 1e5px;
   transition: inline-size 0.3s;
 }
 progress::-moz-progress-bar {
-  background: var(--accent-fill);
+  background: var(--color-accent-solid);
   border-radius: 1e5px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
 }

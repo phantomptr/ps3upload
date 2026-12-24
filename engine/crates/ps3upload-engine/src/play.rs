@@ -1,21 +1,25 @@
 //! Plays the PS3 from this computer, over one WebSocket.
 //!
 //! The controller is our play plugin on the PS3 (ps3/play). The picture and the sound are the PS3's own
-//! Remote Play ([`premo`]), which works only for a device that was paired with the PS3.
+//! Remote Play ([`premo`]), which works only for a device that was paired with the PS3. Without one, the
+//! plugin can read the menu's picture out of the video memory: slower, without sound, and not in games.
 //!
 //! The page sends seven bytes, a [`PadState`], whenever something changes. It gets text, `{"type": ...}`:
 //! `ready` once, then `reset` (the picture starts anew, also about every 20 s) or `error` (it is over); and binary: a kind (1
-//! picture, 2 a picture that needs no other before it, 3 sound), the PS3's clock (4 bytes), the data.
+//! picture, 2 a picture that needs no other before it, 3 sound), the PS3's clock (4 bytes), the data; or 4,
+//! width and height (2 bytes each; 0: a game has the screen) and the points of a menu picture (2 bytes each).
 
 use std::net::SocketAddr;
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::ws::{Message, WebSocket};
 use ps3upload_core::premo::{self, Packet, PadState, Paired, PremoError, Session, PAD_AT_REST};
 use serde_json::json;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::TcpStream;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, watch, Mutex};
 use tokio::task::JoinSet;
 use tokio::time::{interval, sleep, sleep_until, timeout, Instant, MissedTickBehavior};
 
@@ -41,14 +45,24 @@ const COMES_BACK_WAIT: Duration = Duration::from_millis(700);
 /// A session that ends sooner than this did not work.
 const TOO_SHORT: Duration = Duration::from_secs(3);
 
-struct Plugin(BufReader<TcpStream>);
+/// The most pictures of the menu in a second; the PS3 may be slower.
+const MENU_EVERY: Duration = Duration::from_millis(66);
+const MENU_IN_GAME: Duration = Duration::from_secs(1);
+/// No picture is larger than this, on either side.
+const LARGEST_MENU: usize = 720 * 576;
+
+struct Plugin {
+    from: BufReader<OwnedReadHalf>,
+    to: Arc<Mutex<OwnedWriteHalf>>,
+}
 
 impl Plugin {
     /// `None`: nothing answers there.
     async fn reach(at: SocketAddr) -> Result<Option<(Self, String)>, String> {
         let Ok(Ok(stream)) = timeout(WAIT, TcpStream::connect(at)).await else { return Ok(None) };
         let _ = stream.set_nodelay(true);
-        let mut plugin = Self(BufReader::new(stream));
+        let (from, to) = stream.into_split();
+        let mut plugin = Self { from: BufReader::new(from), to: Arc::new(Mutex::new(to)) };
         // It talks to one computer at a time; the next one is let in but hears nothing.
         let hello =
             plugin.line().await.map_err(|_| "Another computer or window plays this PS3 now")?;
@@ -60,19 +74,36 @@ impl Plugin {
 
     async fn line(&mut self) -> Result<String, String> {
         let mut line = String::new();
-        match timeout(WAIT, self.0.read_line(&mut line)).await {
+        match timeout(WAIT, self.from.read_line(&mut line)).await {
             Ok(Ok(n)) if n > 0 => Ok(line.trim().to_string()),
             _ => Err("The PS3 stopped answering".into()),
         }
     }
 
-    async fn send(&mut self, line: &str) -> std::io::Result<()> {
-        self.0.get_mut().write_all(format!("{line}\n").as_bytes()).await
+    async fn send(&self, line: &str) -> std::io::Result<()> {
+        self.to.lock().await.write_all(format!("{line}\n").as_bytes()).await
     }
 
-    async fn pad(&mut self, s: &PadState) -> std::io::Result<()> {
-        let hex: Vec<String> = s.iter().map(|b| format!("{b:02x}")).collect();
-        self.send(&format!("PAD {}", hex.join(" "))).await
+    /// One picture of the menu: width, height, points.
+    async fn menu(&mut self) -> Result<(u16, u16, Vec<u8>), String> {
+        self.send("SCREEN").await.map_err(|e| e.to_string())?;
+        let line = self.line().await?;
+        let words: Vec<&str> = line.split(' ').collect();
+        let ["SCREEN", w, h] = words[..] else {
+            return Err("The PS3 answered something else than a picture".into());
+        };
+        let (Ok(w), Ok(h)) = (w.parse::<u16>(), h.parse::<u16>()) else {
+            return Err("The PS3 answered something else than a picture".into());
+        };
+        let points = usize::from(w) * usize::from(h);
+        if points > LARGEST_MENU {
+            return Err("The PS3's picture is too large".into());
+        }
+        let mut data = vec![0; 2 * points];
+        match timeout(STILL_HERE, self.from.read_exact(&mut data)).await {
+            Ok(Ok(_)) => Ok((w, h, data)),
+            _ => Err("The PS3 stopped answering".into()),
+        }
     }
 
     async fn paired(&mut self) -> Result<Vec<Paired>, String> {
@@ -89,6 +120,11 @@ impl Plugin {
             all.extend(Paired::parse(&line));
         }
     }
+}
+
+async fn send_pad(to: &Mutex<OwnedWriteHalf>, s: &PadState) -> std::io::Result<()> {
+    let hex: Vec<String> = s.iter().map(|b| format!("{b:02x}")).collect();
+    to.lock().await.write_all(format!("PAD {}\n", hex.join(" ")).as_bytes()).await
 }
 
 /// Connects to the plugin; puts it on the PS3 first when it is not there or is an old one.
@@ -178,6 +214,7 @@ async fn live(c: &Console, plugin: &mut Plugin) -> Result<(SocketAddr, Paired, L
 
 enum Out {
     Packet(Packet),
+    Menu(u16, u16, Vec<u8>),
     Over(String),
 }
 
@@ -191,6 +228,7 @@ fn message(out: Out) -> Option<Message> {
             binary(1 + u8::from(whole), clock, data)
         }
         Out::Packet(Packet::Audio { clock, data }) => binary(3, clock, data),
+        Out::Menu(w, h, data) => binary(4, u32::from(w) << 16 | u32::from(h), data),
         Out::Packet(Packet::Reset) => text(json!({ "type": "reset" })),
         Out::Packet(Packet::Off) => text(json!({ "type": "error", "text": "The PS3 turns off" })),
         // Some old games send kinds that no browser plays.
@@ -199,6 +237,25 @@ fn message(out: Out) -> Option<Message> {
             log::note(&format!("Play ended: {why}"));
             text(json!({ "type": "error", "text": why }))
         }
+    }
+}
+
+/// Shows the menu until nobody listens or the PS3 is gone.
+async fn show_menu(mut plugin: Plugin, to: mpsc::Sender<Out>) {
+    loop {
+        let start = Instant::now();
+        let (out, wait) = match plugin.menu().await {
+            Ok((w, h, data)) => {
+                let wait = if w == 0 { MENU_IN_GAME } else { MENU_EVERY };
+                (Out::Menu(w, h, data), wait)
+            }
+            Err(why) => (Out::Over(why), MENU_EVERY),
+        };
+        let over = matches!(out, Out::Over(_));
+        if to.send(out).await.is_err() || over {
+            return;
+        }
+        sleep_until(start + wait).await;
     }
 }
 
@@ -286,7 +343,7 @@ async fn keep_playing(
 }
 
 /// Plays until the page goes away or the PS3 does.
-pub async fn run(mut page: WebSocket, c: Console, picture: bool) {
+pub async fn run(mut page: WebSocket, c: Console, picture: bool, menu: bool) {
     let over = |why: String| message(Out::Over(why)).unwrap();
     let mut plugin = match plugin(&c).await {
         Ok(plugin) => plugin,
@@ -306,12 +363,20 @@ pub async fn run(mut page: WebSocket, c: Console, picture: bool) {
         tokio::spawn(keep_playing(at, device, live, watched, out.clone()))
     });
     // While the PS3 sends its picture it takes the controller from there.
+    let menu = menu && own_pad;
     log::note(&match &why {
         Some(why) => format!("Play without a picture: {why}"),
+        None if menu => "Play with the menu's picture".into(),
         None if own_pad => "Play, control only".into(),
         None => "Play with a picture".into(),
     });
-    let ready = json!({ "type": "ready", "picture": !own_pad, "why": why });
+    let to_plugin = plugin.to.clone();
+    // It holds the connection open; without the menu nothing more is read from it.
+    let plugin = match menu {
+        true => Err(tokio::spawn(show_menu(plugin, out.clone()))),
+        false => Ok(plugin),
+    };
+    let ready = json!({ "type": "ready", "picture": !own_pad || menu, "why": why });
     if page.send(Message::Text(ready.to_string().into())).await.is_ok() {
         let mut still_here = interval(STILL_HERE);
         loop {
@@ -339,7 +404,7 @@ pub async fn run(mut page: WebSocket, c: Console, picture: bool) {
             };
             let now = *state.borrow();
             // Without a picture, the first tick already makes the controller appear on the PS3.
-            if own_pad && changed && plugin.pad(&now).await.is_err() {
+            if own_pad && changed && send_pad(&to_plugin, &now).await.is_err() {
                 let _ = page.send(over("The connection to the PS3 broke".into())).await;
                 break;
             }
@@ -347,6 +412,10 @@ pub async fn run(mut page: WebSocket, c: Console, picture: bool) {
     }
     // The plugin lets go of every button when we hang up.
     drop((state, from_ps3));
+    if let Err(menu) = plugin {
+        menu.abort();
+        let _ = menu.await;
+    }
     if let Some(playing) = playing {
         let _ = playing.await;
     }

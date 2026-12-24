@@ -1,0 +1,68 @@
+import {
+  Activity,
+  Boxes,
+  Bug,
+  Cable,
+  CircleHelp,
+  Cpu,
+  FolderTree,
+  LayoutDashboard,
+  LayoutGrid,
+  type LucideIcon,
+  MonitorPlay,
+  Plug,
+  Send,
+  Settings,
+} from "lucide-react";
+import { useEffect, useState } from "react";
+import type { Key } from "./strings";
+
+/** The screens, with the names, icons, sections and order of PS4Upload and PS5Upload. */
+export const SCREENS = {
+  home: { label: "nav_home", icon: LayoutDashboard },
+  play: { label: "nav_play", icon: MonitorPlay },
+  "bug-report": { label: "nav_bug_report", icon: Bug },
+  send: { label: "nav_install", icon: Send },
+  files: { label: "nav_files", icon: FolderTree },
+  console: { label: "nav_console", icon: Cpu },
+  payloads: { label: "nav_payloads", icon: Boxes },
+  connection: { label: "nav_connection", icon: Cable },
+  activity: { label: "nav_activity", icon: Activity },
+  settings: { label: "nav_settings", icon: Settings },
+  mcp: { label: "nav_mcp", icon: Plug },
+  help: { label: "nav_help", icon: CircleHelp },
+  more: { label: "nav_more", icon: LayoutGrid },
+} as const satisfies Record<string, { label: Key; icon: LucideIcon }>;
+export type Screen = keyof typeof SCREENS;
+
+export const FIXED: Screen[] = ["home", "play", "bug-report"];
+export const SECTIONS: { title: Key; screens: Screen[] }[] = [
+  { title: "nav_section_games", screens: ["send"] },
+  { title: "nav_section_files", screens: ["files"] },
+  { title: "nav_section_console", screens: ["console", "payloads"] },
+  { title: "nav_section_connect", screens: ["connection"] },
+  { title: "nav_section_diagnostics", screens: ["activity"] },
+  { title: "nav_section_app", screens: ["settings", "mcp", "help"] },
+];
+export const PHONE: Screen[] = ["home", "send", "play", "files", "more"];
+
+function current(): Screen {
+  const name = location.hash.replace(/^#\/?/, "");
+  return Object.hasOwn(SCREENS, name) ? (name as Screen) : "home";
+}
+
+export const href = (screen: Screen) => `#/${screen}`;
+export const go = (screen: Screen) => {
+  location.hash = href(screen);
+};
+
+/** The open screen; the window's back and forward work. */
+export function useScreen(): Screen {
+  const [screen, setScreen] = useState(current);
+  useEffect(() => {
+    const changed = () => setScreen(current());
+    window.addEventListener("hashchange", changed);
+    return () => window.removeEventListener("hashchange", changed);
+  }, []);
+  return screen;
+}

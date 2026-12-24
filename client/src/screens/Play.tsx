@@ -1,12 +1,14 @@
-import { Maximize, MonitorPlay, Square } from "lucide-react";
+import { Gamepad2, Keyboard, Maximize, MonitorPlay, Square } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { api, type Console } from "../api";
 import { type Button as PadButton, KEYS, padState } from "../pad";
-import { Player, readPacket } from "../stream";
+import { Player, readMenu, readPacket } from "../stream";
 import { t } from "../strings";
-import { Button, IconButton, Notice, Spinner } from "../ui";
+import { Button, Card, IconButton, Notice, Page, Spinner } from "../ui";
 
 type State = "off" | "connecting" | "on";
+/** Nothing, the menu read out of its memory, or the PS3's own Remote Play. */
+export type Want = "control" | "menu" | "remote";
 
 /** Shown under the picture, in this order. */
 const KEY_NAMES: [string, string][] = [
@@ -26,6 +28,7 @@ export function Play({ console }: { console: Console }) {
   const [state, setState] = useState<State>("off");
   const [picture, setPicture] = useState(false);
   const [shown, setShown] = useState(false);
+  const [inGame, setInGame] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [padName, setPadName] = useState<string | null>(null);
   const socket = useRef<WebSocket | null>(null);
@@ -44,18 +47,19 @@ export function Play({ console }: { console: Console }) {
     setState("off");
     setPicture(false);
     setShown(false);
+    setInGame(false);
   }, []);
   useEffect(() => stop, [stop]);
 
-  const start = (want: boolean) => {
+  const start = (want: Want) => {
     stop();
     setNote(null);
-    if (want && !Player.works()) {
+    if (want === "remote" && !Player.works()) {
       setNote(t("play_no_picture", { url: location.origin }));
       return;
     }
     setState("connecting");
-    if (want && canvas.current) {
+    if (want !== "control" && canvas.current) {
       player.current = new Player(canvas.current, () => setShown(true));
     }
     const s = new WebSocket(api.playUrl(console.id, want));
@@ -64,6 +68,12 @@ export function Play({ console }: { console: Console }) {
     s.onmessage = ({ data }: MessageEvent<string | ArrayBuffer>) => {
       if (socket.current !== s) return;
       if (typeof data !== "string") {
+        const picture = readMenu(data);
+        if (picture) {
+          setInGame(picture.width === 0);
+          player.current?.show(picture);
+          return;
+        }
         const packet = readPacket(data);
         if (packet) player.current?.take(packet);
         return;
@@ -139,20 +149,20 @@ export function Play({ console }: { console: Console }) {
   );
 
   return (
-    <div className="flex flex-col gap-4">
-      <header>
-        <h1 className="text-2xl font-semibold">{t("play_title")}</h1>
-        <p className="max-w-2xl text-(--muted)">{t("play_body")}</p>
-      </header>
+    <Page icon={MonitorPlay} title={t("nav_play")} about={t("play_body")}>
+      <div className="flex flex-col gap-4">
 
       <div className="flex flex-wrap items-center gap-2">
         {state === "off" ? (
           <>
-            <Button look="primary" onClick={() => start(false)}>
-              {t("play_control")}
+            <Button look="primary" icon={<MonitorPlay size={16} />} onClick={() => start("menu")}>
+              {t("play_menu")}
             </Button>
-            <Button icon={<MonitorPlay size={16} />} onClick={() => start(true)}>
+            <Button icon={<MonitorPlay size={16} />} onClick={() => start("remote")}>
               {t("play_picture")}
+            </Button>
+            <Button icon={<Gamepad2 size={16} />} onClick={() => start("control")}>
+              {t("play_control")}
             </Button>
           </>
         ) : (
@@ -181,11 +191,18 @@ export function Play({ console }: { console: Console }) {
 
       <div
         ref={screen}
-        className={`card relative max-w-4xl overflow-hidden bg-black ${picture ? "" : "hidden"}`}
+        className={`relative max-w-5xl overflow-hidden rounded-(--radius-panel) bg-black ${picture ? "" : "hidden"}`}
       >
-        <canvas ref={canvas} width={480} height={272} className="block h-full w-full object-contain" />
+        <canvas ref={canvas} width={480} height={272} className="mx-auto block max-h-[62vh] max-w-full object-contain in-fullscreen:h-full in-fullscreen:max-h-none in-fullscreen:w-full" />
         {!shown && (
-          <p className="absolute inset-0 grid place-items-center text-white">{t("play_waiting")}</p>
+          <p className="absolute inset-0 grid place-items-center text-white">
+            {t(inGame ? "play_in_game" : "play_waiting")}
+          </p>
+        )}
+        {shown && inGame && (
+          <p className="absolute inset-x-0 bottom-0 bg-black/70 p-3 text-center text-white">
+            {t("play_in_game")}
+          </p>
         )}
       </div>
 
@@ -221,8 +238,7 @@ export function Play({ console }: { console: Console }) {
             {pad("start", "START", "Start")}
           </div>
         </section>
-        <section className="card p-5">
-          <h2 className="mb-3 font-semibold">{t("play_keys")}</h2>
+        <Card icon={Keyboard} title={t("play_keys")}>
           <dl className="grid grid-cols-[auto_1fr_auto_1fr] gap-x-4 gap-y-1">
             {KEY_NAMES.map(([key, button]) => (
               <div key={key} className="contents">
@@ -234,11 +250,13 @@ export function Play({ console }: { console: Console }) {
           <p className="mt-4 text-xs text-(--muted)">
             {padName ? t("play_pad_found", { name: padName }) : t("play_pad_none")}
           </p>
+          <p className="mt-2 text-xs text-(--muted)">{t("play_menu_hint")}</p>
           <p className="mt-2 text-xs text-(--muted)">{t("play_picture_hint")}</p>
           <p className="mt-2 text-xs text-(--muted)">{t("play_new")}</p>
-        </section>
+        </Card>
       </div>
-    </div>
+      </div>
+    </Page>
   );
 }
 
@@ -274,7 +292,7 @@ function PadKey({
       aria-label={name}
       tabIndex={-1}
       disabled={off}
-      className="grid h-11 min-w-11 touch-none place-items-center rounded-lg bg-(--pill) px-3 font-medium select-none hover:brightness-110 active:bg-(--accent-fill) active:text-white disabled:opacity-50"
+      className="grid h-11 min-w-11 touch-none place-items-center rounded-xl bg-(--color-surface-3) px-3 font-medium select-none hover:bg-(--pill) active:bg-(--color-accent-solid) active:text-white disabled:opacity-50"
       onPointerDown={(e) => {
         e.preventDefault();
         e.currentTarget.setPointerCapture(e.pointerId);

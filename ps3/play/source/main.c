@@ -2,6 +2,9 @@
  * computer at a time, one line per command:
  *
  *   PAD b1 b2 ps lx ly rx ry   seven hex bytes: the state of a controller of our own. No answer.
+ *   SCREEN                     the menu's picture as it is now, made smaller: "SCREEN <width> <height>", then two
+ *                              bytes for each point (5 bits red, 6 green, 5 blue). "SCREEN 0 0": a game has the
+ *                              screen. Only reads. PAD is still heard while it goes over.
  *   PAIRED                     the devices paired for Remote Play, from the PS3's settings file. Read only:
  *                              "DEVICE <slot> <type> <address> <id> <key>" each, then "END".
  *   SLOTS                      the places for such devices: "SLOT <slot> used|free|missing", then "END".
@@ -27,13 +30,24 @@
 #include <vsh/plugin.h>
 #include <vsh/vsh.h>
 
-#define VERSION "0.0.2"
+#define VERSION "0.0.3"
 #define PORT 9142
 #define STEP_MS 250
 
 SYS_MODULE_INFO(ps3upload_play, 0, 0, 1);
 SYS_MODULE_START(play_start);
 SYS_MODULE_STOP(play_stop);
+
+/* From the XMB's drawing library (stub/paf). */
+u32 paf_display_width(void);
+u32 paf_display_height(void);
+s32 paf_display_pitch(u32 *pitch, u32 *depth);
+#ifdef SHIM_H
+u32 fake_memory(u32 address);
+#define MEMORY(address) fake_memory(address)
+#else
+#define MEMORY(address) (*(volatile u32 *)(unsigned long)(address))
+#endif
 
 static vsh_plugin_thread worker;
 static s32 pad = -1;
@@ -104,10 +118,17 @@ static void pad_gone(void)
 
 /* ---- the connection ----------------------------------------------------------------------------- */
 
+/* 1: something came; 0: not in this time (0 ms: only looks); -1: over. */
 static int ready(vsh_plugin_thread *t, s32 s, u32 ms)
 {
 	u32 waited;
 
+	if (ms == 0) {
+		struct pollfd p = { .fd = s, .events = POLLIN, .revents = 0 };
+		s32 n = vshPluginShouldStop(t) ? -1 : netPoll(&p, 1, 0);
+
+		return n < 0 ? -1 : n > 0;
+	}
 	for (waited = 0; waited < ms; waited += STEP_MS) {
 		struct pollfd p = { .fd = s, .events = POLLIN, .revents = 0 };
 		s32 n;
@@ -149,6 +170,76 @@ static void do_pad(const char *text)
 		return;
 	pad_state(&d, state);
 	ioPadLddDataInsert(pad, &d);
+}
+
+/* ---- the menu's picture ------------------------------------------------------------------------- */
+
+/* The PS3's video memory as the XMB sees it, and where the XMB keeps the place of the picture it shows (both
+ * as webMAN MOD uses them for its screenshots). */
+#define VIDEO 0xC0000000u
+#define VIDEO_SIZE 0x10000000u
+#define SHOWN_AT 0x60201104u
+#define WIDEST 640
+#define ROWS 8
+
+/* One picture on its way; `row` == `height`: none. */
+static struct { u32 start, pitch, step, width, height, row; } picture;
+
+static int send_all(s32 s, const void *data, u32 size)
+{
+	const char *p = data;
+
+	while (size > 0) {
+		s32 n = netSend(s, p, size, 0);
+
+		if (n <= 0)
+			return -1;
+		p += n;
+		size -= n;
+	}
+	return 0;
+}
+
+static int screen_begin(s32 s)
+{
+	u32 width, height, depth = 0, start;
+	char line[40];
+
+	memset(&picture, 0, sizeof(picture));
+	if (vshmain_get_running_mode() == VSH_RUNNING_XMB && paf_display_pitch(&picture.pitch, &depth) == 0) {
+		width = paf_display_width();
+		height = paf_display_height();
+		start = MEMORY(SHOWN_AT);
+		/* Anything odd: better no picture than a read from a wrong place. */
+		if (width >= 320 && width <= 1920 && height >= 240 && height <= 1088 && picture.pitch >= width * 4 && picture.pitch <= 16384
+		    && picture.pitch % 4 == 0 && start % 4 == 0 && start < VIDEO_SIZE && picture.pitch * height <= VIDEO_SIZE - start) {
+			picture.start = VIDEO + start;
+			picture.step = (width + WIDEST - 1) / WIDEST;
+			if (width <= 720)
+				picture.step = 1;
+			picture.width = width / picture.step;
+			picture.height = height / picture.step;
+		}
+	}
+	return send_all(s, line, snprintf(line, sizeof(line), "SCREEN %u %u\n", picture.width, picture.height));
+}
+
+/* The next few lines of it. */
+static int screen_go_on(s32 s)
+{
+	static u16 points[ROWS * 720];
+	u32 n = 0, i, x;
+
+	for (i = 0; i < ROWS && picture.row < picture.height; i++, picture.row++) {
+		u32 at = picture.start + picture.row * picture.step * picture.pitch;
+
+		for (x = 0; x < picture.width; x++, at += picture.step * 4) {
+			u32 c = MEMORY(at);
+
+			points[n++] = htons((c >> 8 & 0xF800) | (c >> 5 & 0x07E0) | (c >> 3 & 0x001F));
+		}
+	}
+	return send_all(s, points, n * 2);
 }
 
 /* The settings file: names from 0x10 on, values from 0xFFF2 on, each list with an end mark.
@@ -497,14 +588,27 @@ static void do_unpair(s32 s, const char *text)
 static void talk(vsh_plugin_thread *t, s32 s)
 {
 	static const char hello[] = "PS3Upload play " VERSION "\n";
+	const struct timeval patience = { 10, 0 };
 	char buffer[512];
 	u32 have = 0;
 
 	netSend(s, hello, sizeof(hello) - 1, 0);
-	while (ready(t, s, 60000) == 1) {
+	memset(&picture, 0, sizeof(picture));
+	/* A computer that stops listening must not hold this for ever. */
+	netSetSockOpt(s, SOL_SOCKET, SO_SNDTIMEO, &patience, sizeof(patience));
+	for (;;) {
+		int drawing = picture.row < picture.height, r = ready(t, s, drawing ? 0 : 60000);
 		char *line = buffer, *end;
-		s32 n = netRecv(s, buffer + have, sizeof(buffer) - 1 - have, 0);
+		s32 n;
 
+		if (r == 0 && drawing) {
+			if (screen_go_on(s) != 0)
+				break;
+			continue;
+		}
+		if (r != 1)
+			break;
+		n = netRecv(s, buffer + have, sizeof(buffer) - 1 - have, 0);
 		if (n <= 0)
 			break;
 		have += n;
@@ -513,6 +617,10 @@ static void talk(vsh_plugin_thread *t, s32 s)
 			*end = 0;
 			if (strncmp(line, "PAD ", 4) == 0)
 				do_pad(line + 4);
+			else if (picture.row < picture.height)
+				; /* an answer now would land in the middle of the picture */
+			else if (strcmp(line, "SCREEN") == 0)
+				screen_begin(s);
 			else if (strcmp(line, "PAIRED") == 0)
 				do_list(s, 0);
 			else if (strcmp(line, "SLOTS") == 0)

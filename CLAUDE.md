@@ -10,6 +10,8 @@ want PS3Upload to rely on them.
   `ps3upload-fake` (a pretend PS3 for tests and `make demo`).
 - `client/`: React + Vite + Tailwind; `src-tauri/` is the desktop shell, with the engine inside it.
   It is its own Cargo workspace. All words are in `client/src/strings.ts`.
+- The look is PS4Upload's and PS5Upload's, as close as possible (owner, 2026-12-24): `index.css` takes their tokens and
+  panels as they are, `nav.ts` their screens' names, icons and order. Logos: `scripts/brand-assets.py`.
 - `ps3/`: our programs for the PS3 (SDK: `scripts/install-ps3-sdk.sh`; `make -C ps3` builds all into
   `ps3/dist`, and the engine takes the helper from there when it is built). `setup` is the app that
   starts the `loader`; `helper` serves files, status, messages and power, in the FTP that

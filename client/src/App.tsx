@@ -1,35 +1,36 @@
-import { ArrowUpDown, FolderOpen, Gamepad2, Info, MonitorPlay, Plus } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, type Console, EngineGone, type Transfer } from "./api";
-import { About } from "./screens/About";
+import { Shell } from "./layout/Shell";
+import { go, useScreen } from "./nav";
 import { ConsoleForm } from "./screens/ConsoleForm";
+import { ConsoleScreen } from "./screens/ConsoleScreen";
+import { Connection } from "./screens/Connection";
 import { Files } from "./screens/Files";
-import { Overview } from "./screens/Overview";
+import { Home } from "./screens/Home";
+import { Payloads } from "./screens/Payloads";
 import { Play } from "./screens/Play";
+import { Send } from "./screens/Send";
+import { BugReport, Help, Mcp, More, Settings } from "./screens/Small";
 import { Transfers } from "./screens/Transfers";
+import { useStatus } from "./status";
 import { t } from "./strings";
-import { Button, Dialog, IconButton, Notice, Spinner } from "./ui";
+import { useTheme } from "./theme";
+import { Dialog, Notice, Spinner } from "./ui";
 import { dailyCheck } from "./update";
 
-const TABS = [
-  { id: "console", label: t("tab_console"), icon: Gamepad2 },
-  { id: "play", label: t("tab_play"), icon: MonitorPlay },
-  { id: "files", label: t("tab_files"), icon: FolderOpen },
-  { id: "transfers", label: t("tab_transfers"), icon: ArrowUpDown },
-] as const;
-type Tab = (typeof TABS)[number]["id"];
-
 const CHOSEN = "ps3upload.console";
+const START = "/dev_hdd0";
 
 export function App() {
+  const screen = useScreen();
+  const { theme, setTheme, dark } = useTheme();
   const [consoles, setConsoles] = useState<Console[] | null>(null);
   const [chosen, setChosen] = useState(() => localStorage.getItem(CHOSEN));
-  const [tab, setTab] = useState<Tab>("console");
-  const [path, setPath] = useState("/dev_hdd0");
+  const [path, setPath] = useState(START);
   const [transfers, setTransfers] = useState<Transfer[]>([]);
   const [gone, setGone] = useState(false);
   const [adding, setAdding] = useState(false);
-  const [about, setAbout] = useState(false);
+  const [version, setVersion] = useState<string | null>(null);
   const [newer, setNewer] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
@@ -50,22 +51,26 @@ export function App() {
     const timer = setInterval(refresh, active > 0 ? 1000 : 4000);
     return () => clearInterval(timer);
   }, [refresh, active > 0]);
-  useEffect(() => {
-    void api
-      .version()
-      .then((v) => dailyCheck(v.version))
-      .then(setNewer, () => undefined);
-  }, []);
   // Again once the engine is back.
   useEffect(() => {
     if (!gone) void loadConsoles();
   }, [gone, loadConsoles]);
+  useEffect(() => {
+    void api
+      .version()
+      .then((v) => {
+        setVersion(v.version);
+        return dailyCheck(v.version);
+      })
+      .then(setNewer, () => undefined);
+  }, []);
 
   const console = consoles?.find((c) => c.id === chosen) ?? consoles?.[0];
+  const live = useStatus(console);
   const choose = (id: string) => {
     localStorage.setItem(CHOSEN, id);
     setChosen(id);
-    setPath("/dev_hdd0");
+    setPath(START);
   };
   const added = (c: Console) => {
     choose(c.id);
@@ -73,123 +78,110 @@ export function App() {
     void loadConsoles();
   };
   const sent = () => {
-    setTab("transfers");
+    go("activity");
     void refresh();
   };
 
-  if (gone && !consoles) {
-    return (
-      <main className="mx-auto max-w-lg p-6">
-        <Notice>{t("engine_gone")}</Notice>
-      </main>
-    );
-  }
-  if (!consoles) {
-    return (
-      <main className="grid h-full place-items-center">
-        <Spinner />
-      </main>
-    );
-  }
-  if (!console) {
-    return (
-      <main className="mx-auto max-w-lg px-6 py-12">
-        <img src="/icon.svg" alt="" className="mb-5 size-14" />
-        <h1 className="mb-2 text-2xl font-semibold">{t("welcome")}</h1>
-        <p className="mb-6 text-(--muted)">{t("welcome_body")}</p>
-        <div className="card p-5">
-          <ConsoleForm onSaved={added} />
+  const inside = () => {
+    switch (screen) {
+      case "bug-report":
+        return <BugReport />;
+      case "settings":
+        return <Settings theme={theme} onTheme={setTheme} />;
+      case "mcp":
+        return <Mcp />;
+      case "help":
+        return <Help key={newer} version={version} newer={newer} />;
+      case "more":
+        return <More />;
+    }
+    if (!consoles) {
+      return <div className="grid h-full place-items-center">{!gone && <Spinner />}</div>;
+    }
+    if (screen === "activity") {
+      return <Transfers transfers={transfers} consoles={consoles} onChange={refresh} />;
+    }
+    if (!console) {
+      return (
+        <div className="app-page">
+          <div className="mx-auto max-w-lg py-6">
+            <img src="/icon.svg" alt="" className="mb-5 size-20" style={{ filter: "drop-shadow(var(--shadow-logo))" }} />
+            <h1 className="mb-2 text-[2.25rem] leading-tight font-bold tracking-[-0.03em]">
+              {t("welcome")}
+            </h1>
+            <p className="mb-6 text-(--muted)">{t("welcome_body")}</p>
+            <div className="card p-5">
+              <ConsoleForm onSaved={added} />
+            </div>
+          </div>
         </div>
-        <Button look="quiet" className="mt-4" icon={<Info size={16} />} onClick={() => setAbout(true)}>
-          {t("about")}
-        </Button>
-        {about && <About newer={newer} onClose={() => setAbout(false)} />}
-      </main>
-    );
-  }
+      );
+    }
+    switch (screen) {
+      case "play":
+        return <Play key={console.id} console={console} />;
+      case "send":
+        return <Send console={console} live={live} path={path} onSent={sent} />;
+      case "files":
+        return <Files console={console} path={path} onPath={setPath} onSent={sent} />;
+      case "console":
+        return <ConsoleScreen key={console.id} console={console} live={live} />;
+      case "payloads":
+        return <Payloads key={console.id} console={console} live={live} />;
+      case "connection":
+        return (
+          <Connection
+            consoles={consoles}
+            console={console}
+            live={live}
+            onChoose={choose}
+            onAdd={() => setAdding(true)}
+            onConsoles={loadConsoles}
+          />
+        );
+      default:
+        return (
+          <Home
+            console={console}
+            live={live}
+            engineUp={!gone}
+            openDrive={(drive) => {
+              setPath(drive);
+              go("files");
+            }}
+          />
+        );
+    }
+  };
 
   return (
-    <div className="flex h-full flex-col md:flex-row">
-      <aside className="flex shrink-0 items-center gap-2 border-(--line) bg-(--side) p-3 max-md:border-b md:w-56 md:flex-col md:items-stretch md:border-r">
-        <div className="flex items-center gap-2 md:mb-3">
-          <select
-            aria-label={t("tab_console")}
-            className="field min-w-0 md:flex-1"
-            value={console.id}
-            onChange={(e) => choose(e.target.value)}
-          >
-            {consoles.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-          <IconButton label={t("add_ps3")} onClick={() => setAdding(true)}>
-            <Plus size={18} />
-          </IconButton>
-        </div>
-        <nav className="flex gap-1 md:flex-col">
-          {TABS.map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              type="button"
-              aria-current={tab === id ? "page" : undefined}
-              className="flex min-h-9 items-center gap-3 rounded-lg px-3 text-left hover:bg-(--hover) aria-[current=page]:bg-(--pill) aria-[current=page]:font-medium"
-              onClick={() => setTab(id)}
-            >
-              <Icon size={17} aria-hidden />
-              <span className="max-md:sr-only md:flex-1">{label}</span>
-              {id === "transfers" && active > 0 && (
-                <span className="rounded-full bg-(--accent-fill) px-2 text-xs leading-5 text-white">
-                  {active}
-                </span>
-              )}
-            </button>
-          ))}
-        </nav>
-        <button
-          type="button"
-          className="flex min-h-9 items-center gap-3 rounded-lg px-3 text-left text-(--muted) hover:bg-(--hover) max-md:ml-auto md:mt-auto"
-          onClick={() => setAbout(true)}
-        >
-          <Info size={17} aria-hidden />
-          <span className="max-md:sr-only md:flex-1">
-            {newer ? t("update_found", { version: newer }) : t("about")}
-          </span>
-        </button>
-      </aside>
-      <main className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 md:p-6">
+    <>
+      <Shell
+        screen={screen}
+        version={version}
+        newer={newer}
+        engineUp={!gone}
+        consoles={consoles ?? []}
+        console={console}
+        live={live}
+        active={active}
+        dark={dark}
+        onChoose={choose}
+        onAdd={() => setAdding(true)}
+        onTheme={() => setTheme(dark ? "light" : "dark")}
+      >
         {gone && (
-          <div className="mb-4">
+          <div className="px-4 pt-4 md:px-8">
             <Notice>{t("engine_gone")}</Notice>
           </div>
         )}
-        {tab === "console" && (
-          <Overview
-            key={console.id}
-            console={console}
-            onConsoles={loadConsoles}
-            onSent={sent}
-            openDrive={(drive) => {
-              setPath(drive);
-              setTab("files");
-            }}
-          />
-        )}
-        {tab === "play" && <Play key={console.id} console={console} />}
-        {tab === "files" && (
-          <Files console={console} path={path} onPath={setPath} onSent={sent} />
-        )}
-        {tab === "transfers" && (
-          <Transfers transfers={transfers} consoles={consoles} onChange={refresh} />
-        )}
-      </main>
-      {about && <About newer={newer} onClose={() => setAbout(false)} />}
+        {inside()}
+      </Shell>
       {adding && (
         <Dialog title={t("add_ps3")} onClose={() => setAdding(false)} footer={null}>
           <ConsoleForm onSaved={added} onCancel={() => setAdding(false)} />
         </Dialog>
       )}
-    </div>
+    </>
   );
 }

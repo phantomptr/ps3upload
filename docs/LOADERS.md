@@ -128,6 +128,12 @@ Built, tested on the computer from the page to the plugin's own source, **not on
   `/dev_flash2/etc/xRegistry.sys` (`PAIRED`); PS3Upload then plays in the place of that device. Nothing else
   of that file leaves the PS3 (it has accounts in it), and the engine keeps and logs none of it.
 
+- **The menu's picture without any pairing** (`SCREEN`, play plugin 0.0.3): the plugin reads the picture out of the
+  video memory, as webMAN MOD does for its screenshots: the memory is at 0xC0000000 for the XMB, the place of the
+  shown picture at 0x60201104, its size from `paf`. Every third point of a 1080p picture, two bytes each, at most 15
+  pictures a second. Only reads, only in the menu; in a game it says so. To find out on the PS3: how many
+  pictures a second it really gives (reading that memory is slow), and whether it is right in every video mode.
+
 **Pairing this computer without such a device**: `scripts/pair_ps3.py`, **only with the owner at the PS3**, because
 it writes to the system settings. The PS3 keeps eight places for devices in `xRegistry.sys`. The plugin (`PAIR`)
 checks the whole file, copies it to `/dev_hdd0/tmp/ps3upload/xRegistry.<n>.sys`, and writes a made-up address, id and

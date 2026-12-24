@@ -1,5 +1,5 @@
 import { Radar } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { api, type Console, type Found } from "../api";
 import { t } from "../strings";
 import { ActionError, Button, Check, Field, useAction } from "../ui";
@@ -9,10 +9,13 @@ export function ConsoleForm({
   console,
   onSaved,
   onCancel,
+  extra,
 }: {
   console?: Console;
   onSaved: (saved: Console) => void;
   onCancel?: () => void;
+  /** Stands beside the buttons. */
+  extra?: ReactNode;
 }) {
   const [host, setHost] = useState(console?.host ?? "");
   const [name, setName] = useState(console?.name ?? "");
@@ -57,7 +60,7 @@ export function ConsoleForm({
                   <button
                     type="button"
                     aria-pressed={host === f.host}
-                    className="card flex w-full items-center justify-between px-4 py-3 text-left hover:brightness-110 aria-pressed:border-(--accent)"
+                    className="card flex w-full items-center justify-between px-4 py-3 text-left hover:bg-(--float) aria-pressed:border-(--accent)!"
                     onClick={() => setHost(f.host)}
                   >
                     <span className="font-medium">{f.host}</span>
@@ -98,7 +101,8 @@ export function ConsoleForm({
         <Check label={t("password_forget")} checked={forget} onChange={setForget} />
       )}
       <ActionError text={save.error} />
-      <div className="mt-4 flex justify-end gap-2">
+      <div className="mt-4 flex flex-wrap justify-end gap-2">
+        {extra}
         {onCancel && <Button onClick={onCancel}>{t("cancel")}</Button>}
         <Button look="primary" type="submit" busy={save.busy} disabled={!host.trim()}>
           {console ? t("save") : t("add")}

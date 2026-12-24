@@ -1,8 +1,8 @@
-import { ArrowDownToLine, ArrowUpFromLine, Pause, Play, X } from "lucide-react";
+import { Activity, ArrowDownToLine, ArrowUpFromLine, Pause, Play, X } from "lucide-react";
 import { api, type Console, type Transfer } from "../api";
 import { baseName, duration, size } from "../format";
 import { t } from "../strings";
-import { ActionError, Button, IconButton, useAction } from "../ui";
+import { ActionError, Button, IconButton, Page, useAction } from "../ui";
 
 const isOver = (j: Transfer) => ["done", "failed", "cancelled"].includes(j.status);
 /** The engine wants a failed one cancelled first when it left something on the PS3. */
@@ -29,10 +29,12 @@ export function Transfers({
     ...transfers.filter(isOver).toReversed(),
   ];
   return (
-    <div className="flex flex-col gap-4">
-      <header className="flex min-h-9 items-center gap-3">
-        <h1 className="flex-1 text-2xl font-semibold">{t("tab_transfers")}</h1>
-        {done.length > 0 && (
+    <Page
+      icon={Activity}
+      title={t("nav_activity")}
+      about={t("activity_about")}
+      actions={
+        done.length > 0 && (
           <Button
             busy={clear.busy}
             onClick={() =>
@@ -44,8 +46,9 @@ export function Transfers({
           >
             {t("clear_done")}
           </Button>
-        )}
-      </header>
+        )
+      }
+    >
       <ActionError text={clear.error} />
       {shown.length === 0 && (
         <div className="card p-10 text-center">
@@ -63,7 +66,7 @@ export function Transfers({
           />
         ))}
       </ul>
-    </div>
+    </Page>
   );
 }
 

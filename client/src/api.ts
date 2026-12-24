@@ -124,8 +124,8 @@ export const api = {
   /** A plugin of this computer; `null` stops the one that runs. */
   run: (id: string, path: string | null) => call<object>("POST", `${at(id)}/run`, { path }),
   /** Where the Play screen connects to (engine: play.rs). */
-  playUrl: (id: string, picture: boolean) =>
-    `${location.origin.replace(/^http/, "ws")}/api${at(id)}/play?picture=${picture}`,
+  playUrl: (id: string, want: "control" | "menu" | "remote") =>
+    `${location.origin.replace(/^http/, "ws")}/api${at(id)}/play?picture=${want === "remote"}&menu=${want === "menu"}`,
   power: (id: string, action: "shutdown" | "restart") =>
     call<object>("POST", `${at(id)}/power`, { action }),
   local: (path: string | null) =>

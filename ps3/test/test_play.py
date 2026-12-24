@@ -47,6 +47,40 @@ ACCOUNTS = [(f"/setting/user/{i:08}/npaccount/password", 2, b"a secret\0") for i
 
 
 class Play(unittest.TestCase):
+    SCREENS = {"test_a_small_screen": "720 480 3072 4096", "test_an_odd_screen": "1920 1080 7680 268435000"}
+
+    def picture(self, width, height, step, during=b""):
+        s = socket.create_connection(("127.0.0.1", self.port), timeout=5)
+        self.addCleanup(s.close)
+        f = s.makefile("rb")
+        self.addCleanup(f.close)
+        f.readline()
+        for _ in range(2):
+            s.sendall(b"SCREEN\n" + during)
+            self.assertEqual(f.readline(), b"SCREEN %d %d\n" % (width, height))
+            got = struct.unpack(f">{width * height}H", f.read(2 * width * height))
+            for y in range(0, height, 7):
+                for x in range(0, width, 11):
+                    X, Y = x * step, y * step
+                    self.assertEqual(got[y * width + x], (X & 255) >> 3 << 11 | (Y & 255) >> 2 << 5 | (X >> 8) * 16 + (Y >> 8) & 31, (x, y))
+        return s, f
+
+    def test_the_screen(self):
+        s, f = self.picture(640, 360, 3, b"PAD 10 00 00 80 80 80 80\nSLOTS\n")
+        self.assertEqual(self.said(), "connected 5")  # buttons arrive in the middle of it
+        s.sendall(b"SLOTS\n")
+        self.assertTrue(f.readline().startswith(b"ERROR"))  # and what was asked in the middle is not answered late
+
+    def test_a_small_screen(self):
+        self.picture(720, 480, 1)
+
+    def test_an_odd_screen(self):
+        s, f = self.connect()
+        s.sendall(b"SCREEN\nSCREEN\n")
+        self.assertEqual([f.readline(), f.readline()], ["SCREEN 0 0\n"] * 2)
+        f.close()
+        s.close()
+
     def setUp(self):
         t = tempfile.TemporaryDirectory()
         self.addCleanup(t.cleanup)
@@ -54,7 +88,7 @@ class Play(unittest.TestCase):
                         str(HERE / "../play/source/main.c"), str(HERE / "play_host.c"), "-o", f"{t.name}/play", "-lpthread"], check=True)
         self.etc = pathlib.Path(t.name) / "dev_flash2/etc"
         self.etc.mkdir(parents=True)
-        self.p = subprocess.Popen([f"{t.name}/play"], env={**os.environ, "FAKE_ROOT": t.name}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.p = subprocess.Popen([f"{t.name}/play"], env={**os.environ, "FAKE_ROOT": t.name, "FAKE_SCREEN": self.SCREENS.get(self._testMethodName, "1920 1080 7680 65536")}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         self.port = int(self.p.stdout.readline().split()[1])
 
         def stop():
@@ -65,7 +99,7 @@ class Play(unittest.TestCase):
     def connect(self):
         s = socket.create_connection(("127.0.0.1", self.port), timeout=5)
         f = s.makefile("r")
-        self.assertEqual(f.readline(), "PS3Upload play 0.0.2\n")
+        self.assertEqual(f.readline(), "PS3Upload play 0.0.3\n")
         return s, f
 
     def said(self):
@@ -192,6 +226,8 @@ class Page:
         n = head[1]
         if n == 126:
             n = struct.unpack(">H", self.f.read(2))[0]
+        elif n == 127:
+            n = struct.unpack(">Q", self.f.read(8))[0]
         data = self.f.read(n)
         return json.loads(data) if head[0] & 15 == 1 else data
 
@@ -233,7 +269,7 @@ class Whole(unittest.TestCase):
             for line in helper.stderr:
                 self.lines.append(line.split())
                 if line.startswith("LOAD "):  # the PS3 starts the plugin
-                    self.play = self.run_here("play", {"FAKE_ROOT": str(self.root / "ps3"), "FAKE_PORT": str(self.helper + 2)})
+                    self.play = self.run_here("play", {"FAKE_ROOT": str(self.root / "ps3"), "FAKE_PORT": str(self.helper + 2), "FAKE_SCREEN": "1280 720 5120 4096"})
         threading.Thread(target=watch, daemon=True).start()
         p = subprocess.Popen([engine], env={**os.environ, "PS3UPLOAD_PORT": str(self.port), "PS3UPLOAD_STATE_DIR": str(self.root / "state")}, stdout=subprocess.DEVNULL)
         self.addCleanup(lambda: (p.kill(), p.wait()))
@@ -260,8 +296,8 @@ class Whole(unittest.TestCase):
         with urllib.request.urlopen(r, timeout=30) as a:
             return json.load(a)
 
-    def page(self, picture):
-        p = Page(self.port, f"/api/consoles/{self.id}/play?picture={'true' if picture else 'false'}")
+    def page(self, picture, menu=False):
+        p = Page(self.port, f"/api/consoles/{self.id}/play?picture={'true' if picture else 'false'}&menu={'true' if menu else 'false'}")
         self.assertEqual(p.code, 101)
         self.addCleanup(p.close)
         return p
@@ -290,6 +326,23 @@ class Whole(unittest.TestCase):
         self.assertEqual(again.next(), {"type": "ready", "picture": False, "why": None})
         self.assertEqual([x[0] for x in self.lines if x], ["LOAD"])
         self.assertEqual((self.root / "ps3/dev_hdd0/tmp/ps3upload/play.sprx").read_bytes(), (HERE / "../dist/play.sprx").read_bytes())
+
+    def test_the_menu(self):
+        page = self.page(False, True)
+        self.assertEqual(page.next(), {"type": "ready", "picture": True, "why": None})
+        start = time.monotonic()
+        for i in range(20):
+            got = page.next()
+            self.assertEqual((got[0], struct.unpack(">HH", got[1:5]), len(got)), (4, (640, 360), 5 + 2 * 640 * 360))
+            if i == 5:  # the buttons go through while it runs
+                page.send(bytes([0x10, 0x40, 0, 128, 128, 128, 128]))
+        self.assertGreater(time.monotonic() - start, 19 * 0.06)  # no more than it may ask for
+        while self.pad() != ("10", "40"):
+            pass
+        page.close()
+        while self.pad() != ("0", "0"):  # nothing stays pressed
+            pass
+        self.assertEqual(self.page(False).next(), {"type": "ready", "picture": False, "why": None})
 
     def test_pairing_script(self):
         etc, copies = self.root / "ps3/dev_flash2/etc/xRegistry.sys", self.root / "ps3/dev_hdd0/tmp/ps3upload"

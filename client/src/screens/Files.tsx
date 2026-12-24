@@ -4,6 +4,7 @@ import {
   File,
   Folder,
   FolderPlus,
+  FolderTree,
   HardDrive,
   Package,
   PackagePlus,
@@ -25,6 +26,7 @@ import {
   Field,
   IconButton,
   Notice,
+  Page,
   Spinner,
   useAction,
 } from "../ui";
@@ -79,22 +81,12 @@ export function Files({
   };
 
   return (
-    <div className="flex h-full flex-col gap-4">
-      <header className="flex flex-wrap items-center gap-2">
-        <nav aria-label={t("tab_files")} className="flex min-w-0 flex-1 flex-wrap items-center max-sm:basis-full">
-          <Crumb label={t("drives")} last={parts.length === 0} onClick={() => onPath("/")} />
-          {parts.map((part, i) => (
-            <span key={i} className="flex min-w-0 items-center">
-              <ChevronRight size={16} className="shrink-0 text-(--muted)" aria-hidden />
-              <Crumb
-                label={part}
-                last={i === parts.length - 1}
-                onClick={() => onPath(`/${parts.slice(0, i + 1).join("/")}`)}
-              />
-            </span>
-          ))}
-        </nav>
-        {folder?.can_add && (
+    <Page
+      icon={FolderTree}
+      title={t("nav_files")}
+      about={t("files_about")}
+      actions={
+        folder?.can_add && (
           <>
             <Button icon={<FolderPlus size={16} />} onClick={() => setOpen({ what: "folder" })}>
               {t("new_folder")}
@@ -107,8 +99,26 @@ export function Files({
               {t("send_here")}
             </Button>
           </>
-        )}
-      </header>
+        )
+      }
+    >
+      <div className="flex flex-col gap-3">
+        <nav
+          aria-label={t("nav_files")}
+          className="card flex min-h-11 min-w-0 flex-wrap items-center rounded-[1.375rem]! px-3 py-0.5"
+        >
+          <Crumb label={t("drives")} last={parts.length === 0} onClick={() => onPath("/")} />
+          {parts.map((part, i) => (
+            <span key={i} className="flex min-w-0 items-center">
+              <ChevronRight size={16} className="shrink-0 text-(--muted)" aria-hidden />
+              <Crumb
+                label={part}
+                last={i === parts.length - 1}
+                onClick={() => onPath(`/${parts.slice(0, i + 1).join("/")}`)}
+              />
+            </span>
+          ))}
+        </nav>
 
       {problem && (
         <Notice action={<Button onClick={load}>{t("retry")}</Button>}>{problem}</Notice>
@@ -123,27 +133,27 @@ export function Files({
       {!folder && !problem && <Spinner />}
 
       {folder && !problem && (
-        <ul className="card min-h-0 flex-1 overflow-y-auto">
+        <ul className="space-y-2">
           {folder.entries.length === 0 && (
-            <li className="p-10 text-center text-(--muted)">{t("folder_empty")}</li>
+            <li className="card p-10 text-center text-(--muted)">{t("folder_empty")}</li>
           )}
           {folder.entries.map((entry) => {
             const full = join(path, entry.name);
             return (
               <li
                 key={entry.name}
-                className="flex flex-wrap items-center justify-end gap-1 border-b border-(--line) pr-2 last:border-0 hover:bg-(--hover)"
+                className="card flex flex-wrap items-center justify-end gap-1 pr-2 hover:bg-(--float)"
               >
                 {entry.dir ? (
                   <button
                     type="button"
-                    className="flex min-h-11 min-w-0 flex-1 items-center gap-3 px-4 text-left max-sm:basis-full"
+                    className="flex min-h-12 min-w-0 flex-1 items-center gap-3 px-4 text-left max-sm:basis-full"
                     onClick={() => onPath(full)}
                   >
                     <Info entry={entry} root={path === "/"} />
                   </button>
                 ) : (
-                  <div className="flex min-h-11 min-w-0 flex-1 items-center gap-3 px-4 max-sm:basis-full">
+                  <div className="flex min-h-12 min-w-0 flex-1 items-center gap-3 px-4 max-sm:basis-full">
                     <Info entry={entry} root={false} />
                   </div>
                 )}
@@ -240,7 +250,8 @@ export function Files({
           }}
         />
       )}
-    </div>
+      </div>
+    </Page>
   );
 }
 
@@ -249,7 +260,7 @@ function Crumb({ label, last, onClick }: { label: string; last: boolean; onClick
     <button
       type="button"
       aria-current={last ? "page" : undefined}
-      className={`min-h-9 max-w-60 truncate rounded-lg px-2 hover:bg-(--hover) ${last ? "text-lg font-semibold" : "text-(--muted)"}`}
+      className={`min-h-9 max-w-60 truncate rounded-full px-2.5 hover:bg-(--hover) ${last ? "font-semibold" : "text-(--muted)"}`}
       onClick={onClick}
     >
       {label}
@@ -266,7 +277,7 @@ function Info({ entry, root }: { entry: RemoteEntry; root: boolean }) {
         className={`shrink-0 ${entry.dir ? "text-(--accent)" : "text-(--muted)"}`}
         aria-hidden
       />
-      <span className="min-w-0 flex-1 truncate" title={entry.name}>
+      <span className="min-w-0 flex-1 truncate font-medium" title={entry.name}>
         {entry.name}
       </span>
       <span className="hidden text-xs text-(--muted) tabular-nums sm:inline">

@@ -16,6 +16,37 @@ export function readPacket(raw: ArrayBuffer): Packet | null {
   return { kind, time, data: new Uint8Array(raw, 5) };
 }
 
+export interface Menu {
+  /** 0: a game has the screen. */
+  width: number;
+  height: number;
+  /** Two bytes for each point, high one first: 5 bits red, 6 green, 5 blue. */
+  points: DataView;
+}
+
+/** A picture of the menu, which the plugin read out of the PS3's video memory. */
+export function readMenu(raw: ArrayBuffer): Menu | null {
+  if (raw.byteLength < 5) return null;
+  const view = new DataView(raw);
+  if (view.getUint8(0) !== 4) return null;
+  const [width, height] = [view.getUint16(1), view.getUint16(3)];
+  if (raw.byteLength !== 5 + 2 * width * height) return null;
+  return { width, height, points: new DataView(raw, 5) };
+}
+
+/** The same as red, green, blue and opacity, 8 bits each. */
+export function toRgba({ width, height, points }: Menu): Uint8ClampedArray<ArrayBuffer> {
+  const out = new Uint8ClampedArray(4 * width * height);
+  for (let i = 0, o = 0; o < out.length; i += 2, o += 4) {
+    const p = points.getUint16(i);
+    out[o] = ((p >> 11) * 527 + 23) >> 6;
+    out[o + 1] = (((p >> 5) & 63) * 259 + 33) >> 6;
+    out[o + 2] = ((p & 31) * 527 + 23) >> 6;
+    out[o + 3] = 255;
+  }
+  return out;
+}
+
 /** `avc1.PPCCLL` from the settings (SPS) in H.264 data with start codes. */
 export function avcCodec(data: Uint8Array): string | null {
   for (let i = 0; i + 6 < data.length; i++) {
@@ -58,6 +89,18 @@ export class Player {
     if (this.stopped) return;
     if (p.kind === "sound") this.takeSound(p);
     else this.takePicture(p);
+  }
+
+  /** The menu's picture: no decoder, no sound. */
+  show(menu: Menu) {
+    if (this.stopped || menu.width === 0) return;
+    const { canvas } = this;
+    if (canvas.width !== menu.width || canvas.height !== menu.height) {
+      canvas.width = menu.width;
+      canvas.height = menu.height;
+    }
+    canvas.getContext("2d")?.putImageData(new ImageData(toRgba(menu), menu.width, menu.height), 0, 0);
+    this.onFirst();
   }
 
   /** The PS3 starts anew: wait for the next whole picture. */
