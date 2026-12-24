@@ -22,6 +22,10 @@ want PS3Upload to rely on them.
 - Remote Play: `ps3upload-core/src/premo.rs`, `ps3upload-engine/src/play.rs`, `client/src/stream.ts`. Never
   write to the PS3's settings (`xRegistry`, pairing: `scripts/pair_ps3.py --pair`) without the owner at the PS3.
   `tests/pretend_play.py`: the real engine, helper and plugin against console-testbed's pretend Remote Play, 50 s.
+- Same systems as the siblings (owner, 2026-12-24): Windows, macOS, Linux (x64 and ARM), Android, iPhone, Docker.
+  Phones run the whole engine (`client/src-tauri/src/lib.rs`, `scripts/release/android*`); who may use an engine
+  on a server: `access.rs`. `gh workflow run publish.yml` builds all and publishes nothing; only a tag releases.
+- First test on a real PS3, with its owner: `scripts/first_test.py`.
 - After changing `ps3/`, raise the `VERSION` in that program: only a newer one replaces what runs.
 - `tests/pretend_ps3.py`: the real engine against console-testbed's pretend PS3 (another project's, made
   from webMAN's source on its own). Run it after changing transfers; about 45 s.
@@ -40,7 +44,8 @@ want PS3Upload to rely on them.
 - webMAN's folder delete is recursive and runs with full rights: every path that changes something
   goes through `paths::check_change` or `paths::check_remove`.
 - Never read or log console IDs (IDPS, PSID; webMAN's `@info17` to `@info19`).
-- The API has no password, so it stays on 127.0.0.1 and answers its own page only (`api::guard`).
+- The API has no password, so it stays on 127.0.0.1 unless its owner names other addresses (`access.rs`), and
+  answers its own page only (`api::guard`).
 - Plain user language; do not name or compare other tools (webMAN MOD is a requirement, so it is
   named). Say what was not tested on a PS3.
 - The owner's PS3 is in `~/cairn/fleet/devices.md`; ask before restarting or turning it off.
