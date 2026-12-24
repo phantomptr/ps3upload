@@ -30,6 +30,10 @@ want PS3Upload to rely on them.
 - `docs/LESSONS.md`: what the siblings learned the hard way, what is done here and what is left, and
   the rules for tests on the real PS3.
 
+- The repository is set up like PS4Upload's and PS5Upload's (owner, 2026-12-24): issue forms, triage
+  (`scripts/issue-evidence.mjs`), labels, ruleset, `PR gate`. The version is in `VERSION`;
+  `scripts/update-version.py` copies it. Notes for users go into `CHANGELOG.md`, Unreleased.
+
 ## Rules
 
 - `make check` before a commit. Commits by phantomptr, "For #N" and never Fixes/Closes.

@@ -1,0 +1,4 @@
+name: ps3upload
+paths-ignore:
+  - client/node_modules
+  - "**/target"

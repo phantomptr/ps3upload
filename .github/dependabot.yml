@@ -1,0 +1,74 @@
+# Dependabot: version and security update pull requests.
+#
+# The manifests:
+#   - client/src-tauri/Cargo.toml            (the Tauri desktop and phone app)
+#   - engine/Cargo.toml                      (the Rust engine workspace)
+#   - client/package.json                    (the React front end)
+#   - .github/workflows/*                    (GitHub Actions)
+#   - engine/Dockerfile                      (the Docker base images)
+#
+# Updates are grouped per ecosystem to keep the number of pull requests low; each one passes the
+# same `PR gate` check and code-owner review as any other.
+#
+# The Tauri npm packages and their Rust crates must stay on the same major.minor (`tauri build`
+# refuses a mismatch). They come in separate pull requests (client/src-tauri cargo, client npm):
+# merge them together, or move both by hand.
+version: 2
+updates:
+  - package-ecosystem: "cargo"
+    directory: "/client/src-tauri"
+    schedule:
+      interval: "weekly"
+    # A new release waits a few days before it is proposed: most hijacked packages are
+    # pulled within hours of publication. Security updates are not delayed.
+    cooldown:
+      default-days: 3
+    open-pull-requests-limit: 5
+    groups:
+      tauri-shell:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: "cargo"
+    directory: "/engine"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 3
+    open-pull-requests-limit: 5
+    groups:
+      engine:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: "npm"
+    directory: "/client"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 3
+    open-pull-requests-limit: 5
+    groups:
+      client:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 3
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: "docker"
+    directory: "/engine"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 3
+    groups:
+      docker-engine:
+        patterns: ["*"]

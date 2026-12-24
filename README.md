@@ -3,6 +3,7 @@
 # PS3Upload
 
 Send files and packages from your computer to a jailbroken PS3, and copy files back.
+[![UndefinedLab on Discord](https://img.shields.io/badge/discord-UndefinedLab-5865F2?logo=discord&logoColor=white)](https://discord.gg/fzK3xddtrM)
 
 **Early version. Not tested on a real PS3 yet.**
 
@@ -62,5 +63,9 @@ make check  # what CI checks
 ```
 
 The name in the logo is set in Titan One (SIL Open Font License, `branding/fonts`).
+
+Something wrong? [Report it](https://github.com/phantomptr/ps3upload/issues/new/choose). Want to help? See
+[CONTRIBUTING.md](CONTRIBUTING.md). Security problems: [SECURITY.md](SECURITY.md). Please read the
+[DISCLAIMER](DISCLAIMER.md).
 
 GPL-3.0-or-later. Not affiliated with Sony or with webMAN MOD.

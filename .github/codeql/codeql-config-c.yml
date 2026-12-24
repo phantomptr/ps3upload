@@ -1,0 +1,6 @@
+name: ps3upload-c
+# Our programs for the PS3.
+paths:
+  - ps3
+paths-ignore:
+  - ps3/test

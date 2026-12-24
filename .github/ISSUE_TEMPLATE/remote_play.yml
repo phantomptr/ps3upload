@@ -1,0 +1,123 @@
+name: Remote Play problem
+description: Picture, sound, controller, stutter or disconnects on the Play page
+labels: ["bug", "remote-play"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Playing from the computer is new and not tried on many PS3s yet, so every report helps.
+
+        Please add **the bug report file** (best), or **a screenshot or log lines**, and your **PS3Upload version**, so we can look into it. A report without these is **closed automatically** with a note on what to add, and **reopens by itself** once you add them in a comment. Make the file right after it failed.
+
+        **How to get the bug report file** (it says what PS3Upload did and what the PS3 answered; addresses, passwords and the names of your PS3s are left out, the names of files you sent are not, so read it first):
+        1. Open PS3Upload on the computer or phone where the problem happened, right after it happened. Leave the PS3 on if you can.
+        2. Open **Bug Report** and press **Save a bug report**. The app says where the file is.
+        3. Drag the file into the **Bug report file or screenshots** box below.
+  - type: dropdown
+    id: mode
+    attributes:
+      label: What did you use?
+      options:
+        - Control only
+        - The menu's picture
+        - The PS3's own Remote Play
+        - Not sure
+    validations:
+      required: true
+  - type: checkboxes
+    id: symptoms
+    attributes:
+      label: What goes wrong?
+      options:
+        - label: Can't start (please put the error below)
+        - label: No picture, or a black, frozen or damaged picture
+        - label: No sound, or crackling sound (the PS3's own Remote Play only)
+        - label: Stutter, freezes or skips
+        - label: Input lag
+        - label: Controller or keyboard buttons wrong, or a button doesn't work
+        - label: Disconnects
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Error messages and codes exactly as shown. A short video helps with stutter.
+    validations:
+      required: true
+  - type: textarea
+    id: report-file
+    attributes:
+      label: Bug report file or screenshots
+      description: "Required: an issue without the file, log lines or a screenshot is closed automatically until you add one, and then reopens by itself. Drag the file from the app's Bug Report page here (the app can't attach it for you). Can't make it? Drop screenshots or a phone photo of the error."
+      placeholder: "Drag the file or the screenshots here"
+    validations:
+      required: true
+  - type: input
+    id: controller
+    attributes:
+      label: Controller
+      placeholder: "e.g. DualShock 4 over USB / Xbox controller over Bluetooth / keyboard"
+  - type: input
+    id: video
+    attributes:
+      label: Picture on the TV
+      placeholder: "e.g. 1080p over HDMI (Settings, Display Settings on the PS3)"
+  - type: dropdown
+    id: network
+    attributes:
+      label: Network
+      multiple: true
+      options:
+        - PS3 on a cable
+        - PS3 on Wi-Fi
+        - Computer on a cable
+        - Computer on Wi-Fi
+  - type: input
+    id: version
+    attributes:
+      label: PS3Upload version
+      placeholder: "e.g. 0.0.1 (Settings, About)"
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: The app runs on
+      options:
+        - macOS
+        - Windows
+        - Linux
+        - Android
+        - iOS / iPadOS
+        - Browser (Docker web UI)
+    validations:
+      required: true
+  - type: dropdown
+    id: model
+    attributes:
+      label: PS3 model
+      options:
+        - PS3 (original)
+        - PS3 Slim
+        - PS3 Super Slim
+        - Not sure
+  - type: dropdown
+    id: jailbreak
+    attributes:
+      label: Jailbreak
+      options:
+        - Custom firmware (Cobra on)
+        - Custom firmware (Cobra off, or not sure)
+        - PS3HEN
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: PS3 firmware
+      placeholder: "e.g. 4.93 Evilnat CEX, or 4.93 HFW"
+  - type: textarea
+    id: plugins
+    attributes:
+      label: Other plugins
+      description: What else starts with the PS3 (webMAN MOD, for example), with versions if you know them.
