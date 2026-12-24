@@ -6,7 +6,7 @@ export PSL1GHT ?= $(PS3DEV)
 include $(PSL1GHT)/ppu_rules
 
 BUILDDIR := build
-OFILES := $(patsubst source/%.c,build/%.o,$(wildcard source/*.c))
+OFILES := $(patsubst source/%.c,build/%.o,$(wildcard source/*.c)) $(patsubst source/%.S,build/%.o,$(wildcard source/*.S))
 # The compiler makes stpcpy out of strcpy, and the XMB does not have that.
 CFLAGS := -O2 -fno-optimize-strlen -Wall -Wextra -Werror -mcpu=cell $(MACHDEP) -I../common $(LIBPSL1GHT_INC)
 # No C library of its own: a plugin uses the XMB's (PSL1GHT's PRX.md, "VSH plugins").
@@ -22,6 +22,9 @@ all: $(TARGET).sprx
 build/%.o: source/%.c $(wildcard ../common/*.h)
 	@mkdir -p build
 	$(CC) $(CFLAGS) -c $< -o $@
+build/%.o: source/%.S
+	@mkdir -p build
+	$(CC) $(MACHDEP) -c $< -o $@
 $(TARGET).prx: $(OFILES)
 clean:
 	rm -rf build $(TARGET).prx $(TARGET).prx.elf $(TARGET).sprx

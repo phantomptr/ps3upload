@@ -18,7 +18,7 @@ import unittest
 import urllib.error
 
 HERE = pathlib.Path(__file__).resolve().parent
-VERSION = "0.0.4"
+VERSION = "0.0.5"
 
 
 def package(content_id, kind, files):
@@ -173,8 +173,8 @@ class Helper(unittest.TestCase):
 
     def test_console(self):
         f = self.ftp()
-        self.assertEqual(f.getwelcome(), "220 PS3Upload helper 0.0.4")
-        self.assertEqual(f.sendcmd("XINFO"), "211 cpu=61 rsx=57 fan=38 mode=0")
+        self.assertEqual(f.getwelcome(), "220 PS3Upload helper 0.0.5")
+        self.assertEqual(f.sendcmd("XINFO"), "211 cpu=61 rsx=57 fan=38 mode=0 policy=1")
         f.sendcmd("XNOTE Hello there")
         f.sendcmd("XPOWER restart")
         time.sleep(0.2)
@@ -183,6 +183,26 @@ class Helper(unittest.TestCase):
         f.sendcmd("XNOTE a" + "\u3042" * 150)
         time.sleep(0.2)
         self.assertEqual(self.err[2], "TV: a" + "\u3042" * 66 + "\n")
+
+    def test_fan(self):
+        f = self.ftp()
+        self.assertEqual(f.sendcmd("XFAN 65"), "200 65")
+        self.assertTrue(f.sendcmd("XINFO").endswith("policy=2"))
+        self.assertEqual(f.sendcmd("XFAN auto"), "200 auto")
+        for bad in ("XFAN", "XFAN 30", "XFAN 64", "XFAN 0x33"):
+            with self.assertRaises(ftplib.error_perm):
+                f.sendcmd(bad)
+        self.assertEqual(self.err, ["FAN 3\n", "FAN 1\n"])
+
+    def test_the_menu_installs_a_package(self):
+        f = self.ftp()
+        self.put(f, "/dev_hdd0/packages/a b.PKG", b"x")
+        self.put(f, "/dev_hdd0/packages/a.txt", b"x")
+        for bad in ("/dev_hdd0/packages/none.pkg", "/dev_hdd0/packages/a.txt", "/dev_hdd0/packages", ""):
+            with self.assertRaises(ftplib.error_perm):
+                f.sendcmd(f"XINSTALL {bad}")
+        self.assertEqual(f.sendcmd("XINSTALL /dev_hdd0/packages/a b.PKG"), "200 OK")
+        self.assertEqual(self.err, ["PAGE\n", "INSTALL /dev_hdd0/packages/a b.PKG\n"])
 
     def test_stops_while_a_computer_does_not_read(self):
         (self.root / "dev_hdd0/packages/big").write_bytes(bytes(30 << 20))

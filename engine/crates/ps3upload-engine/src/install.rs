@@ -10,12 +10,13 @@
 use std::io;
 use std::path::Path;
 
-use ps3upload_core::ftp::Ftp;
+use ps3upload_core::ftp::{Ftp, FtpError};
 use ps3upload_core::paths;
 use ps3upload_core::pkg::{self, Package};
 use serde::{Deserialize, Serialize};
 
 use crate::jobs::{Handle, Options};
+use crate::log;
 use crate::transfer::{failed, send_tree, Step};
 use crate::walk::{modified_ms, Plan, PlanFile};
 
@@ -176,6 +177,9 @@ pub async fn run(handle: &Handle, ftp: &mut Ftp, source: &Path, options: Options
         files.insert(0, ("ICON0.PNG", icon));
     }
     let small = pkg::write(&package.content_id, package.content_type, &files);
+    if std::env::var_os(BY_ITSELF).is_some() && by_itself(ftp, &package.content_id, &small).await? {
+        return Ok("Its files are in place, and the PS3 adds it to its menu now".into());
+    }
     let folder = free_task(ftp).await?;
     ftp.make_dir(pkg::TASKS).await?;
     ftp.make_dir(&folder).await?;
@@ -185,6 +189,28 @@ pub async fn run(handle: &Handle, ftp: &mut Ftp, source: &Path, options: Options
         "Its files are in place. To see it on the PS3, choose \u{201c}Install {}\u{201d} there once: {place}. It takes a second",
         package.title
     ))
+}
+
+/// Set it to let the PS3's menu install the small package at once, with nothing left to do there. Off until it
+/// was seen to work on a real PS3.
+const BY_ITSELF: &str = "PS3UPLOAD_INSTALL_BY_ITSELF";
+
+/// False: the PS3 does not do it, so it needs the task.
+async fn by_itself(ftp: &mut Ftp, content_id: &str, small: &[u8]) -> Step<bool> {
+    if ftp.helper().is_none() {
+        return Ok(false);
+    }
+    ftp.make_dir(paths::parent(STAGING)).await?;
+    let path = format!("{}/{content_id}.pkg", paths::parent(STAGING));
+    put(ftp, &path, small).await?;
+    match ftp.ask(&format!("XINSTALL {path}")).await {
+        Ok(_) => Ok(true),
+        Err(e @ FtpError::Reply { .. }) => {
+            log::note(&format!("The PS3 did not install it by itself: {e}"));
+            Ok(false)
+        }
+        Err(e) => Err(e.into()),
+    }
 }
 
 async fn describe_task(ftp: &mut Ftp, folder: &str, package: &PackagePlan, size: u64) -> Step<()> {

@@ -49,8 +49,34 @@ s32 shim_read_dir(s32 fd, sysFSDirent *out, u64 *read)
 }
 s32 shim_close_dir(s32 fd) { return closedir(dirs[fd]); }
 
+/* The XMB: its parts by number, and the two tables of functions that XINSTALL uses. */
+static int game_ext;
+u32 paf_view_find(const char *name)
+{
+	if (!strcmp(name, "game_ext_plugin"))
+		return game_ext ? 3 : 0;
+	return !strcmp(name, "explore_plugin") ? 1 : !strcmp(name, "xmb_plugin") ? 2 : 0;
+}
+u32 paf_plugin_get_interface(u32 plugin, u32 id) { return plugin == 2 && id == 0x584D4D30 ? 20 : plugin == 3 && id == 1 ? 30 : 0; }
+static void *later(void *f) { usleep(100000); game_ext = 1; ((void (*)(void))f)(); return NULL; }
+u64 fake_xmb_call(u32 interface, int entry, u64 a, u64 b, u64 c)
+{
+	pthread_t t;
+	(void)c;
+	if (interface == 20 && entry == 3 && a == 0x16) {
+		pthread_create(&t, NULL, later, (void *)(uintptr_t)b);
+		pthread_detach(t);
+	} else if (interface == 30 && entry == 0)
+		fprintf(stderr, "PAGE\n");
+	else if (interface == 30 && entry == 34)
+		fprintf(stderr, "INSTALL %s\n", (char *)(uintptr_t)a);
+	else
+		abort();
+	return 0;
+}
 void vshNotify(const char *text) { fprintf(stderr, "TV: %s\n", text); }
 
+static u8 policy = 1; /* who has the fan: 1 the PS3, 2 a program */
 u64 fake_syscall(u64 number, u64 a, u64 b, u64 c, u64 d, u64 e)
 {
 	switch (number) {
@@ -70,12 +96,17 @@ u64 fake_syscall(u64 number, u64 a, u64 b, u64 c, u64 d, u64 e)
 			loaded[b][0] = 0;
 			return 0;
 		}
+		if (a == 0x7777 && b == 0x2235) {
+			fprintf(stderr, "FAN %llu\n", (unsigned long long)c);
+			policy = getenv("FAKE_OLD_COBRA") ? policy : c == 1 ? 1 : 2;
+			return 0;
+		}
 		if (a == 0x7777 && c >= 1 && c <= 6)
 			strcpy((char *)e, loaded[c]);
 		return 0;
 	}
 	case 383: *(u32 *)b = (a ? 57u : 61u) << 24; return 0;
-	case 409: *(u8 *)d = 97; return 0;
+	case 409: *(u8 *)c = policy; *(u8 *)d = 97; return 0;
 	case 840: *(u64 *)c = 120000000000ull; return 0;
 	case 379: fprintf(stderr, "POWER 0x%llx\n", (unsigned long long)a); return 0;
 	}

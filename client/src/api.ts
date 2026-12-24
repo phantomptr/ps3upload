@@ -19,12 +19,36 @@ export interface Status {
   game: string | null;
   uptime: string | null;
   runtime: string | null;
-  sensors: { cpu_c: number | null; rsx_c: number | null; fan_percent: number | null };
+  sensors: {
+    cpu_c: number | null;
+    rsx_c: number | null;
+    fan_percent: number | null;
+    /** A program has the fan, not the PS3 itself; `null`: cannot be told or changed. */
+    fan_taken: boolean | null;
+  };
   volumes: { path: string; free: number }[];
   web_commands: boolean;
   can_install: boolean;
   /** `null`: cannot be told or changed. */
   starts_with_ps3: boolean | null;
+}
+
+export interface Game {
+  path: string;
+  id: string;
+  title: string;
+  version: string | null;
+  kind: "game" | "app" | "data" | "other";
+  modified: string;
+}
+
+export interface Save {
+  path: string;
+  user: string;
+  name: string;
+  title: string;
+  detail: string | null;
+  modified: string;
 }
 
 export interface RemoteEntry {
@@ -121,6 +145,15 @@ export const api = {
   install: (id: string, path: string) => call<object>("POST", `${at(id)}/install`, { path }),
   notify: (id: string, message: string) => call<object>("POST", `${at(id)}/notify`, { message }),
   boot: (id: string, on: boolean) => call<object>("POST", `${at(id)}/boot`, { on }),
+  /** Degrees; `null`: the PS3 decides. */
+  fan: (id: string, target: number | null) => call<object>("POST", `${at(id)}/fan`, { target }),
+  games: (id: string) => call<Game[]>("GET", `${at(id)}/games`),
+  saves: (id: string) => call<{ users: string[]; saves: Save[] }>("GET", `${at(id)}/saves`),
+  restore: (id: string, source: string, user: string) =>
+    call<{ kept: string | null }>("POST", `${at(id)}/saves/restore`, { source, user }),
+  /** The picture of a game or save, for an <img>. `modified` makes a new one of it when it changed. */
+  picture: (id: string, item: { path: string; modified: string }) =>
+    `/api${at(id)}/picture?path=${encodeURIComponent(item.path)}&at=${item.modified}`,
   /** A plugin of this computer; `null` stops the one that runs. */
   run: (id: string, path: string | null) => call<object>("POST", `${at(id)}/run`, { path }),
   /** Where the Play screen connects to (engine: play.rs). */

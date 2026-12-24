@@ -10,7 +10,9 @@ The first version. **Not tested on a real PS3 yet.**
 
 - Send files and folders to a jailbroken PS3 over the network, pause them and go on later, and copy files back.
 - Install packages from the computer: the game is unpacked while it is sent.
+- See the games and saves on the PS3; back saves up and put them back. The save that was there is kept.
 - Browse the PS3's drives, see temperatures and free space, restart the PS3 or turn it off.
+- Let the fan keep the PS3 below 60, 65, 70 or 75 degrees (custom firmware with a recent Cobra).
 - Control the PS3 from the computer and see its menu here, or use the PS3's own Remote Play with a device you paired
   before.
 - PS3Upload can start with the PS3, and turns that off by itself when a start goes wrong.

@@ -7,9 +7,11 @@ import { ConsoleForm } from "./screens/ConsoleForm";
 import { ConsoleScreen } from "./screens/ConsoleScreen";
 import { Connection } from "./screens/Connection";
 import { Files } from "./screens/Files";
+import { Games } from "./screens/Games";
 import { Home } from "./screens/Home";
 import { Payloads } from "./screens/Payloads";
 import { Play } from "./screens/Play";
+import { Saves } from "./screens/Saves";
 import { Send } from "./screens/Send";
 import { BugReport, Help, Mcp, More, Settings } from "./screens/Small";
 import { Transfers } from "./screens/Transfers";
@@ -125,6 +127,10 @@ export function App() {
     switch (screen) {
       case "play":
         return <Play key={console.id} console={console} />;
+      case "games":
+        return <Games key={console.id} console={console} onSent={sent} />;
+      case "saves":
+        return <Saves key={console.id} console={console} onSent={sent} />;
       case "send":
         return <Send console={console} live={live} path={path} onSent={sent} />;
       case "files":

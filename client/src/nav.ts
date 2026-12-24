@@ -6,11 +6,13 @@ import {
   CircleHelp,
   Cpu,
   FolderTree,
+  Gamepad2,
   LayoutDashboard,
   LayoutGrid,
   type LucideIcon,
   MonitorPlay,
   Plug,
+  Save,
   Send,
   Settings,
 } from "lucide-react";
@@ -22,7 +24,9 @@ export const SCREENS = {
   home: { label: "nav_home", icon: LayoutDashboard },
   play: { label: "nav_play", icon: MonitorPlay },
   "bug-report": { label: "nav_bug_report", icon: Bug },
+  games: { label: "nav_games", icon: Gamepad2 },
   send: { label: "nav_install", icon: Send },
+  saves: { label: "nav_saves", icon: Save },
   files: { label: "nav_files", icon: FolderTree },
   console: { label: "nav_console", icon: Cpu },
   payloads: { label: "nav_payloads", icon: Boxes },
@@ -37,7 +41,7 @@ export type Screen = keyof typeof SCREENS;
 
 export const FIXED: Screen[] = ["home", "play", "bug-report"];
 export const SECTIONS: { title: Key; screens: Screen[] }[] = [
-  { title: "nav_section_games", screens: ["send"] },
+  { title: "nav_section_games", screens: ["games", "send", "saves"] },
   { title: "nav_section_files", screens: ["files"] },
   { title: "nav_section_console", screens: ["console", "payloads"] },
   { title: "nav_section_connect", screens: ["connection"] },

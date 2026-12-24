@@ -104,6 +104,7 @@ static inline void vshPluginThreadStop(vsh_plugin_thread *t) { t->stop = 1; pthr
 static inline u32 vshmain_get_running_mode(void) { return VSH_RUNNING_XMB; }
 void vshNotify(const char *text);
 u32 paf_view_find(const char *name);
+u32 paf_plugin_get_interface(u32 plugin, u32 id);
 
 #define lv2syscall3(n, a, b, c) u64 p1 = fake_syscall(n, a, b, c, 0, 0)
 #define lv2syscall4(n, a, b, c, d) u64 p1 = fake_syscall(n, a, b, c, d, 0)

@@ -10,7 +10,7 @@
  *   - what the PS3 needs to start cannot be changed (may_change)
  * Commands of our own: XINFO, XNOTE <text>, XPOWER restart|off, XPLAY start|stop (the plugin for the
  * controller, sent as PLAY before), XRUN start|stop (somebody's own plugin, sent as RUN before),
- * XBOOT on|off|ask (start the loader with the PS3). */
+ * XBOOT on|off|ask (start the loader with the PS3), XFAN auto|60|65|70|75 (degrees), XINSTALL <package on the PS3>. */
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -32,7 +32,7 @@
 #include "cobra.h"
 
 #ifndef VERSION /* the tests build an old one */
-#define VERSION "0.0.4"
+#define VERSION "0.0.5"
 #endif
 
 SYS_MODULE_INFO(ps3upload_helper, 0, 0, 1);
@@ -554,7 +554,105 @@ static void do_info(session *c)
 		lv2syscall5(409, 0, (u64)(unsigned long)&status, (u64)(unsigned long)&mode, (u64)(unsigned long)&speed, (u64)(unsigned long)&more);
 		fan = p1 == 0 ? speed * 100 / 255 : -1;
 	}
-	say(c, "211 cpu=%u rsx=%u fan=%d mode=%u", cpu >> 24, rsx >> 24, fan, vshmain_get_running_mode());
+	say(c, "211 cpu=%u rsx=%u fan=%d mode=%u policy=%u", cpu >> 24, rsx >> 24, fan, vshmain_get_running_mode(), fan < 0 ? 0 : mode);
+}
+
+/* Cobra's own fan control: it keeps the chips at most this warm, and at 80 degrees goes to full speed whatever
+ * was asked for. "auto" gives the fan back to the PS3. A fixed speed is not offered: too low a one kills a PS3. */
+static void do_fan(session *c, const char *what)
+{
+	static const char *const targets[] = { "auto", "60", "65", "70", "75" };
+	u8 status = 0, mode = 0, speed = 0, more = 0;
+	u32 i;
+
+	for (i = 0; i < 5 && strcmp(what, targets[i]) != 0; i++)
+		;
+	if (i == 5) {
+		say(c, "501 auto, 60, 65, 70 or 75");
+		return;
+	}
+	{ lv2syscall3(8, 0x7777, 0x2235, i + 1); (void)p1; }
+	sysUsleep(200 * 1000);
+	/* What Cobra answers says nothing; the PS3 itself says who has the fan: 1 is the PS3, 2 a program. */
+	lv2syscall5(409, 0, (u64)(unsigned long)&status, (u64)(unsigned long)&mode, (u64)(unsigned long)&speed, (u64)(unsigned long)&more);
+	if (p1 == 0 && mode == (i ? 2 : 1))
+		say(c, "200 %s", targets[i]);
+	else
+		say(c, "550 This PS3 does not let PS3Upload set its fan (Cobra 8.4 or newer can)");
+}
+
+/* ---- installing a package ------------------------------------------------------------------------ */
+
+/* The XMB installs a package itself when it is asked the way webMAN MOD and PS3HEN do it: its part for games
+ * (game_ext_plugin) is loaded, and in the function it calls then, told to show its page and install. */
+#ifdef SHIM_H
+u64 fake_xmb_call(u32 interface, int entry, u64 a, u64 b, u64 c);
+#define xmb_call fake_xmb_call
+#define CALLBACK(f) ((u64)(uintptr_t)(f))
+#else
+#include <ppu-asm.h>
+u64 vsh_call(u32 function, u64 a, u64 b, u64 c);
+#define CALLBACK(f) __get_opd32(f)
+static u64 xmb_call(u32 interface, int entry, u64 a, u64 b, u64 c)
+{
+	return vsh_call(((const u32 *)(unsigned long)interface)[entry], a, b, c);
+}
+#endif
+#define XMB_LOAD_PLUGIN 3 /* of xmb_plugin's "XMM0" */
+#define GAME_EXT 0x16
+#define GAME_EXT_LOAD_PAGE 0 /* of game_ext_plugin's 1 */
+#define GAME_EXT_INSTALL 34
+
+static char package[PATH_SIZE] __attribute__((aligned(16)));
+static volatile s32 installing;
+
+/* On the XMB's own thread. */
+static void install_now(void)
+{
+	u32 plugin = paf_view_find("game_ext_plugin");
+	u32 interface = plugin ? paf_plugin_get_interface(plugin, 1) : 0;
+
+	if (interface) {
+		xmb_call(interface, GAME_EXT_LOAD_PAGE, 0, 0, 0);
+		xmb_call(interface, GAME_EXT_INSTALL, COBRA_PTR(package), 0, 0);
+	}
+	installing = 0;
+}
+
+static void do_install(session *c)
+{
+	u32 length = strlen(c->path), xmb, interface;
+	sysFSStat st;
+
+	if (length < 5 || strcasecmp(c->path + length - 4, ".pkg") != 0 || sysLv2FsStat(c->path, &st) != 0) {
+		say(c, "550 This is not a package on the PS3");
+		return;
+	}
+	if (vshmain_get_running_mode() != VSH_RUNNING_XMB || !paf_view_find("explore_plugin")) {
+		say(c, "550 The PS3 is not in its menu");
+		return;
+	}
+	/* "game_plugin" is there while the PS3 installs something. */
+	if (installing || paf_view_find("game_plugin")) {
+		say(c, "550 The PS3 installs something already");
+		return;
+	}
+	xmb = paf_view_find("xmb_plugin");
+	interface = xmb ? paf_plugin_get_interface(xmb, 0x584D4D30) : 0;
+	if (!interface) {
+		say(c, "550 The PS3's menu does not offer this");
+		return;
+	}
+	installing = 1;
+	strcpy(package, c->path);
+	xmb_call(interface, XMB_LOAD_PLUGIN, GAME_EXT, CALLBACK(install_now), 0);
+	for (length = 0; length < 50 && installing; length++)
+		sysUsleep(100 * 1000);
+	if (installing) {
+		installing = 0;
+		say(c, "550 The PS3's menu did not answer");
+	} else
+		say(c, "200 OK");
 }
 
 static void do_power(session *c, const char *what)
@@ -655,6 +753,8 @@ static int command(session *c)
 		do_plugin(c, PLAY, rest);
 	} else if (IS("XRUN")) {
 		do_plugin(c, RUN, rest);
+	} else if (IS("XFAN")) {
+		do_fan(c, rest);
 	} else if (IS("XBOOT")) {
 		do_boot(c, rest);
 	} else if (!*rest) {
@@ -675,6 +775,8 @@ static int command(session *c)
 			say(c, "213 %s", number(st.st_size, digits));
 		else
 			say(c, "550 This is not a file");
+	} else if (IS("XINSTALL")) {
+		do_install(c);
 	} else if (IS("STOR")) {
 		do_stor(c);
 	} else if (IS("RETR")) {

@@ -7,6 +7,7 @@ pub mod helper;
 pub mod inbox;
 pub mod install;
 pub mod jobs;
+pub mod library;
 pub mod log;
 pub mod mcp;
 pub mod play;

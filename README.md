@@ -17,13 +17,14 @@ Android, iPhone and iPad, and as a Docker image for a home server.
   is only replaced once the new one is complete
 - Installs packages from the computer: a game is unpacked while it is sent, so the PS3 needs no room for
   the package itself. One short step is left on the PS3, so that it lists the game
+- Lists the games and saves on the PS3 with their pictures; backs saves up and puts them back
 - Browses the PS3's drives: new folder, rename, delete, copy to your computer
 - Controls the PS3 from the computer, with a controller, the keyboard or buttons on the screen
 - Shows the PS3's menu here while you control it. Slower than Remote Play and without sound, and not in games
 - Or shows picture and sound through the PS3's own Remote Play, when a PSP, PS Vita or phone was paired with that
   PS3 before
 - Can start with the PS3, and turns that off by itself when a start goes wrong
-- Shows temperatures, fan and free space; restarts the PS3 or turns it off
+- Shows temperatures, fan and free space; can keep the PS3 below a temperature (recent Cobra); restarts the PS3 or turns it off
 - Runs a plugin (.sprx) of yours on the PS3
 - Lets an AI assistant on your computer work with the PS3 (MCP, at `http://127.0.0.1:19510/mcp`)
 - Saves a bug report without addresses and passwords, and says when there is a newer version

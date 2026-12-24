@@ -27,12 +27,14 @@ use crate::play;
 use crate::store::{ftp_port, helper_port, http_port, loader_port, Console, Consoles};
 use crate::transfer::{address, connect};
 use crate::walk;
-use crate::{inbox, log, mcp, report};
+use crate::{inbox, library, log, mcp, report};
 
 #[derive(Clone)]
 struct App {
     consoles: Arc<Consoles>,
     queue: Arc<Queue>,
+    /// One picture at a time: a PS3 has few connections to give.
+    pictures: Arc<tokio::sync::Semaphore>,
 }
 
 pub struct ApiError(StatusCode, String);
@@ -87,7 +89,7 @@ impl From<Refused> for ApiError {
 }
 
 pub fn router(consoles: Arc<Consoles>, queue: Arc<Queue>, access: Access) -> Router {
-    let app = App { consoles, queue };
+    let app = App { consoles, queue, pictures: Arc::new(tokio::sync::Semaphore::new(1)) };
     let api = Router::new()
         .route("/version", get(version))
         .route("/discover", post(find))
@@ -103,6 +105,11 @@ pub fn router(consoles: Arc<Consoles>, queue: Arc<Queue>, access: Access) -> Rou
         .route("/consoles/{id}/power", post(power))
         .route("/consoles/{id}/boot", post(boot))
         .route("/consoles/{id}/run", post(run_plugin))
+        .route("/consoles/{id}/fan", post(fan))
+        .route("/consoles/{id}/games", get(games))
+        .route("/consoles/{id}/saves", get(saves))
+        .route("/consoles/{id}/saves/restore", post(save_restore))
+        .route("/consoles/{id}/picture", get(picture))
         .route("/consoles/{id}/play", get(play_here))
         .route("/local", get(local))
         .route("/inbox", post(inbox_add))
@@ -625,6 +632,28 @@ async fn boot(
 }
 
 #[derive(Deserialize)]
+struct FanInput {
+    /// The warmest the chips should get, in degrees; nothing: the PS3 decides by itself again.
+    target: Option<u8>,
+}
+
+async fn fan(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Json(input): Json<FanInput>,
+) -> Api<Value> {
+    let what = match input.target {
+        None => "auto".to_string(),
+        Some(t @ (60 | 65 | 70 | 75)) => t.to_string(),
+        Some(_) => return Err(bad("The PS3 knows 60, 65, 70 and 75 degrees")),
+    };
+    let mut ftp = our_helper(&reach(&app, &id)?).await?.ok_or_else(|| bad(NEEDS_HELPER))?;
+    ftp.ask(&format!("XFAN {what}")).await?;
+    ftp.quit().await;
+    Ok(Json(json!({ "target": input.target })))
+}
+
+#[derive(Deserialize)]
 struct RunInput {
     /// A `.sprx` on this computer; nothing: stop the one that runs.
     path: Option<String>,
@@ -735,6 +764,69 @@ async fn power(
     }
     result?;
     Ok(Json(json!({})))
+}
+
+// ---- games and saves ---------------------------------------------------------------------------
+
+async fn games(State(app): State<App>, Path(id): Path<String>) -> Api<Vec<library::Game>> {
+    let mut ftp = connect(&reach(&app, &id)?).await?;
+    let games = library::games(&mut ftp).await?;
+    ftp.quit().await;
+    Ok(Json(games))
+}
+
+async fn saves(State(app): State<App>, Path(id): Path<String>) -> Api<Value> {
+    let mut ftp = connect(&reach(&app, &id)?).await?;
+    let (users, saves) = library::saves(&mut ftp).await?;
+    ftp.quit().await;
+    Ok(Json(json!({ "users": users, "saves": saves })))
+}
+
+async fn picture(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Query(q): Query<PathQuery>,
+) -> Result<Response, ApiError> {
+    let folder = paths::clean(q.path.as_deref().unwrap_or_default())?;
+    if !library::has_picture(&folder) {
+        return Err(bad("This is not a game or a save"));
+    }
+    let c = reach(&app, &id)?;
+    let _turn = app.pictures.acquire().await.map_err(bad)?;
+    let mut ftp = connect(&c).await?;
+    let picture = library::picture(&mut ftp, &folder).await?;
+    ftp.quit().await;
+    let Some(picture) = picture else { return Ok(StatusCode::NOT_FOUND.into_response()) };
+    let headers =
+        [(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "private, max-age=86400")];
+    Ok((headers, picture).into_response())
+}
+
+#[derive(Deserialize)]
+struct RestoreInput {
+    /// A backup's folder on this computer.
+    source: String,
+    user: String,
+}
+
+/// Puts a backup back. The save that is there now is moved aside on the PS3 first.
+async fn save_restore(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Json(input): Json<RestoreInput>,
+) -> Api<Value> {
+    let c = reach(&app, &id)?;
+    let source = PathBuf::from(&input.source);
+    if !source.is_absolute() {
+        return Err(bad("This is not a full path"));
+    }
+    let name = library::backup_name(&source).map_err(bad)?;
+    let mut ftp = connect(&c).await?;
+    let room = library::make_room(&mut ftp, &input.user, &name, now_ms()).await;
+    let (dest, kept) = room.map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e))?;
+    ftp.quit().await;
+    let job = app.queue.add(Kind::Upload, id, input.source, dest, Options::default());
+    Ok(Json(json!({ "transfer": job, "kept": kept })))
 }
 
 // ---- files here --------------------------------------------------------------------------------

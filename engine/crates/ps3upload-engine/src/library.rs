@@ -1,0 +1,195 @@
+//! The games and the saves on the PS3, told by their PARAM.SFO files.
+
+use std::path::Path;
+
+use ps3upload_core::ftp::{Entry, Ftp, FtpError};
+use ps3upload_core::paths;
+use ps3upload_core::pkg::sfo_text;
+use serde::Serialize;
+
+pub const GAMES: &str = "/dev_hdd0/game";
+const HOME: &str = "/dev_hdd0/home";
+const SFO: u64 = 64 * 1024;
+const PICTURE: u64 = 4 << 20;
+/// Where a save goes that a backup takes the place of.
+const ASIDE: &str = "/dev_hdd0/tmp/ps3upload/saves";
+
+#[derive(Debug, Serialize)]
+pub struct Game {
+    pub path: String,
+    /// The folder's name: BLUS30000, NPUB30000, ...
+    pub id: String,
+    pub title: String,
+    pub version: Option<String>,
+    /// `game`, `app`, `data` (an update or what a disc game installed) or `other`.
+    pub kind: &'static str,
+    pub modified: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Save {
+    pub path: String,
+    pub user: String,
+    pub name: String,
+    pub title: String,
+    pub detail: Option<String>,
+    pub modified: String,
+}
+
+/// A whole file that should be small; `None` when it is not there or not small.
+async fn small(ftp: &mut Ftp, path: &str, most: u64) -> Result<Option<Vec<u8>>, FtpError> {
+    let Some(size) = ftp.size(path).await?.filter(|s| (1..=most).contains(s)) else {
+        return Ok(None);
+    };
+    let mut down = ftp.retrieve(path, 0).await?;
+    let (mut all, mut part) = (Vec::with_capacity(size as usize), [0; 8192]);
+    loop {
+        match down.read(&mut part).await? {
+            0 => break,
+            n if (all.len() + n) as u64 > most => break,
+            n => all.extend(&part[..n]),
+        }
+    }
+    down.finish().await?;
+    Ok(Some(all))
+}
+
+async fn folders(ftp: &mut Ftp, path: &str) -> Result<Vec<Entry>, FtpError> {
+    let entries = ftp.list(path).await?.map(|l| l.entries).unwrap_or_default();
+    Ok(entries.into_iter().filter(|e| e.dir).collect())
+}
+
+/// One line: titles may have line breaks.
+fn line(sfo: &[u8], key: &str) -> Option<String> {
+    let text = sfo_text(sfo, key)?;
+    Some(text.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|t| !t.is_empty())
+}
+
+pub async fn games(ftp: &mut Ftp) -> Result<Vec<Game>, FtpError> {
+    let mut games = Vec::new();
+    for entry in folders(ftp, GAMES).await? {
+        let path = paths::join(GAMES, &entry.name);
+        let sfo = small(ftp, &paths::join(&path, "PARAM.SFO"), SFO).await?.unwrap_or_default();
+        let kind = match sfo_text(&sfo, "CATEGORY").as_deref() {
+            Some("HG" | "DG" | "1P" | "2P" | "2G" | "PP" | "MN" | "PE") => "game",
+            Some("AP" | "AM" | "AV" | "AT" | "HM" | "CB" | "BV" | "WT") => "app",
+            Some("GD") => "data",
+            _ => "other",
+        };
+        games.push(Game {
+            title: line(&sfo, "TITLE").unwrap_or_else(|| entry.name.clone()),
+            version: line(&sfo, "APP_VER").or_else(|| line(&sfo, "VERSION")),
+            id: entry.name,
+            modified: entry.modified,
+            path,
+            kind,
+        });
+    }
+    games.sort_by_cached_key(|g| (g.title.to_lowercase(), g.id.clone()));
+    Ok(games)
+}
+
+fn saves_of(user: &str) -> String {
+    format!("{HOME}/{user}/savedata")
+}
+
+fn is_user(name: &str) -> bool {
+    name.len() == 8 && name.bytes().all(|b| b.is_ascii_digit())
+}
+
+pub async fn saves(ftp: &mut Ftp) -> Result<(Vec<String>, Vec<Save>), FtpError> {
+    let users = folders(ftp, HOME).await?.into_iter().map(|e| e.name).filter(|n| is_user(n));
+    let mut users: Vec<String> = users.collect();
+    users.sort();
+    let mut saves = Vec::new();
+    for user in &users {
+        for entry in folders(ftp, &saves_of(user)).await? {
+            let path = paths::join(&saves_of(user), &entry.name);
+            let sfo = small(ftp, &paths::join(&path, "PARAM.SFO"), SFO).await?.unwrap_or_default();
+            saves.push(Save {
+                title: line(&sfo, "TITLE").unwrap_or_else(|| entry.name.clone()),
+                detail: line(&sfo, "SUB_TITLE").or_else(|| line(&sfo, "DETAIL")),
+                user: user.clone(),
+                name: entry.name,
+                modified: entry.modified,
+                path,
+            });
+        }
+    }
+    saves.sort_by_cached_key(|s| (s.title.to_lowercase(), s.name.clone()));
+    Ok((users, saves))
+}
+
+/// The picture of a game or save: `folder` is one of the paths above.
+pub async fn picture(ftp: &mut Ftp, folder: &str) -> Result<Option<Vec<u8>>, FtpError> {
+    let picture = small(ftp, &paths::join(folder, "ICON0.PNG"), PICTURE).await?;
+    Ok(picture.filter(|p| p.starts_with(b"\x89PNG\r\n\x1a\n")))
+}
+
+pub fn has_picture(folder: &str) -> bool {
+    let parts: Vec<&str> = folder.split('/').skip(1).collect();
+    match parts.as_slice() {
+        ["dev_hdd0", "game", _] => true,
+        ["dev_hdd0", "home", user, "savedata", _] => is_user(user),
+        _ => false,
+    }
+}
+
+/// The name of the save that this folder here holds a backup of.
+pub fn backup_name(folder: &Path) -> Result<String, String> {
+    let wrong = "This folder is not a backup of a save";
+    let sfo = std::fs::read(folder.join("PARAM.SFO")).map_err(|_| wrong.to_string())?;
+    if sfo_text(&sfo, "CATEGORY").as_deref() != Some("SD") {
+        return Err(wrong.into());
+    }
+    // A second copy here is "NAME (2)"; the save knows its own name.
+    let name = sfo_text(&sfo, "SAVEDATA_DIRECTORY")
+        .or_else(|| Some(folder.file_name()?.to_str()?.to_string()))
+        .filter(|n| {
+            n.len() <= 31 && n.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+        });
+    name.ok_or_else(|| wrong.into())
+}
+
+/// Makes room for a backup: the save that is there now is moved aside, not deleted. Answers where the backup
+/// goes, and where the old one is.
+pub async fn make_room(
+    ftp: &mut Ftp,
+    user: &str,
+    name: &str,
+    now: u64,
+) -> Result<(String, Option<String>), String> {
+    let folder = saves_of(user);
+    if !is_user(user) || !ftp.is_dir(&folder).await.map_err(|e| e.to_string())? {
+        return Err("There is no such user on the PS3".into());
+    }
+    let to = paths::join(&folder, name);
+    if !ftp.is_dir(&to).await.map_err(|e| e.to_string())? {
+        return Ok((to, None));
+    }
+    let aside = format!("{ASIDE}/{user}-{now}-{name}");
+    let mut part = String::new();
+    for name in ASIDE[1..].split('/') {
+        part = format!("{part}/{name}");
+        if part != "/dev_hdd0" {
+            ftp.make_dir(&part).await.map_err(|e| e.to_string())?;
+        }
+    }
+    ftp.rename(&to, &aside).await.map_err(|e| e.to_string())?;
+    Ok((to, Some(aside)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_pictures_of_games_and_saves() {
+        for ok in ["/dev_hdd0/game/NPUB30000", "/dev_hdd0/home/00000001/savedata/BLUS30000-SAVE"] {
+            assert!(has_picture(ok), "{ok}");
+        }
+        for no in ["/dev_hdd0/game", "/dev_hdd0/home/1/savedata/A", "/dev_flash/vsh/x", "/", ""] {
+            assert!(!has_picture(no), "{no}");
+        }
+    }
+}

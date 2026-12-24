@@ -48,6 +48,8 @@ pub struct Sensors {
     pub cpu_c: Option<u8>,
     pub rsx_c: Option<u8>,
     pub fan_percent: Option<u8>,
+    /// A program has the fan, not the PS3 itself. `None`: cannot be told.
+    pub fan_taken: Option<bool>,
 }
 
 #[derive(Debug, Clone)]
@@ -176,7 +178,12 @@ pub fn parse_helper_info(text: &str) -> Sensors {
         text.split(' ').find_map(|f| f.strip_prefix(key)?.strip_prefix('=')?.parse::<u8>().ok())
     };
     let warm = |v: Option<u8>| v.filter(|v| *v > 0);
-    Sensors { cpu_c: warm(number("cpu")), rsx_c: warm(number("rsx")), fan_percent: number("fan") }
+    Sensors {
+        cpu_c: warm(number("cpu")),
+        rsx_c: warm(number("rsx")),
+        fan_percent: number("fan"),
+        fan_taken: number("policy").filter(|p| *p > 0).map(|p| p != 1),
+    }
 }
 
 /// Reads `CPU: 52°C  RSX: 55°C  FAN: 40%`, and the shorter `CPU: 52C | RSX: 55C` that ends an FTP
@@ -193,6 +200,7 @@ pub fn parse_sensors(text: &str) -> Sensors {
         cpu_c: warm(number("CPU:")),
         rsx_c: warm(number("RSX:")),
         fan_percent: number("FAN:"),
+        fan_taken: None,
     }
 }
 
@@ -212,7 +220,9 @@ mod tests {
     #[test]
     fn reads_the_helpers_line() {
         let s = parse_helper_info("cpu=61 rsx=0 fan=-1 mode=0");
-        assert_eq!((s.cpu_c, s.rsx_c, s.fan_percent), (Some(61), None, None));
+        assert_eq!((s.cpu_c, s.rsx_c, s.fan_percent, s.fan_taken), (Some(61), None, None, None));
+        assert_eq!(parse_helper_info("fan=38 mode=0 policy=2").fan_taken, Some(true));
+        assert_eq!(parse_helper_info("fan=38 mode=0 policy=1").fan_taken, Some(false));
     }
 
     #[test]

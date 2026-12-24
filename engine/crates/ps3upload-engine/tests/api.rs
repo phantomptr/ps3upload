@@ -279,3 +279,114 @@ async fn handed_over_and_forgotten() {
     inbox::forget(&queue.inbox(), own.to_str().unwrap());
     assert!(own.exists());
 }
+
+/// A PARAM.SFO with these texts.
+fn sfo(texts: &[(&str, &str)]) -> Vec<u8> {
+    let (mut rows, mut keys, mut values) = (vec![], vec![], vec![]);
+    for (key, value) in texts {
+        rows.extend((keys.len() as u16).to_le_bytes());
+        rows.extend([4, 2]);
+        rows.extend((value.len() as u32 + 1).to_le_bytes());
+        rows.extend((value.len() as u32 + 1).to_le_bytes());
+        rows.extend((values.len() as u32).to_le_bytes());
+        keys.extend([key.as_bytes(), b"\0"].concat());
+        values.extend([value.as_bytes(), b"\0"].concat());
+    }
+    let (at, n) = (20 + rows.len() as u32, texts.len() as u32);
+    let head = [at, at + keys.len() as u32, n].map(u32::to_le_bytes).concat();
+    [b"\0PSF\x01\x01\0\0", &head[..], &rows, &keys, &values].concat()
+}
+
+#[tokio::test]
+async fn games_and_saves() {
+    let (dir, ps3, at) = start().await;
+    let hdd = dir.path().join("ps3/dev_hdd0");
+    let put = |path: &str, content: &[u8]| {
+        let path = hdd.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, content).unwrap();
+    };
+    let png = b"\x89PNG\r\n\x1a\nrest";
+    put(
+        "game/NPUB30000/PARAM.SFO",
+        &sfo(&[("CATEGORY", "HG"), ("TITLE", "Zed\nGame"), ("VERSION", "01.00")]),
+    );
+    put("game/NPUB30000/ICON0.PNG", png);
+    put(
+        "game/BLUS30000/PARAM.SFO",
+        &sfo(&[("APP_VER", "01.02"), ("CATEGORY", "GD"), ("TITLE", "A Disc")]),
+    );
+    put("game/BLUS30000/ICON0.PNG", b"not a picture");
+    put("game/NOTHING/x", b"");
+    let save = sfo(&[
+        ("CATEGORY", "SD"),
+        ("SAVEDATA_DIRECTORY", "BLUS30000-1"),
+        ("SUB_TITLE", "Level 2"),
+        ("TITLE", "A Disc"),
+    ]);
+    put("home/00000001/savedata/BLUS30000-1/PARAM.SFO", &save);
+    put("home/00000001/savedata/BLUS30000-1/DATA", b"now");
+    put("home/00000002/savedata/.keep", b"");
+
+    let input =
+        json!({ "host": "127.0.0.1", "ftp_port": ps3.ftp.port(), "http_port": ps3.http.port() });
+    let id = json(at, "POST /api/consoles", Some(input)).await["id"].as_str().unwrap().to_string();
+    let base = format!("/api/consoles/{id}");
+    let games = json(at, &format!("GET {base}/games"), None).await;
+    let short: Vec<_> = games
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| (g["title"].clone(), g["kind"].clone(), g["version"].clone()))
+        .collect();
+    for want in [
+        ("A Disc", "data", json!("01.02")),
+        ("NOTHING", "other", Value::Null),
+        ("Zed Game", "game", json!("01.00")),
+    ] {
+        assert!(
+            short.contains(&(json!(want.0), json!(want.1), want.2.clone())),
+            "{want:?} in {short:?}"
+        );
+    }
+    let get =
+        async |path: &str| ask(at, &format!("GET {base}/picture?path={path}"), "", None).await.0;
+    assert_eq!(get("/dev_hdd0/game/BLUS30000").await, 404);
+    assert_eq!(get("/dev_hdd0/game/NOTHING").await, 404);
+    assert_eq!(get("/dev_hdd0/packages").await, 400);
+
+    let list = json(at, &format!("GET {base}/saves"), None).await;
+    assert_eq!(list["users"], json!(["00000001", "00000002"]));
+    assert_eq!(
+        (&list["saves"][0]["title"], &list["saves"][0]["detail"]),
+        (&json!("A Disc"), &json!("Level 2"))
+    );
+
+    // A backup under another name goes back under its own, and what was there stays on the PS3.
+    let backup = dir.path().join("BLUS30000-1 (2)");
+    std::fs::create_dir(&backup).unwrap();
+    let source = backup.to_str().unwrap();
+    let restore = async |user: &str| {
+        let body = json!({ "source": source, "user": user });
+        ask(at, &format!("POST {base}/saves/restore"), "", Some(body)).await
+    };
+    assert_eq!(restore("00000001").await.0, 400, "no backup in it");
+    std::fs::write(backup.join("PARAM.SFO"), &save).unwrap();
+    std::fs::write(backup.join("DATA"), "before").unwrap();
+    for no in ["00000009", "../x", ""] {
+        assert_eq!(restore(no).await.0, 502, "{no}");
+    }
+    let (code, text) = restore("00000001").await;
+    assert_eq!(code, 200, "{text}");
+    let kept = serde_json::from_str::<Value>(&text).unwrap()["kept"].as_str().unwrap().to_string();
+    for _ in 0..200 {
+        if json(at, "GET /api/transfers", None).await[0]["status"] == "done" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let read =
+        |path: &str| std::fs::read_to_string(dir.path().join("ps3").join(&path[1..])).unwrap();
+    assert_eq!(read("/dev_hdd0/home/00000001/savedata/BLUS30000-1/DATA"), "before");
+    assert_eq!(read(&format!("{kept}/DATA")), "now");
+}

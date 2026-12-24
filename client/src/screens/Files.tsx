@@ -15,7 +15,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Console, errorText, type RemoteEntry, type RemoteFolder } from "../api";
 import { isPackage, join, size, stamp } from "../format";
-import { LocalPicker } from "../LocalPicker";
+import { FolderDialog } from "../FolderDialog";
 import { SendDialog } from "../SendDialog";
 import { t } from "../strings";
 import {
@@ -242,7 +242,7 @@ export function Files({
         />
       )}
       {open?.what === "copy" && (
-        <CopyDialog
+        <FolderDialog
           onClose={close}
           onFolder={async (into) => {
             await api.fetch(console.id, join(path, open.entry.name), into);
@@ -335,39 +335,6 @@ function NameDialog({
           onChange={(e) => setName(e.target.value)}
         />
       </form>
-      <ActionError text={error} />
-    </Dialog>
-  );
-}
-
-function CopyDialog({
-  onFolder,
-  onClose,
-}: {
-  onFolder: (path: string) => Promise<unknown>;
-  onClose: () => void;
-}) {
-  const [into, setInto] = useState<string | null>(null);
-  const { busy, error, run } = useAction();
-  return (
-    <Dialog
-      title={t("choose_folder")}
-      onClose={onClose}
-      footer={
-        <>
-          <Button onClick={onClose}>{t("cancel")}</Button>
-          <Button
-            look="primary"
-            busy={busy}
-            disabled={!into}
-            onClick={() => run(() => onFolder(into!))}
-          >
-            {t("choose_this")}
-          </Button>
-        </>
-      }
-    >
-      <LocalPicker onFolder={setInto} />
       <ActionError text={error} />
     </Dialog>
   );

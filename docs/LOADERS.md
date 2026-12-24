@@ -182,3 +182,24 @@ The compiler makes an ELF (64-bit, big-endian PowerPC). The PS3 starts it as a S
 in a signed container (it begins with `SCE\0`); a plugin is a PRX in the same container, a SPRX. The SDK
 makes both on the computer (`make_self`, `make_sprx`). A loader of ours could take a plain ELF by
 signing it on the computer first.
+
+## Found on 2026-12-24, second look (sources, nothing tried on a PS3)
+
+- **Installing with nothing left to do on the PS3** (`XINSTALL`, helper 0.0.5): webMAN MOD and PS3HEN's own plugin
+  (`henplugin/main.c`) load `game_ext_plugin` (0x16) through `xmb_plugin`'s `XMM0` interface, entry 3, and in the
+  function it calls back use its interface 1: entry 0 (the page), then entry 34 (install this path). Built that way,
+  tested on the computer with a pretend XMB. The engine uses it only with `PS3UPLOAD_INSTALL_BY_ITSELF=1`, and falls
+  back to the waiting task when the PS3 refuses. Turn it on for everybody once it was seen to work.
+- **Fan** (`XFAN`): Cobra's PS3MAPI 0x2235 with 2 to 5 keeps 60, 65, 70 or 75 degrees, never under 33 % and at 97 %
+  from 80 degrees on; 1 gives the fan back to the PS3 (`fan_control.c`). HEN has nothing like it.
+- **Picture of a running game**: webMAN's own screenshots stop at games too. What works there is the PS3's recorder
+  (`rec_plugin`, up to 720p at 30, also as MJPEG). To try by hand: record to the drive and read the file while it
+  grows. Reading video memory is slow by nature (about 16 MB/s is the published figure): the menu's picture can give 17
+  a second at best.
+- **Remote Play of games**: PS3HEN patches the three parts that refuse most games (`modulespatch.c`); Cobra 8.5 has
+  no such patch. Somebody else's test shows a forced game coming as MPEG-4 with ATRAC3 sound, which `premo.rs` cannot
+  play: decoders first.
+- **RPCS3** runs signed `.sprx` files and the PS3's menu, but not Cobra's calls: good for trying install tasks
+  (`/dev_hdd0/vsh/game_pkg`), not the loader.
+- **Pairing** has functions of its own in the PS3's menu (`savePremoPSPInformation`, xsetting 0xCE27E884). They would
+  not clash with its own writes; the layout of what they take is not known.

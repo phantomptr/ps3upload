@@ -7,6 +7,49 @@ import { ActionError, Button, Card, Check, Confirm, Metric, Notice, Page, useAct
 
 const degrees = (n: number | null) => (n === null ? "–" : `${n} °C`);
 
+const TARGETS = [60, 65, 70, 75];
+
+function FanTarget({ console, live, taken }: { console: Console; live: Live; taken: boolean }) {
+  const { run, busy, error } = useAction();
+  // The PS3 tells who has the fan, not which target it follows.
+  const [chosen, setChosen] = useState<number | null>(null);
+  const value = !taken ? "auto" : (chosen ?? "other");
+  return (
+    <div className="py-2">
+      <label className="flex items-center justify-between gap-3">
+        <span className="text-(--muted)">{t("fan_target")}</span>
+        <select
+          className="field w-44"
+          value={value}
+          disabled={busy || !!live.problem}
+          onChange={(e) => {
+            const target = e.target.value === "auto" ? null : Number(e.target.value);
+            void run(async () => {
+              await api.fan(console.id, target);
+              setChosen(target);
+              live.change({ sensors: { ...live.status!.sensors, fan_taken: target !== null } });
+            });
+          }}
+        >
+          <option value="auto">{t("fan_auto")}</option>
+          {value === "other" && (
+            <option value="other" disabled>
+              {t("fan_other")}
+            </option>
+          )}
+          {TARGETS.map((degrees) => (
+            <option key={degrees} value={degrees}>
+              {t("fan_degrees", { degrees })}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p className="mt-1 text-xs text-(--muted)">{t("fan_hint")}</p>
+      <ActionError text={error} />
+    </div>
+  );
+}
+
 export function ConsoleScreen({ console, live }: { console: Console; live: Live }) {
   const { status, problem } = live;
   const [ask, setAsk] = useState<"restart" | "shutdown" | null>(null);
@@ -30,6 +73,9 @@ export function ConsoleScreen({ console, live }: { console: Console; live: Live 
             label={t("fan")}
             value={status?.sensors.fan_percent == null ? "–" : `${status.sensors.fan_percent} %`}
           />
+          {status?.sensors.fan_taken != null && (
+            <FanTarget console={console} live={live} taken={status.sensors.fan_taken} />
+          )}
           <Metric label={t("firmware")} value={status?.firmware} />
           <Metric label={t("uptime")} value={status?.uptime} />
           <Metric label={t("total_time")} value={status?.runtime} />
