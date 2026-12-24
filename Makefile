@@ -7,6 +7,7 @@ check: ## Everything CI checks
 
 test-scripts: ## The scripts' tests, and one version everywhere
 	node --test scripts/issue-evidence.test.mjs
+	python3 scripts/release/verify-ios-ipa.py --self-test
 	python3 scripts/update-version.py --check
 
 security: ## Known holes in what we use, licenses, pinned actions, secrets in the history

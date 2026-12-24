@@ -1,0 +1,12 @@
+# For engine/Dockerfile, which builds from the repo root: only what it uses.
+*
+!LICENSE
+!engine
+!client
+!ps3/dist
+**/target
+**/node_modules
+client/dist
+client/src-tauri
+**/.DS_Store
+**/.env*

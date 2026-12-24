@@ -14,4 +14,5 @@ The first version. **Not tested on a real PS3 yet.**
 - Control the PS3 from the computer and see its menu here, or use the PS3's own Remote Play with a device you paired
   before.
 - PS3Upload can start with the PS3, and turns that off by itself when a start goes wrong.
+- Runs on Windows, macOS, Linux (also on ARM), Android, iPhone and iPad, and in a browser from a home server (Docker).
 - Works with custom firmware (Cobra) and PS3HEN. webMAN MOD is not needed.

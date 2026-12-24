@@ -1,13 +1,14 @@
 //! The HTTP API the app uses, on this computer only.
 
+use std::net::SocketAddr;
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use axum::body::Body;
 use axum::extract::ws::WebSocketUpgrade;
-use axum::extract::{Path, Query, Request, State};
-use axum::http::{header, HeaderMap, HeaderValue, StatusCode, Uri};
+use axum::extract::{ConnectInfo, Path, Query, Request, State};
+use axum::http::{header, HeaderValue, StatusCode, Uri};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post};
@@ -19,13 +20,14 @@ use ps3upload_core::{discover, ftp::Ftp};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use crate::access::Access;
 use crate::helper;
 use crate::jobs::{now_ms, Kind, Options, Queue, Refused, View};
 use crate::play;
 use crate::store::{ftp_port, helper_port, http_port, loader_port, Console, Consoles};
 use crate::transfer::{address, connect};
 use crate::walk;
-use crate::{log, mcp, report};
+use crate::{inbox, log, mcp, report};
 
 #[derive(Clone)]
 struct App {
@@ -84,7 +86,7 @@ impl From<Refused> for ApiError {
     }
 }
 
-pub fn router(consoles: Arc<Consoles>, queue: Arc<Queue>) -> Router {
+pub fn router(consoles: Arc<Consoles>, queue: Arc<Queue>, access: Access) -> Router {
     let app = App { consoles, queue };
     let api = Router::new()
         .route("/version", get(version))
@@ -103,6 +105,7 @@ pub fn router(consoles: Arc<Consoles>, queue: Arc<Queue>) -> Router {
         .route("/consoles/{id}/run", post(run_plugin))
         .route("/consoles/{id}/play", get(play_here))
         .route("/local", get(local))
+        .route("/inbox", post(inbox_add))
         .route("/report", post(bug_report))
         .route("/transfers", get(transfers).post(transfer_add))
         .route("/transfers/{id}", axum::routing::delete(transfer_remove))
@@ -112,7 +115,7 @@ pub fn router(consoles: Arc<Consoles>, queue: Arc<Queue>) -> Router {
         .route("/mcp", post(for_assistants).fallback(only_post))
         .nest("/api", api.clone())
         .fallback(page)
-        .layer(middleware::from_fn(guard))
+        .layer(middleware::from_fn_with_state(Arc::new(access), guard))
         .layer(axum::Extension(Tools(api.with_state(app.clone()))))
         .with_state(app)
 }
@@ -135,19 +138,24 @@ async fn only_post() -> StatusCode {
 
 // ---- who may ask -------------------------------------------------------------------------------
 
-/// Any web page open in a browser here can send requests to 127.0.0.1. So:
-///
-/// - `Host` must be this computer: a page elsewhere that points its own name at 127.0.0.1 (DNS
-///   rebinding) still sends its own name.
-/// - `Origin`, which browsers add to everything that changes something, must be this same page.
-/// - `Sec-Fetch-Site` stops other sites' plain GETs, such as an `<img>` pointing here.
-async fn guard(request: Request, next: Next) -> Response {
+/// Any web page open in a browser here can send requests to 127.0.0.1. So `Host` and `Origin` must
+/// be this page's own (`access.rs`), and `Sec-Fetch-Site` stops other sites' plain GETs, such as an
+/// `<img>` pointing here.
+async fn guard(State(access): State<Arc<Access>>, request: Request, next: Next) -> Response {
     let headers = request.headers();
     let cross = headers.get("sec-fetch-site").is_some_and(|s| s == "cross-site");
     let path = request.uri().path();
     let api = path.starts_with("/api/") || path == "/mcp";
-    if !is_own_page(headers) || (api && cross) {
-        return ApiError(StatusCode::FORBIDDEN, "Only the app on this computer may do this".into())
+    let from = request.extensions().get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip());
+    if let Some(ip) = from.filter(|ip| !access.lets_in(*ip)) {
+        let why = format!(
+            "{} may not use this PS3Upload. Whoever runs it can add the address to PS3UPLOAD_ALLOW_IP",
+            ip.to_canonical()
+        );
+        return ApiError(StatusCode::FORBIDDEN, why).into_response();
+    }
+    if from.is_none() || !access.is_own_page(headers) || (api && cross) {
+        return ApiError(StatusCode::FORBIDDEN, "Only the app's own page may do this".into())
             .into_response();
     }
     let mut response = next.run(request).await;
@@ -155,20 +163,6 @@ async fn guard(request: Request, next: Next) -> Response {
     out.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     out.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
     response
-}
-
-fn is_local_authority(authority: &str) -> bool {
-    let host = match authority.rsplit_once(':') {
-        Some((host, port)) if port.bytes().all(|b| b.is_ascii_digit()) => host,
-        _ => authority,
-    };
-    ["127.0.0.1", "localhost", "[::1]"].contains(&host)
-}
-
-fn is_own_page(headers: &HeaderMap) -> bool {
-    let host = headers.get(header::HOST).and_then(|h| h.to_str().ok()).unwrap_or_default();
-    let origin = headers.get(header::ORIGIN);
-    is_local_authority(host) && origin.is_none_or(|o| *o == *format!("http://{host}"))
 }
 
 // ---- the page ----------------------------------------------------------------------------------
@@ -204,7 +198,9 @@ async fn page(uri: Uri) -> Response {
 // ---- consoles ----------------------------------------------------------------------------------
 
 async fn version() -> Json<Value> {
-    Json(json!({ "app": "PS3Upload", "version": env!("CARGO_PKG_VERSION") }))
+    let ps3 = ["loader", "helper", "play"].map(|of| (of, helper::version(of).into()));
+    let ps3 = Value::Object(ps3.into_iter().map(|(of, v)| (of.to_string(), v)).collect());
+    Json(json!({ "app": "PS3Upload", "version": env!("CARGO_PKG_VERSION"), "ps3": ps3 }))
 }
 
 async fn find() -> Json<Vec<discover::Found>> {
@@ -760,7 +756,8 @@ struct LocalFolder {
 
 async fn local(Query(q): Query<PathQuery>) -> Api<LocalFolder> {
     let path = q.path.filter(|p| !p.is_empty()).map(PathBuf::from);
-    let path = path.or_else(dirs::home_dir).unwrap_or_else(|| PathBuf::from("/"));
+    let home = || std::env::var_os("PS3UPLOAD_HOME").map(PathBuf::from).or_else(dirs::home_dir);
+    let path = path.or_else(home).unwrap_or_else(|| PathBuf::from("/"));
     if !path.is_absolute() {
         return Err(bad("This is not a full path"));
     }
@@ -786,6 +783,23 @@ fn read_local(path: &FsPath) -> std::io::Result<LocalFolder> {
     entries.sort_by_cached_key(|e| (!e.dir, e.name.to_lowercase()));
     let text = |p: &FsPath| p.to_string_lossy().into_owned();
     Ok(LocalFolder { path: text(path), parent: path.parent().map(text), entries })
+}
+
+#[derive(Deserialize)]
+struct InboxQuery {
+    name: String,
+}
+
+/// A file the browser or phone hands over: its page cannot say where the file is, so the file
+/// itself comes. The transfer that sends it removes it.
+async fn inbox_add(
+    State(app): State<App>,
+    Query(q): Query<InboxQuery>,
+    body: Body,
+) -> Api<LocalEntry> {
+    let (path, size) = inbox::take(app.queue.inbox(), &q.name, body).await.map_err(bad)?;
+    let path = path.to_string_lossy().into_owned();
+    Ok(Json(LocalEntry { name: q.name, path, dir: false, size }))
 }
 
 // ---- transfers ---------------------------------------------------------------------------------
@@ -858,28 +872,4 @@ async fn transfer_action(
 async fn transfer_remove(State(app): State<App>, Path(id): Path<String>) -> Api<Value> {
     app.queue.remove(&id)?;
     Ok(Json(json!({})))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_this_computer() {
-        for ok in ["127.0.0.1:19510", "localhost", "localhost:19510", "[::1]:19510"] {
-            assert!(is_local_authority(ok), "{ok}");
-        }
-        for no in ["evil.com", "evil.com:19510", "127.0.0.1.evil.com", "localhost.evil.com:19510"] {
-            assert!(!is_local_authority(no), "{no}");
-        }
-        let page = |origin: &'static str| {
-            let host = (header::HOST, HeaderValue::from_static("127.0.0.1:19510"));
-            is_own_page(
-                &[host, (header::ORIGIN, HeaderValue::from_static(origin))].into_iter().collect(),
-            )
-        };
-        assert!(page("http://127.0.0.1:19510"));
-        assert!(!page("https://evil.com") && !page("null") && !page("http://127.0.0.1:3000"));
-        assert!(!is_own_page(&HeaderMap::new()));
-    }
 }

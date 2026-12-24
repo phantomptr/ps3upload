@@ -13,7 +13,9 @@ async fn start() -> (tempfile::TempDir, FakePs3, SocketAddr) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let state = dir.path().join("state");
-    tokio::spawn(async move { ps3upload_engine::serve(listener, &state).await });
+    tokio::spawn(
+        async move { ps3upload_engine::serve(listener, &state, Default::default()).await },
+    );
     (dir, ps3, addr)
 }
 
@@ -114,7 +116,9 @@ async fn two_engines_do_not_share_their_files() {
     let (dir, _ps3, at) = start().await;
     json(at, "GET /api/version", None).await;
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    assert!(ps3upload_engine::serve(listener, &dir.path().join("state")).await.is_err());
+    assert!(ps3upload_engine::serve(listener, &dir.path().join("state"), Default::default())
+        .await
+        .is_err());
 }
 
 async fn mcp(at: SocketAddr, method: &str, params: Value) -> Value {
@@ -206,4 +210,72 @@ async fn other_web_pages_cannot_use_the_assistants_way() {
     ] {
         assert_eq!(ask(at, "POST /mcp", extra, list()).await.0, 403, "{extra}");
     }
+}
+
+/// A browser on another computer, or a phone: its page has the file, not where it is.
+#[tokio::test]
+async fn a_file_handed_over() {
+    let (dir, ps3, at) = start().await;
+    let inbox = dir.path().join("state/inbox");
+    let hand = async |name: &str, bytes: &str| {
+        let mut stream = TcpStream::connect(at).await.unwrap();
+        let request = format!(
+            "POST /api/inbox?name={name} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{bytes}",
+            bytes.len()
+        );
+        stream.write_all(request.as_bytes()).await.unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).await.unwrap();
+        let body = answer.split_once("\r\n\r\n").unwrap().1.to_string();
+        (answer.split(' ').nth(1).unwrap().parse::<u16>().unwrap(), body)
+    };
+    for name in ["..", "a%2Fb", "..%5Cb", "", "a%00b", "C%3Ab"] {
+        assert_eq!(hand(name, "x").await.0, 400, "{name}");
+    }
+    let (code, text) = hand("My%20file.txt", "hello PS3").await;
+    assert_eq!(code, 200, "{text}");
+    let taken: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!((&taken["name"], &taken["size"]), (&json!("My file.txt"), &json!(9)));
+    let here = std::path::PathBuf::from(taken["path"].as_str().unwrap());
+    assert_eq!(std::fs::read_to_string(&here).unwrap(), "hello PS3");
+
+    let input =
+        json!({ "host": "127.0.0.1", "ftp_port": ps3.ftp.port(), "http_port": ps3.http.port() });
+    let id = json(at, "POST /api/consoles", Some(input)).await["id"].clone();
+    let send =
+        json!({ "kind": "upload", "console": id, "source": here, "into": "/dev_hdd0/packages" });
+    json(at, "POST /api/transfers", Some(send)).await;
+    for _ in 0..200 {
+        if json(at, "GET /api/transfers", None).await[0]["status"] == "done" && !here.exists() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let there = dir.path().join("ps3/dev_hdd0/packages/My file.txt");
+    assert_eq!(std::fs::read_to_string(there).unwrap(), "hello PS3");
+    assert!(std::fs::read_dir(&inbox).unwrap().next().is_none(), "it is not needed any more");
+}
+
+/// Handed over and never sent: gone at the next start. A paused transfer keeps its file.
+#[tokio::test]
+async fn handed_over_and_forgotten() {
+    use ps3upload_engine::{inbox, jobs, store};
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path();
+    let queue = jobs::Queue::open(state, std::sync::Arc::new(store::Consoles::open(state)));
+    let (kept, _) = inbox::take(queue.inbox(), "kept.pkg", "1".into()).await.unwrap();
+    let (lost, _) = inbox::take(queue.inbox(), "lost.pkg", "2".into()).await.unwrap();
+    let source = kept.to_string_lossy().into_owned();
+    let job =
+        queue.add(jobs::Kind::Upload, "x".into(), source, "/dev_hdd0/a".into(), Default::default());
+    drop(queue);
+    let queue = jobs::Queue::open(state, std::sync::Arc::new(store::Consoles::open(state)));
+    assert!(kept.exists() && !lost.exists());
+    queue.cancel(&job.id).unwrap();
+    assert!(!kept.exists());
+    // Never anything that did not come this way.
+    let own = state.join("own.pkg");
+    std::fs::write(&own, "3").unwrap();
+    inbox::forget(&queue.inbox(), own.to_str().unwrap());
+    assert!(own.exists());
 }

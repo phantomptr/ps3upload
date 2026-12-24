@@ -2,8 +2,6 @@ target/
 node_modules/
 client/dist/
 client/src-tauri/gen/
-client/src-tauri/icons/android/
-client/src-tauri/icons/ios/
 *.log
 __pycache__/
 .DS_Store

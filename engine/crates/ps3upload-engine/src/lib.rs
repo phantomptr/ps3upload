@@ -1,8 +1,10 @@
-//! PS3Upload's engine. It listens on this computer only: its API can read and write files here
-//! and on the PS3 (see `api::guard`).
+//! PS3Upload's engine. It listens on this computer only, unless told otherwise (`access.rs`): its
+//! API can read and write files here and on the PS3.
 
+pub mod access;
 pub mod api;
 pub mod helper;
+pub mod inbox;
 pub mod install;
 pub mod jobs;
 pub mod log;
@@ -21,13 +23,16 @@ pub const PORT: u16 = 19510;
 pub async fn serve(
     listener: tokio::net::TcpListener,
     state: &std::path::Path,
+    access: access::Access,
 ) -> std::io::Result<()> {
     let _lock = store::lock(state)?;
     log::open(state);
     let consoles = std::sync::Arc::new(store::Consoles::open(state));
     let queue = jobs::Queue::open(state, consoles.clone());
     tokio::spawn(queue.clone().run());
-    axum::serve(listener, api::router(consoles, queue)).await
+    let router = api::router(consoles, queue, access);
+    axum::serve(listener, router.into_make_service_with_connect_info::<std::net::SocketAddr>())
+        .await
 }
 
 /// For the desktop app: starts the engine in the background and tells its port. When PS3Upload is
@@ -42,14 +47,15 @@ pub async fn start_or_join() -> std::io::Result<u16> {
     };
     let port = listener.local_addr()?.port();
     tokio::spawn(async move {
-        if let Err(e) = serve(listener, &store::default_dir()).await {
+        if let Err(e) = serve(listener, &store::default_dir(), access::Access::default()).await {
             eprintln!("The engine stopped: {e}");
         }
     });
     Ok(port)
 }
 
-async fn is_ours(port: u16) -> bool {
+/// Whether PS3Upload answers there.
+pub async fn is_ours(port: u16) -> bool {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let ask = async {
         let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port)).await?;

@@ -2,7 +2,9 @@
 
 # PS3Upload
 
-Send files and packages from your computer to a jailbroken PS3, and copy files back.
+Send files and packages from a computer or phone to a jailbroken PS3, and copy files back. For Windows, macOS, Linux,
+Android, iPhone and iPad, and as a Docker image for a home server.
+
 [![UndefinedLab on Discord](https://img.shields.io/badge/discord-UndefinedLab-5865F2?logo=discord&logoColor=white)](https://discord.gg/fzK3xddtrM)
 
 **Early version. Not tested on a real PS3 yet.**
@@ -30,16 +32,19 @@ It does not change the PS3's own system files.
 
 ## What you need
 
-A PS3 with custom firmware (Cobra) or PS3HEN, on the same network as your computer.
+A PS3 with custom firmware (Cobra) or PS3HEN, on the same network as your computer or phone.
 
 1. Copy `PS3Upload.pkg` to a FAT32 USB drive and plug it into the PS3.
 2. On the PS3: **Game > Package Manager > Install Package Files > Standard**.
-3. Open **PS3Upload** in the Game column. It beeps once and goes back to the menu; it now waits in the
+3. Open **PS3Upload** in the Game column (PS3HEN: enable HEN first). It beeps once and goes back to the menu; it now waits in the
    background. Three beeps: it could not start, most often because Cobra or PS3HEN is not on; the TV says why.
    Do this again after every restart of the PS3, or turn on **Start PS3Upload with the PS3** in the app.
-4. Start PS3Upload on your computer and choose **Find my PS3**.
+4. Start PS3Upload on your computer or phone and choose **Find my PS3**.
 
 If you use webMAN MOD, PS3Upload can work with that too.
+
+The [FAQ](FAQ.md) has more: which file to download, the first start on a Mac or on Windows, phones, Docker, and what
+to do when the PS3 does not start properly.
 
 ## Good to know
 
@@ -48,7 +53,7 @@ If you use webMAN MOD, PS3Upload can work with that too.
 - While PS3Upload runs on the PS3, every device on your home network can use it too: read and change files and
   run programs on the PS3. There is no password. Use it on a network you trust, and never open its ports
   to the internet.
-- The app listens on your own computer only. Once a day it asks GitHub whether there is a newer version;
+- The app listens on your own computer or phone only; the Docker image also answers the addresses you let in. Once a day it asks GitHub whether there is a newer version;
   it sends nothing about you or your PS3.
 
 ## Build it

@@ -8,10 +8,22 @@
     "beforeBuildCommand": "npm run build",
     "frontendDist": "../dist"
   },
-  "app": { "windows": [], "security": { "csp": "default-src 'self'" } },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": "default-src 'self'"
+    }
+  },
   "bundle": {
     "active": true,
-    "targets": ["app", "dmg", "appimage", "deb", "nsis"],
+    "targets": [
+      "app",
+      "dmg",
+      "appimage",
+      "deb",
+      "rpm",
+      "nsis"
+    ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

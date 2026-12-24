@@ -12,6 +12,7 @@ Needs rsvg-convert (brew install librsvg) and fontTools, and client/node_modules
     python3 scripts/brand-assets.py
 """
 import pathlib
+import shutil
 import subprocess
 import tempfile
 
@@ -107,7 +108,11 @@ def main():
         subprocess.run(["npx", "tauri", "icon", f"{t}/icon.png", "-o", f"{t}/out"], cwd=ROOT / "client", check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         icons = ROOT / "client/src-tauri/icons"
         for old in icons.iterdir():
-            old.write_bytes((pathlib.Path(t) / "out" / old.name).read_bytes())
+            if old.is_file():
+                old.write_bytes((pathlib.Path(t) / "out" / old.name).read_bytes())
+        for phone in ("android", "ios"):
+            shutil.rmtree(icons / phone, ignore_errors=True)
+            shutil.copytree(f"{t}/out/{phone}", icons / phone)
 
 
 if __name__ == "__main__":

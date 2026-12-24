@@ -1,0 +1,45 @@
+/** Where this page runs. In the desktop app and on the engine's own computer the files are chosen by their place
+ *  there; a phone or another computer's browser hands them over instead (engine: inbox.rs). */
+import type { LocalEntry } from "./api";
+
+/** What our Android app gives the page (scripts/release/android/PS3Upload.kt). */
+interface AndroidApp {
+  filesGranted(): boolean;
+  askForFiles(): void;
+  /** The phone's bars above and below the page: their colour, and whether it is a dark one. */
+  bars(colour: string, dark: boolean): void;
+  /** Keeps the app running in the background until the engine at this port has nothing to send. */
+  work(port: number): void;
+}
+
+declare global {
+  interface Window {
+    PS3UploadApp?: AndroidApp;
+  }
+}
+
+export const android = () => window.PS3UploadApp ?? null;
+
+export function handsOver(host = location.hostname, agent = navigator.userAgent): boolean {
+  return !["127.0.0.1", "localhost", "[::1]"].includes(host) || /Android|iPhone|iPad/.test(agent) || isIPad(agent);
+}
+
+/** An iPad says it is a Mac; a Mac has no touch screen. */
+const isIPad = (agent: string) => /Macintosh/.test(agent) && navigator.maxTouchPoints > 1;
+
+/** `fetch` cannot say how far it got. */
+export function handOver(file: File, onProgress: (part: number) => void): Promise<LocalEntry> {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open("POST", `/api/inbox?name=${encodeURIComponent(file.name)}`);
+    request.responseType = "json";
+    request.upload.onprogress = (e) => onProgress(e.total ? e.loaded / e.total : 0);
+    request.onerror = () => reject(new Error(""));
+    request.onload = () => {
+      const answer = request.response as (LocalEntry & { error?: string }) | null;
+      if (request.status === 200 && answer) resolve(answer);
+      else reject(new Error(answer?.error ?? `${request.status}`));
+    };
+    request.send(file);
+  });
+}

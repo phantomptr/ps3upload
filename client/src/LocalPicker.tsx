@@ -1,9 +1,10 @@
-import { ArrowUp, File, Folder } from "lucide-react";
-import { useEffect, useState } from "react";
-import { api, type LocalEntry, type LocalFolder } from "./api";
+import { ArrowUp, File, Folder, FolderKey, Smartphone } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { api, EngineGone, type LocalEntry, type LocalFolder } from "./api";
+import { android, handOver, handsOver } from "./device";
 import { size } from "./format";
 import { t } from "./strings";
-import { ActionError, IconButton, useAction } from "./ui";
+import { ActionError, Button, IconButton, useAction } from "./ui";
 
 const KEY = "ps3upload.local";
 
@@ -25,6 +26,12 @@ export function LocalPicker({
 }) {
   const [folder, setFolder] = useState<LocalFolder | null>(null);
   const { run, error } = useAction();
+  const hand = useAction();
+  const input = useRef<HTMLInputElement>(null);
+  /** Handed over by this phone or browser: the engine has them now. */
+  const [brought, setBrought] = useState<LocalEntry[]>([]);
+  const [progress, setProgress] = useState(0);
+  const [granted, setGranted] = useState(() => android()?.filesGranted() ?? true);
 
   const open = (path: string | null) =>
     run(async () => {
@@ -43,7 +50,35 @@ export function LocalPicker({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => void open(localStorage.getItem(KEY)), []);
 
-  const shown = folder?.entries.filter((e) => e.dir || (chosen && (!filter || filter(e)))) ?? [];
+  // Android asks on a page of its own; look again when the app is back.
+  useEffect(() => {
+    if (granted) return;
+    const look = () => {
+      if (document.hidden || !android()?.filesGranted()) return;
+      setGranted(true);
+      void open(null);
+    };
+    document.addEventListener("visibilitychange", look);
+    return () => document.removeEventListener("visibilitychange", look);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [granted]);
+
+  const bring = (files: File[]) =>
+    hand.run(async () => {
+      let picked = chosen?.filter((c) => brought.some((b) => b.path === c.path)) ?? [];
+      for (const [i, file] of files.entries()) {
+        const at = (part: number) => setProgress(Math.floor(((i + part) / files.length) * 100));
+        at(0);
+        const entry = await handOver(file, at).catch((e: Error) => {
+          throw e.message ? e : new EngineGone();
+        });
+        setBrought((before) => [entry, ...before]);
+        if (!filter || filter(entry)) onChosen?.((picked = [...picked, entry]));
+      }
+    });
+
+  const inFolder = folder?.entries.filter((e) => e.dir || (chosen && (!filter || filter(e)))) ?? [];
+  const shown = [...brought.filter((e) => chosen && (!filter || filter(e))), ...inFolder];
   const toggle = (entry: LocalEntry) => {
     const on = chosen?.some((c) => c.path === entry.path);
     onChosen?.(on ? chosen!.filter((c) => c.path !== entry.path) : [...(chosen ?? []), entry]);
@@ -51,6 +86,37 @@ export function LocalPicker({
 
   return (
     <div>
+      {chosen && handsOver() && (
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <input
+            ref={input}
+            type="file"
+            multiple
+            hidden
+            onChange={(e) => {
+              const files = [...(e.target.files ?? [])];
+              e.target.value = "";
+              if (files.length > 0) void bring(files);
+            }}
+          />
+          <Button
+            icon={<Smartphone size={16} />}
+            busy={hand.busy}
+            onClick={() => input.current?.click()}
+          >
+            {hand.busy ? t("bring_busy", { percent: progress }) : t("bring_files")}
+          </Button>
+          {!granted && (
+            <Button icon={<FolderKey size={16} />} onClick={() => android()?.askForFiles()}>
+              {t("bring_allow")}
+            </Button>
+          )}
+          <p className="w-full text-xs text-(--muted)">
+            {t(granted ? "bring_about" : "bring_allow_about")}
+          </p>
+          <ActionError text={hand.error} />
+        </div>
+      )}
       <div className="mb-2 flex items-center gap-2">
         <IconButton
           label={t("up")}

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, type Console, EngineGone, type Transfer } from "./api";
+import { android } from "./device";
 import { Shell } from "./layout/Shell";
 import { go, useScreen } from "./nav";
 import { ConsoleForm } from "./screens/ConsoleForm";
@@ -51,6 +52,10 @@ export function App() {
     const timer = setInterval(refresh, active > 0 ? 1000 : 4000);
     return () => clearInterval(timer);
   }, [refresh, active > 0]);
+  // Android stops an app that is not in front, unless it says that it works.
+  useEffect(() => {
+    if (active > 0) android()?.work(Number(location.port));
+  }, [active > 0]);
   // Again once the engine is back.
   useEffect(() => {
     if (!gone) void loadConsoles();

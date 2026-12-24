@@ -1,0 +1,92 @@
+# PS3Upload FAQ
+
+## What do I need on the PS3?
+
+A jailbroken one: custom firmware with **Cobra** turned on, or **PS3HEN**. PS3Upload does not jailbreak a PS3.
+webMAN MOD is not needed; when it runs, PS3Upload can work with that too.
+
+**PS3Upload is new and has not been tested on a real PS3 yet.** Copy your saves somewhere safe first.
+
+## Which file do I download?
+
+One for the PS3 and one for your computer or phone, both from the
+[releases](https://github.com/phantomptr/ps3upload/releases):
+
+| For | File |
+|---|---|
+| The PS3, always | `...-ps3.pkg` |
+| Windows | `...-win-x64-setup.exe`; ARM PCs: `win-arm64`; without installing: `.zip` |
+| Mac | `...-mac-arm64.dmg` (Apple silicon) or `...-mac-x64.dmg` (Intel) |
+| Linux | `...-linux-x64.AppImage`, `.deb` or `.rpm`; ARM: `linux-arm64` |
+| Android | `...-android.apk`; old 32-bit phones: `android-armv7.apk` |
+| iPhone, iPad | `...-ios-unsigned.ipa`, sideloaded with AltStore or SideStore |
+
+## How do I connect the first time?
+
+1. Copy the `.pkg` to a FAT32 USB drive, plug it into the PS3 and install it: **Game > Package Manager > Install
+   Package Files > Standard**.
+2. PS3HEN: enable HEN first. Then open **PS3Upload** in the Game column. One beep: it runs in the background now.
+3. In the app press **Find my PS3**.
+
+After a restart of the PS3, open PS3Upload there again, or turn on **Start PS3Upload with the PS3** in the app.
+
+## The PS3 beeps three times
+
+PS3Upload could not start, and the TV says why. Most often Cobra is off or HEN is not enabled.
+
+## The PS3 does not start properly any more
+
+Plugins that start with the PS3 can cause this, ours or somebody else's. PS3Upload takes itself out when its last
+start went wrong. If that does not help:
+
+- **PS3HEN:** hold **R2** while HEN gets enabled. No plugin starts that time.
+- **Custom firmware:** start the PS3's recovery menu (PS3 off; hold the power button until it turns off again, then
+  hold it until you hear two quick beeps) and leave it again with **Restart System**. On newer Cobra versions this
+  puts the list of plugins aside. It can also leave Cobra turned off: turn it on again in your firmware's toolbox.
+
+## macOS says "Apple could not verify" the app, or that it "is damaged"
+
+PS3Upload is not signed with a paid Apple certificate, so macOS warns the first time. `SHA256SUMS` on the release
+lists every file's checksum if you want to check yours.
+
+- **macOS 15 and newer:** press **Done**, go to **System Settings > Privacy & Security**, scroll down and press
+  **Open Anyway**. Once for the `.dmg` and once for the app.
+- **Older macOS:** right-click the file, choose **Open**, then **Open** again.
+- **Or in Terminal:** `xattr -dr com.apple.quarantine ~/Downloads/PS3Upload-*.dmg`
+
+When macOS asks whether PS3Upload may find devices on your local network, allow it: your PS3 is one.
+
+## Windows says "Windows protected your PC"
+
+Windows warns about apps it does not know yet. Press **More info**, then **Run anyway**.
+
+## Linux: the AppImage does not start
+
+Make it runnable first: `chmod +x PS3Upload-*.AppImage`. Some systems also need FUSE 2 (Ubuntu: `sudo apt install
+libfuse2t64`). Or take the `.deb` or `.rpm`. If the window stays blank: `WEBKIT_DISABLE_COMPOSITING_MODE=1
+./PS3Upload-*.AppImage`.
+
+## How does it work on a phone?
+
+The whole app runs on the phone; no computer is needed.
+
+- **Android:** choose **Files of this device**, or press **Allow access to files** so that large games are sent from
+  where they are, without a copy. Sending goes on while you use other apps.
+- **iPhone and iPad:** choose **Files of this device**, or put files into PS3Upload's folder in the Files app. iOS
+  stops apps in the background: keep PS3Upload open while it sends. A transfer that was stopped goes on where it was.
+
+## Can it run on a server or NAS (Docker)?
+
+Yes: [engine/compose.yaml](engine/compose.yaml) explains the few values to set. There is no password: only let in
+computers of your own network, and never open it to the internet. In a browser on another device, controllers and
+the PS3's own Remote Play need https; the buttons on the screen, the keyboard and the menu's picture do not.
+
+## Games larger than 4 GB
+
+USB drives for the PS3 are FAT32 and cannot hold a file over 4 GB. Send such files to the internal drive.
+
+## How do I report a problem?
+
+Open **Bug Report** in the app, press **Save a bug report** and add the file to an
+[issue](https://github.com/phantomptr/ps3upload/issues/new/choose). Or ask on the
+[UndefinedLab Discord](https://discord.gg/fzK3xddtrM).

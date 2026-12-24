@@ -9,10 +9,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{watch, Notify};
 
-use crate::log;
 use crate::store::{self, Consoles};
 use crate::transfer;
 use crate::walk::Plan;
+use crate::{inbox, log};
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -192,6 +192,11 @@ impl Live {
     }
 }
 
+/// A failed one can go on.
+fn needs_source(status: Status) -> bool {
+    !matches!(status, Status::Done | Status::Cancelled)
+}
+
 fn plan_path(job: &Path) -> PathBuf {
     job.with_extension("files")
 }
@@ -302,7 +307,21 @@ impl Queue {
             }
             jobs.insert(job.id.clone(), Self::handle(&dir, job));
         }
-        Arc::new(Self { dir, jobs: Mutex::new(jobs), wake: Notify::new(), consoles })
+        let queue = Self { dir, jobs: Mutex::new(jobs), wake: Notify::new(), consoles };
+        let open = queue.views().into_iter().filter(|j| needs_source(j.status));
+        inbox::tidy(&queue.inbox(), &open.map(|j| j.source).collect::<Vec<_>>());
+        Arc::new(queue)
+    }
+
+    pub fn inbox(&self) -> PathBuf {
+        self.dir.with_file_name("inbox")
+    }
+
+    /// Its source is not needed any more.
+    fn let_go(&self, job: &Job) {
+        if job.kind == Kind::Upload {
+            inbox::forget(&self.inbox(), &job.source);
+        }
     }
 
     fn handle(dir: &Path, job: Job) -> Arc<Handle> {
@@ -370,6 +389,9 @@ impl Queue {
             return Err(Refused::NotNow);
         }
         handle.save();
+        if handle.edit(|job| job.status == Status::Cancelled) {
+            self.let_go(&handle.job.lock().unwrap());
+        }
         self.wake.notify_one();
         Ok(handle.view())
     }
@@ -429,6 +451,7 @@ impl Queue {
         if !over || unfinished {
             return Err(Refused::NotNow);
         }
+        self.let_go(&handle.job.lock().unwrap());
         let _ = std::fs::remove_file(&handle.path);
         let _ = std::fs::remove_file(plan_path(&handle.path));
         jobs.remove(id);
@@ -473,6 +496,9 @@ impl Queue {
                 job.finished = status.is_over().then(now_ms);
             });
             handle.save();
+            if !needs_source(status) {
+                self.let_go(&handle.job.lock().unwrap());
+            }
         }
     }
 }

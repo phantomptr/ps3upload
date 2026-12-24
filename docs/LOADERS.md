@@ -66,8 +66,11 @@ From PSL1GHT's `PRX.md`, all learned on real consoles:
 
 ## If a plugin stops the PS3 from starting
 
-- Start in the PS3's recovery menu (safe mode): Evilnat's Cobra then renames `boot_plugins.txt` to
-  `.bak` by itself (`modulespatch.c`).
+- **Custom firmware**: start in the PS3's recovery menu (safe mode). Evilnat's Cobra 8.5 then renames
+  `boot_plugins.txt` to `.bak` by itself (`modulespatch.c`), and `stage2.bin` too: Cobra stays off until the
+  toolbox turns it on again, and our app beeps three times until then.
+- **PS3HEN**: hold R2 while HEN gets enabled; it then starts no plugins (`ps3hen/payload`). Its installer renames the
+  list to `.hen` for a while: leave the list alone then.
 - A USB stick with its own `boot_plugins.txt` is **not** a sure way out. Cobra looks for
   `/dev_usb000/boot_plugins.txt` first, but it does so when the internal drive is mounted, and
   nothing makes sure that the stick is mounted by then (`storage_ext.c`). Not tried.

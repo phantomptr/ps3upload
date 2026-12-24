@@ -1,0 +1,291 @@
+name: publish
+
+# Builds every file of a release: PS3Upload.pkg with the pinned SDK, and the app for every system with the PS3
+# parts inside. Each desktop app is started once on its own system.
+#
+#   - by hand, a dry run: builds everything, publishes nothing (the files are on the run's page for a week)
+#       gh workflow run publish.yml
+#   - a tag vX.Y.Z (RELEASING.md): the same, then a GitHub pre-release with the notes of CHANGELOG.md
+#
+# The phone apps are no gates: when one fails, the release goes out without it. Without the ANDROID_KEYSTORE_*
+# secrets a dry run signs the Android app with a throwaway key and a release has none.
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+# A second run for the same tag waits: it never cancels one that is uploading.
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  ps3:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      # A pushed tag cannot be moved: nothing is built for a wrong one.
+      - name: The tag, VERSION and CHANGELOG.md fit together
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          python3 scripts/update-version.py --check
+          [ "$TAG" = "v$(cat VERSION)" ] || { echo "::error::the tag is $TAG and VERSION says $(cat VERSION)"; exit 1; }
+          grep -qx "## $(cat VERSION)" CHANGELOG.md || { echo "::error::CHANGELOG.md has no '## $(cat VERSION)'"; exit 1; }
+      - run: PS3_SDK_DIR="$HOME/ps3dev" scripts/install-ps3-sdk.sh
+      - run: |
+          export PS3DEV="$HOME/ps3dev" PSL1GHT="$HOME/ps3dev"
+          export PATH="$PATH:$PS3DEV/bin:$PS3DEV/ppu/bin"
+          make -C ps3
+          (cd ps3/dist && sha256sum -- *)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ps3
+          path: ps3/dist
+          if-no-files-found: error
+          retention-days: 7
+
+  desktop:
+    name: ${{ matrix.name }}
+    needs: ps3
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: mac-arm64, os: macos-15, target: aarch64-apple-darwin, bundles: dmg }
+          # Built on the same machine for the other processor, so it is not started there.
+          - { name: mac-x64, os: macos-15, target: x86_64-apple-darwin, bundles: dmg }
+          - { name: linux-x64, os: ubuntu-24.04, target: x86_64-unknown-linux-gnu, bundles: "appimage,deb,rpm" }
+          - { name: linux-arm64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, bundles: "appimage,deb,rpm" }
+          - { name: win-x64, os: windows-2025, target: x86_64-pc-windows-msvc, bundles: nsis }
+          - { name: win-arm64, os: windows-11-arm, target: aarch64-pc-windows-msvc, bundles: nsis }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ matrix.target }}
+      NAME: ${{ matrix.name }}
+      # The runners have no FUSE for the AppImage tools.
+      APPIMAGE_EXTRACT_AND_RUN: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ps3
+          path: ps3/dist
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf file xdg-utils rpm xvfb
+      - run: rustup target add "$TARGET"
+        working-directory: client/src-tauri
+      - run: npm ci
+        working-directory: client
+      # A try costs little once it is compiled, and bundling downloads its tools.
+      - name: Build the app
+        working-directory: client
+        env:
+          BUNDLES: ${{ matrix.bundles }}
+        run: |
+          for try in 1 2 3; do
+            npx tauri build --ci --target "$TARGET" --bundles "$BUNDLES" && exit 0
+            sleep $((try * 15))
+          done
+          exit 1
+      - run: cargo build --locked --release -p ps3upload-engine --target "$TARGET"
+        working-directory: engine
+      - name: Name the files
+        run: |
+          set -euo pipefail
+          v="$(tr -d '[:space:]' < VERSION)"
+          app="client/src-tauri/target/$TARGET/release" out="$PWD/out"
+          mkdir -p "$out"
+          one() { # the only file of this kind
+            local files=("$app/bundle/$1"/*."$2")
+            if [ "${#files[@]}" != 1 ] || [ ! -s "${files[0]}" ]; then echo "::error::not one $2: ${files[*]}"; exit 1; fi
+            cp -v "${files[0]}" "$out/PS3Upload-$v-$NAME$3"
+          }
+          exe=""
+          case "$NAME" in
+            mac-*) one dmg dmg .dmg ;;
+            linux-*) one appimage AppImage .AppImage; one deb deb .deb; one rpm rpm .rpm ;;
+            win-*) exe=.exe; one nsis exe -setup.exe ;;
+          esac
+          cp -v "engine/target/$TARGET/release/ps3upload-engine$exe" "$out/ps3upload-engine-$v-$NAME$exe"
+          # To run without installing.
+          if [ "${NAME%%-*}" != mac ]; then
+            mkdir PS3Upload
+            cp LICENSE PS3Upload/
+            cp "$app/ps3upload-desktop$exe" "PS3Upload/PS3Upload$exe"
+            if [ -n "$exe" ]; then 7z a -bso0 "$out/PS3Upload-$v-$NAME.zip" PS3Upload; else zip -qr "$out/PS3Upload-$v-$NAME.zip" PS3Upload; fi
+          fi
+          ls -la "$out"
+      # The app without the PS3 parts would work with webMAN only, and nobody would notice before a user does.
+      - name: Start it
+        if: matrix.name != 'mac-x64'
+        timeout-minutes: 3
+        run: |
+          set -uo pipefail
+          case "$NAME" in
+            mac-*) hdiutil attach -nobrowse -quiet -mountpoint "$RUNNER_TEMP/dmg" out/*.dmg; run=("$RUNNER_TEMP"/dmg/PS3Upload.app/Contents/MacOS/*) ;;
+            linux-*) chmod +x out/*.AppImage; run=(xvfb-run -a dbus-run-session out/*.AppImage) ;;
+            win-*) run=(PS3Upload/PS3Upload.exe) ;;
+          esac
+          "${run[@]}" > "$RUNNER_TEMP/app.log" 2>&1 &
+          for _ in $(seq 1 60); do
+            sleep 1
+            if curl -fsS -m 2 http://127.0.0.1:19510/api/version -o version.json 2>/dev/null; then break; fi
+          done
+          sleep 5 # the window opens after the engine: is the app still there?
+          kill -0 $! || { echo "::error::the app closed by itself"; cat "$RUNNER_TEMP/app.log"; exit 1; }
+          grep '"loader":"' version.json || { echo "::error::no answer, or without the PS3 parts"; cat "$RUNNER_TEMP/app.log"; exit 1; }
+          curl -fsS http://127.0.0.1:19510/ -o page.html
+          grep -q 'id="root"' page.html
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ matrix.name }}
+          path: out
+          if-no-files-found: error
+          retention-days: 7
+
+  android:
+    needs: ps3
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ps3
+          path: ps3/dist
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - run: rustup target add aarch64-linux-android armv7-linux-androideabi
+        working-directory: client/src-tauri
+      - run: npm ci
+        working-directory: client
+      - name: The newest NDK of this machine
+        run: |
+          ndk="$(find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          echo "NDK_HOME=$ndk" | tee -a "$GITHUB_ENV"
+      - run: npx tauri android init --ci
+        working-directory: client
+      - run: scripts/release/android-postinit-patch.sh
+      # Maven Central turns GitHub's machines away at times.
+      - name: Build
+        working-directory: client
+        run: |
+          for try in 1 2 3; do
+            npx tauri android build --apk --split-per-abi --target aarch64 --target armv7 && exit 0
+            sleep $((try * 20))
+          done
+          exit 1
+      - name: Sign
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_ALLOW_THROWAWAY_KEY: ${{ startsWith(github.ref, 'refs/tags/') && '0' || '1' }}
+        run: |
+          scripts/release/android-sign.sh
+          v="$(tr -d '[:space:]' < VERSION)"
+          mkdir out
+          mv PS3Upload-android.apk "out/PS3Upload-$v-android.apk"
+          mv PS3Upload-android-armv7.apk "out/PS3Upload-$v-android-armv7.apk"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: android
+          path: out
+          if-no-files-found: error
+          retention-days: 7
+
+  # Not signed: the app that sideloads it signs it with the user's own Apple ID.
+  iphone:
+    needs: ps3
+    runs-on: macos-26
+    timeout-minutes: 60
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ps3
+          path: ps3/dist
+      - run: rustup target add aarch64-apple-ios
+        working-directory: client/src-tauri
+      - run: |
+          command -v xcodegen || brew install xcodegen
+          command -v pod || brew install cocoapods
+      - run: npm ci
+        working-directory: client
+      - run: npx tauri ios init --ci
+        working-directory: client
+      - run: scripts/release/ios-postinit-patch.sh
+      - run: npx tauri ios build --ci --target aarch64 --no-sign
+        working-directory: client
+      - run: |
+          mkdir out
+          python3 scripts/release/verify-ios-ipa.py "out/PS3Upload-$(tr -d '[:space:]' < VERSION)-ios-unsigned.ipa"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: iphone
+          path: out
+          if-no-files-found: error
+          retention-days: 7
+
+  create-release:
+    needs: [ps3, desktop, android, iphone]
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.ps3.result == 'success' && needs.desktop.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      id-token: write # attest-build-provenance
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          path: artifacts
+      - name: The files and the notes
+        run: scripts/release/collect.sh artifacts release notes.md
+      - name: Virus scan
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq clamav
+          sudo systemctl stop clamav-freshclam || true
+          sudo freshclam --quiet
+          clamscan --recursive --infected release
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+        with:
+          subject-path: release/*
+      - name: The pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" --verify-tag --prerelease --title "PS3Upload ${TAG#v}" --notes-file notes.md release/*

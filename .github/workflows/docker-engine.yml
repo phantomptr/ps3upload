@@ -1,0 +1,113 @@
+name: docker-engine
+
+# The image for a home server or NAS (engine/Dockerfile).
+#   - a pull request or a push to main that touches it: built and tried (scripts/docker-smoke.sh), nothing pushed
+#   - a tag vX.Y.Z: built and tried on both processors, then pushed as :X.Y.Z
+#   - a release that is not a pre-release (any more): :latest moves to it
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths: ["engine/**", "client/**", "ps3/**", ".dockerignore", "scripts/docker-smoke.sh", ".github/workflows/docker-engine.yml"]
+  pull_request:
+    paths: ["engine/**", "client/**", "ps3/**", ".dockerignore", "scripts/docker-smoke.sh", ".github/workflows/docker-engine.yml"]
+  release:
+    types: [released]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-engine-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  IMAGE: ghcr.io/phantomptr/ps3upload-engine-webui
+
+jobs:
+  # The SDK runs on this kind of machine only.
+  ps3:
+    if: github.event_name != 'release'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: PS3_SDK_DIR="$HOME/ps3dev" scripts/install-ps3-sdk.sh
+      - run: |
+          export PS3DEV="$HOME/ps3dev" PSL1GHT="$HOME/ps3dev"
+          export PATH="$PATH:$PS3DEV/bin:$PS3DEV/ppu/bin"
+          make -C ps3
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ps3
+          path: ps3/dist
+          if-no-files-found: error
+          retention-days: 1
+
+  build:
+    needs: ps3
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, os: ubuntu-24.04 }
+          - { arch: arm64, os: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: write
+    env:
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ps3
+          path: ps3/dist
+      - run: docker build -f engine/Dockerfile -t "$IMAGE:try" .
+      - run: SMOKE_EXPECT_PS3=1 scripts/docker-smoke.sh "$IMAGE:try"
+      - name: Push it for this processor
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          [ "$TAG" = "v$(cat VERSION)" ] || { echo "::error::the tag is $TAG and VERSION says $(cat VERSION)"; exit 1; }
+          docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
+          docker tag "$IMAGE:try" "$IMAGE:${TAG#v}-$ARCH"
+          docker push "$IMAGE:${TAG#v}-$ARCH"
+
+  join:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v') && github.event_name != 'release'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      packages: write
+    steps:
+      - env:
+          TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
+          docker buildx imagetools create -t "$IMAGE:${TAG#v}" "$IMAGE:${TAG#v}-amd64" "$IMAGE:${TAG#v}-arm64"
+
+  latest:
+    if: github.event_name == 'release'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      packages: write
+    steps:
+      - env:
+          TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
+          docker buildx imagetools create -t "$IMAGE:latest" "$IMAGE:${TAG#v}"

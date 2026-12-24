@@ -1,0 +1,37 @@
+# PS3Upload on a Linux server (home server, NAS, mini PC), used in a browser.
+#
+#   docker compose -f engine/compose.yaml up -d
+#   then open http://<this server's address>:19510 on a computer or phone in your network.
+#
+# Change the values marked EDIT first.
+
+services:
+  ps3upload:
+    image: ghcr.io/phantomptr/ps3upload-engine-webui:latest
+    container_name: ps3upload
+    restart: unless-stopped
+    # The PS3 is found by asking every address of the home network, which Docker's own network hides.
+    network_mode: host
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    environment:
+      # EDIT: who may use it. There is NO password: they can change files on your PS3. Your home network's
+      # range is the usual choice. Never open it to the internet.
+      PS3UPLOAD_ALLOW_IP: "192.168.1.0/24"
+      # Another port (19510):
+      # PS3UPLOAD_PORT: "19510"
+      # Behind a reverse proxy with a name of your own (commas; *.example.com is every name below it):
+      # PS3UPLOAD_ALLOW_HOST: "ps3.example.com"
+    # Files copied from the PS3 are written as this user. The owner of your folder: `ls -ln` shows it.
+    # user: "1000:1000"
+    volumes:
+      # The saved PS3s and transfers, and files on their way.
+      - ps3upload-data:/data
+      # EDIT: your games. Without :ro, PS3Upload can also copy files from the PS3 into it.
+      - /srv/ps3:/ps3:ro
+
+volumes:
+  ps3upload-data:
