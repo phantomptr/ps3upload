@@ -446,7 +446,7 @@ static void do_mlsd(session *c)
 		dir = (st.st_mode & 0170000) == MODE_DIR;
 		stamp(st.st_mtime, when, sizeof(when));
 		n = snprintf((char *)c->block + used, 512, "type=%s;%s=%s;modify=%s; %s\r\n", dir ? "dir" : "file", dir ? "sizd" : "size",
-			     number(root ? free_space(c->path) : dir ? 0 : st.st_size, digits), when, entry.d_name);
+			     number(root ? free_space(c->path) : dir ? 0 : (u64)st.st_size, digits), when, entry.d_name);
 		if (n > 0 && n < 512)
 			used += n;
 		if (used > DATA_SIZE - 512) {

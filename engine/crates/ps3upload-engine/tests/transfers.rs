@@ -194,11 +194,6 @@ async fn late_delete(rename_works: bool) {
     let data = bytes(6_000_000);
     let from = rig.file("a", &data);
     let id = rig.upload(&from, PKG, Options::default());
-    if !rename_works {
-        // Only the new unfinished files: the last step must still get its real name.
-        tokio::time::sleep(Duration::from_millis(2300)).await;
-        faults.no_rename.store(false, SeqCst);
-    }
     let view = rig.over(&id).await;
     assert_eq!((view.status, view.message), (Status::Done, None));
     tokio::time::sleep(Duration::from_millis(2500)).await;

@@ -35,7 +35,7 @@ pub struct Faults {
     pub upload_delay_ms: AtomicU64,
     /// Lose the last byte of every upload while answering 226.
     pub short_write: AtomicBool,
-    /// Refuse RNFR on unfinished uploads.
+    /// Refuse to give an unfinished upload another unfinished name.
     pub no_rename: AtomicBool,
     /// Pretend a game is running: installs are refused.
     pub in_game: AtomicBool,
@@ -206,11 +206,11 @@ async fn ftp_client(mut c: TcpStream, st: Arc<State>) -> Option<()> {
             "DELE" => done(fs::remove_file(&path).await.is_ok()),
             "RMD" => done(fs::remove_dir_all(&path).await.is_ok()),
             "RNFR" => {
-                let refuse = st.faults.no_rename.load(SeqCst) && arg.contains(".ps3up");
-                rename_from = (path.exists() && !refuse).then_some(path);
+                rename_from = path.exists().then_some(path);
                 if rename_from.is_some() { "350 RNFR OK" } else { "550 RNFR Error" }.into()
             }
             "RNTO" => match rename_from.take() {
+                Some(_) if st.faults.no_rename.load(SeqCst) && arg.contains(".ps3up") => gone,
                 Some(from) if !path.exists() => done(fs::rename(from, &path).await.is_ok()),
                 _ => gone,
             },
