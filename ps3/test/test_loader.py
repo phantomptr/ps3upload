@@ -36,11 +36,13 @@ class Loader(unittest.TestCase):
     def tearDownClass(cls):
         cls.dir.cleanup()
 
-    def start(self, *taken):
+    def start(self, *taken, prepare=None):
         t = tempfile.TemporaryDirectory()
         self.addCleanup(t.cleanup)
         self.hdd = pathlib.Path(t.name) / "dev_hdd0"
-        (self.hdd / "tmp").mkdir(parents=True)
+        (self.hdd / "tmp/ps3upload").mkdir(parents=True)
+        if prepare:
+            prepare(self.hdd)
         p = subprocess.Popen([self.exe, *map(str, taken)], env={**os.environ, "FAKE_PS3": t.name}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         self.port, self.name_port = (int(p.stdout.readline().split()[1]) for _ in range(2))
 
@@ -102,8 +104,24 @@ class Loader(unittest.TestCase):
     def test_says_who_it_is(self):
         self.start()
         with socket.create_connection(("127.0.0.1", self.name_port), timeout=10) as s:
-            self.assertEqual(s.recv(100), b"PS3Upload loader 0.0.1\n")
+            self.assertEqual(s.recv(100), b"PS3Upload loader 0.0.2\n")
         self.assertFalse(self.payload().exists())
+
+    OURS = "/dev_hdd0/game/PSUP00001/USRDIR/loader.sprx"
+
+    def test_a_bad_start_ends_starting_at_boot(self):
+        others = "/dev_hdd0/plugins/a.sprx\r\n%s/dev_hdd0/plugins/b.sprx"
+
+        def crashed(hdd):
+            (hdd / "tmp/ps3upload/starting").touch()
+            (hdd / "boot_plugins.txt").write_text(others % (self.OURS + "\n"), newline="")
+        self.start(prepare=crashed)
+        self.assertEqual((self.hdd / "boot_plugins.txt").read_bytes().decode(), others % "")  # other people's lines stay
+        self.assertTrue((self.hdd / "tmp/ps3upload/starting").exists())  # this start is on trial too
+
+    def test_a_good_start_changes_nothing(self):
+        self.start(prepare=lambda hdd: (hdd / "boot_plugins.txt").write_text(self.OURS))
+        self.assertEqual((self.hdd / "boot_plugins.txt").read_text(), self.OURS)
 
     def test_no_slot(self):
         self.start(1, 2, 3, 4, 5, 6)

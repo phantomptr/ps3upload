@@ -7,4 +7,5 @@ pub mod ftp;
 pub mod loader;
 pub mod paths;
 pub mod pkg;
+pub mod premo;
 pub mod webman;

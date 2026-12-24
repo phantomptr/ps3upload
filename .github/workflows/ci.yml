@@ -46,6 +46,7 @@ jobs:
           persist-credentials: false
       - run: python3 ps3/test/test_loader.py
       - run: python3 ps3/test/test_helper.py
+      - run: python3 ps3/test/test_play.py
 
   desktop:
     runs-on: macos-15

@@ -62,6 +62,7 @@ u64 fake_syscall(u64 number, u64 a, u64 b, u64 c, u64 d, u64 e)
 	return 0x80010003;
 }
 
+/* Only what the loader asks for: is it there? */
 int loader_start(size_t, void *);
 int loader_stop(size_t, void *);
 

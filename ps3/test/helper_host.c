@@ -52,8 +52,23 @@ void vshNotify(const char *text) { fprintf(stderr, "TV: %s\n", text); }
 
 u64 fake_syscall(u64 number, u64 a, u64 b, u64 c, u64 d, u64 e)
 {
-	(void)e;
 	switch (number) {
+	case 8: { /* Cobra: one plugin at a time is enough here */
+		static char loaded[512];
+		if (a == 0x1EE7 && b == 6) {
+			snprintf(loaded, sizeof(loaded), "%s", (char *)c);
+			fprintf(stderr, "LOAD %s\n", loaded);
+			return access(on_ps3(loaded), R_OK) ? (loaded[0] = 0, 0x80010006) : 0;
+		}
+		if (a == 0x364F) {
+			fprintf(stderr, "UNLOAD %llu\n", (unsigned long long)b);
+			loaded[0] = 0;
+			return 0;
+		}
+		if (a == 0x7777 && c == 6)
+			strcpy((char *)e, loaded);
+		return 0;
+	}
 	case 383: *(u32 *)b = (a ? 57u : 61u) << 24; return 0;
 	case 409: *(u8 *)d = 97; return 0;
 	case 840: *(u64 *)c = 120000000000ull; return 0;

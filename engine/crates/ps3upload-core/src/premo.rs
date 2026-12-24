@@ -1,0 +1,593 @@
+//! The PS3's own Remote Play, seen from the device that plays: a session over HTTP on port 9293, then
+//! one long answer each for picture and sound, and one long request for the controller.
+//!
+//! Written from the protocol notes of PsOldRemotePlay (https://github.com/Netoaltevir00/PsOldRemotePlay),
+//! which found it in the firmware and in the old Open Remote Play program. **Never tried on a PS3.**
+//! It needs a device the PS3 knows ([`Paired`]); making one is the open question (docs/LOADERS.md).
+
+use std::io;
+use std::net::SocketAddr;
+use std::time::Duration;
+
+use aes::cipher::{Block, BlockCipherDecrypt, BlockCipherEncrypt, KeyInit};
+use aes::Aes128;
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::net::TcpStream;
+use tokio::time::timeout;
+
+pub const PORT: u16 = 9293;
+const WAIT: Duration = Duration::from_secs(10);
+/// The picture stands still, but packets keep coming; nothing at all for this long is an end.
+const SILENCE: Duration = Duration::from_secs(15);
+const MAX_HEADER: u64 = 16 * 1024;
+const MAX_CHUNK: usize = 1 << 20;
+const PACKET_HEADER: usize = 32;
+/// After this many states of the controller the PS3 answers and wants a new request.
+const PAD_BATCH: u32 = 60;
+const PAD_SIZE: usize = 128;
+const PAD_ANSWER: usize = 80;
+
+const KEY_MASK: [u8; 16] = [
+    0xD1, 0xB2, 0x12, 0xEB, 0x73, 0x86, 0x6C, 0x7B, 0x12, 0xA7, 0x5E, 0x0C, 0x04, 0xC6, 0xB8, 0x91,
+];
+/// For a device that calls itself a PSP.
+const NONCE_MASK: [u8; 16] = [
+    0x65, 0x2D, 0x8C, 0x90, 0xDE, 0x87, 0x17, 0xCF, 0x4F, 0xB3, 0xD8, 0xD3, 0x01, 0x79, 0x6B, 0x59,
+];
+
+#[derive(Debug, Error)]
+pub enum PremoError {
+    #[error("Remote Play does not answer on the PS3. Start it there: Network > Remote Play ({0})")]
+    NotRunning(io::Error),
+    #[error("The Remote Play connection broke: {0}")]
+    Io(#[from] io::Error),
+    #[error("The PS3 stopped answering")]
+    Timeout,
+    #[error("The PS3 does not know this computer as a Remote Play device")]
+    NotPaired,
+    #[error("The PS3 refused: {0}")]
+    Refused(String),
+    #[error("The PS3 sent something PS3Upload does not understand: {0}")]
+    Protocol(&'static str),
+}
+
+type Result<T> = std::result::Result<T, PremoError>;
+
+/// What the PS3 and a paired device share.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Paired {
+    pub id: [u8; 16],
+    pub key: [u8; 16],
+    pub mac: [u8; 6],
+}
+
+fn xor(a: &[u8; 16], b: &[u8; 16]) -> [u8; 16] {
+    std::array::from_fn(|i| a[i] ^ b[i])
+}
+
+#[derive(Clone)]
+struct Keys {
+    key: [u8; 16],
+    iv: [u8; 16],
+}
+
+impl Keys {
+    fn new(paired: &Paired, nonce: &[u8; 16]) -> Self {
+        Self { key: xor(&paired.key, &KEY_MASK), iv: xor(nonce, &NONCE_MASK) }
+    }
+
+    /// Proves that this device has the key: its address, encrypted.
+    fn auth(&self, mac: &[u8; 6]) -> String {
+        let mut block = [0u8; 16];
+        block[..6].copy_from_slice(mac);
+        let mut b: Block<Aes128> = xor(&block, &self.iv).into();
+        Aes128::new(&self.key.into()).encrypt_block(&mut b);
+        base64(&b)
+    }
+
+    /// CBC, starting anew for every packet; a rest shorter than a block is not encrypted.
+    fn decrypt(&self, data: &mut [u8]) {
+        let aes = Aes128::new(&self.key.into());
+        let mut before = self.iv;
+        for part in data.as_chunks_mut::<16>().0 {
+            let sealed = *part;
+            let mut b: Block<Aes128> = sealed.into();
+            aes.decrypt_block(&mut b);
+            *part = xor(&b.into(), &before);
+            before = sealed;
+        }
+    }
+}
+
+const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+pub fn base64(data: &[u8]) -> String {
+    let mut out = String::new();
+    for part in data.chunks(3) {
+        let v = part.iter().fold(0u32, |v, b| v << 8 | u32::from(*b)) << (8 * (3 - part.len()));
+        for i in 0..4 {
+            let digit = DIGITS[(v >> (18 - 6 * i) & 63) as usize] as char;
+            out.push(if i <= part.len() { digit } else { '=' });
+        }
+    }
+    out
+}
+
+pub fn unbase64(text: &str) -> Option<Vec<u8>> {
+    let (mut out, mut v, mut bits) = (Vec::new(), 0u32, 0);
+    for c in text.trim().trim_end_matches('=').bytes() {
+        v = v << 6 | DIGITS.iter().position(|d| *d == c)? as u32;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((v >> bits) as u8);
+            v &= (1 << bits) - 1;
+        }
+    }
+    Some(out)
+}
+
+/// An HTTP answer's first line and headers.
+struct Answer {
+    code: u16,
+    headers: Vec<(String, String)>,
+}
+
+impl Answer {
+    async fn read(stream: &mut (impl AsyncBufReadExt + Unpin)) -> Result<Self> {
+        let mut limited = stream.take(MAX_HEADER);
+        let mut lines = Vec::new();
+        loop {
+            let mut line = String::new();
+            if limited.read_line(&mut line).await? == 0 {
+                return Err(PremoError::Protocol("an answer without an end"));
+            }
+            let line = line.trim_end();
+            if line.is_empty() {
+                break;
+            }
+            lines.push(line.to_string());
+        }
+        let first = lines.first().ok_or(PremoError::Protocol("an empty answer"))?;
+        let code = first.split(' ').nth(1).and_then(|c| c.parse().ok());
+        let pair = |l: &String| {
+            let (name, value) = l.split_once(':')?;
+            Some((name.trim().to_ascii_lowercase(), value.trim().to_string()))
+        };
+        Ok(Self {
+            code: code.ok_or(PremoError::Protocol("not an HTTP answer"))?,
+            headers: lines[1..].iter().filter_map(pair).collect(),
+        })
+    }
+
+    fn get(&self, name: &str) -> Option<&str> {
+        let name = name.to_ascii_lowercase();
+        self.headers.iter().find(|(n, _)| *n == name).map(|(_, v)| v.as_str())
+    }
+
+    fn ok(self) -> Result<Self> {
+        match self.code {
+            200 => Ok(self),
+            403 => Err(PremoError::NotPaired),
+            code => {
+                let reason = self.get("PREMO-Application-Reason").unwrap_or_default();
+                Err(PremoError::Refused(format!("{code} {reason}").trim().into()))
+            }
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct Session {
+    at: SocketAddr,
+    id: String,
+    keys: Keys,
+    auth: String,
+    pub video_codec: String,
+    pub audio_codec: String,
+    pub resolution: String,
+    /// `VSH` for the menu, `GAME`, `PS1`.
+    pub mode: String,
+}
+
+async fn request(at: SocketAddr, head: &str) -> Result<(BufReader<TcpStream>, Answer)> {
+    timeout(WAIT, async {
+        let mut stream = TcpStream::connect(at).await.map_err(PremoError::NotRunning)?;
+        stream.set_nodelay(true)?;
+        stream.write_all(head.as_bytes()).await?;
+        let mut stream = BufReader::new(stream);
+        let answer = Answer::read(&mut stream).await?;
+        Ok((stream, answer))
+    })
+    .await
+    .map_err(|_| PremoError::Timeout)?
+}
+
+const AGENT: &str = "User-Agent: premo/1.0.0 libhttp/1.0.0\r\n";
+
+impl Session {
+    pub async fn open(at: SocketAddr, paired: &Paired, name: &str) -> Result<Self> {
+        let head = format!(
+            "GET /sce/premo/session HTTP/1.1\r\nHost: {at}\r\n{AGENT}PREMO-PSPID: {}\r\n\
+             PREMO-Version: 0.3\r\nPREMO-Mode: PREMO\r\nPREMO-Platform-Info: PSP\r\nPREMO-UserName: {}\r\n\
+             PREMO-Trans: capable\r\nPREMO-Video-Codec-Ability: AVC,AVC/CAVLC\r\nPREMO-Video-Resolution: 480x272\r\n\
+             PREMO-Video-Bitrate: 1024000\r\nPREMO-Video-Framerate: 30\r\nPREMO-Audio-Codec-Ability: M4A\r\n\
+             PREMO-Audio-Bitrate: 128000\r\nConnection: close\r\n\r\n",
+            base64(&paired.id),
+            base64(name.as_bytes()),
+        );
+        let answer = request(at, &head).await?.1.ok()?;
+        let text = |name: &str, or: &str| answer.get(name).unwrap_or(or).to_string();
+        let nonce = answer.get("PREMO-Nonce").and_then(unbase64).and_then(|n| n.try_into().ok());
+        let nonce = nonce.ok_or(PremoError::Protocol("no start value for the keys"))?;
+        let id = text("SessionID", "");
+        if id.is_empty() || !id.bytes().all(|b| b.is_ascii_graphic()) {
+            return Err(PremoError::Protocol("no session number"));
+        }
+        let keys = Keys::new(paired, &nonce);
+        Ok(Self {
+            at,
+            id,
+            auth: keys.auth(&paired.mac),
+            keys,
+            video_codec: text("PREMO-Video-Codec", "AVC"),
+            audio_codec: text("PREMO-Audio-Codec", "M4A"),
+            resolution: text("PREMO-Video-Resolution", "480x272"),
+            mode: text("PREMO-Exec-Mode", ""),
+        })
+    }
+
+    async fn stream(&self, what: &str, more: &str) -> Result<Stream> {
+        let head = format!(
+            "GET /sce/premo/session/{what} HTTP/1.1\r\nHost: {}\r\n{AGENT}Accept: */*;q=0.01\r\n{more}\
+             PREMO-Auth: {}\r\nSessionID: {}\r\nConnection: Keep-Alive\r\n\r\n",
+            self.at, self.auth, self.id
+        );
+        let (stream, answer) = request(self.at, &head).await?;
+        answer.ok()?;
+        Ok(Stream { stream, keys: self.keys.clone() })
+    }
+
+    pub async fn video(&self) -> Result<Stream> {
+        let more = format!(
+            "PREMO-Video-Codec: {}\r\nPREMO-Video-Resolution: {}\r\n",
+            self.video_codec, self.resolution
+        );
+        self.stream("video", &more).await
+    }
+
+    pub async fn audio(&self) -> Result<Stream> {
+        let more =
+            format!("PREMO-Audio-Codec: {}\r\nPREMO-Audio-Bitrate: 128000\r\n", self.audio_codec);
+        self.stream("audio", &more).await
+    }
+
+    pub async fn pad(&self) -> Result<Pad> {
+        let connect = timeout(WAIT, TcpStream::connect(self.at)).await;
+        let stream = connect.map_err(|_| PremoError::Timeout)??;
+        stream.set_nodelay(true)?;
+        let head = format!(
+            "POST /sce/premo/session/pad HTTP/1.1\r\n{AGENT}Host: {}\r\nPREMO-Pad-Index: 1\r\n\
+             SessionID: {}\r\nConnection: Keep-Alive\r\nContent-Length: {}\r\n\r\n",
+            self.at,
+            self.id,
+            PAD_BATCH as usize * PAD_SIZE
+        );
+        let start = tokio::time::Instant::now();
+        Ok(Pad { stream, head, sent: 0, events: 0, last: [0; 7], start })
+    }
+
+    /// Says good-bye, so that the PS3 is free for the next one.
+    pub async fn end(&self) {
+        let head = format!(
+            "GET /sce/premo/session/ctrl HTTP/1.1\r\nHost: {}\r\n{AGENT}Mode: session-term\r\n\
+             SessionID: {}\r\nConnection: close\r\n\r\n",
+            self.at, self.id
+        );
+        let _ = timeout(Duration::from_secs(2), request(self.at, &head)).await;
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Packet {
+    /// H.264 with start codes. `whole`: a picture that needs no other one before it.
+    Video { clock: u32, whole: bool, data: Vec<u8> },
+    /// AAC, one frame.
+    Audio { clock: u32, data: Vec<u8> },
+    /// Start decoding anew, with the next whole picture.
+    Reset,
+    /// The PS3 turns off.
+    Off,
+    /// A kind this cannot play (MPEG-4 or ATRAC3 from some old games).
+    Other(u8),
+}
+
+pub struct Stream {
+    stream: BufReader<TcpStream>,
+    keys: Keys,
+}
+
+impl Stream {
+    pub async fn next(&mut self) -> Result<Packet> {
+        timeout(SILENCE, async {
+            let mut chunk = self.chunk().await?;
+            if chunk.len() < PACKET_HEADER || chunk[0] != 0x80 {
+                return Err(PremoError::Protocol("a packet without its start"));
+            }
+            let length = usize::from(u16::from_be_bytes([chunk[16], chunk[17]]));
+            let mut data = chunk.split_off(PACKET_HEADER);
+            data.truncate(length);
+            Ok(open_packet(&chunk, data, &self.keys))
+        })
+        .await
+        .map_err(|_| PremoError::Timeout)?
+    }
+
+    /// One piece of a chunked answer. The PS3 leaves out the line end after some.
+    async fn chunk(&mut self) -> Result<Vec<u8>> {
+        let mut size = 0usize;
+        let mut digits = 0;
+        loop {
+            let b = self.stream.read_u8().await?;
+            match (b as char).to_digit(16) {
+                Some(d) => {
+                    size = size << 4 | d as usize;
+                    digits += 1;
+                }
+                None if b == b'\n' && digits > 0 => break,
+                None if b == b'\r' || b == b'\n' => {}
+                None => return Err(PremoError::Protocol("a piece without its size")),
+            }
+            if size > MAX_CHUNK {
+                return Err(PremoError::Protocol("an impossible size"));
+            }
+        }
+        if size == 0 {
+            return Err(PremoError::Io(io::ErrorKind::UnexpectedEof.into()));
+        }
+        let mut data = vec![0; size];
+        self.stream.read_exact(&mut data).await?;
+        Ok(data)
+    }
+}
+
+fn has_start_code(data: &[u8]) -> bool {
+    data.starts_with(&[0, 0, 1]) || data.starts_with(&[0, 0, 0, 1])
+}
+
+/// Whether H.264 data has a picture that stands on its own (NAL type 5), or the settings for one (7).
+fn is_whole(data: &[u8]) -> bool {
+    data.windows(4).any(|w| w[..3] == [0, 0, 1] && matches!(w[3] & 31, 5 | 7))
+}
+
+fn open_packet(head: &[u8], mut data: Vec<u8>, keys: &Keys) -> Packet {
+    let clock = u32::from_be_bytes(head[4..8].try_into().unwrap());
+    match head[1] {
+        0xFF | 0xFE => {
+            // The notes disagree on the flag for encrypted ones; the data shows it by itself.
+            if !has_start_code(&data) {
+                keys.decrypt(&mut data);
+            }
+            if has_start_code(&data) {
+                Packet::Video { clock, whole: is_whole(&data), data }
+            } else {
+                Packet::Reset
+            }
+        }
+        0x80 => {
+            if head[26] != 0 || head[27] != 0 {
+                keys.decrypt(&mut data);
+            }
+            Packet::Audio { clock, data }
+        }
+        0xFD => Packet::Reset,
+        0x81 => Packet::Off,
+        other => Packet::Other(other),
+    }
+}
+
+/// The state of a controller: two bytes of buttons as the PS3 counts them, the PS button, then the
+/// sticks: left x, left y, right x, right y, each 0 to 255 with 128 in the middle.
+pub type PadState = [u8; 7];
+pub const PAD_AT_REST: PadState = [0, 0, 0, 0x80, 0x80, 0x80, 0x80];
+
+pub struct Pad {
+    stream: TcpStream,
+    head: String,
+    sent: u32,
+    events: u32,
+    last: PadState,
+    start: tokio::time::Instant,
+}
+
+impl Pad {
+    /// Sends the state now; to be called some 30 to 60 times a second, changed or not.
+    pub async fn send(&mut self, state: &PadState) -> Result<()> {
+        timeout(WAIT, async {
+            if self.sent.is_multiple_of(PAD_BATCH) {
+                if self.sent > 0 {
+                    self.stream.read_exact(&mut [0; PAD_ANSWER]).await?;
+                }
+                self.stream.write_all(self.head.as_bytes()).await?;
+            }
+            if *state != self.last {
+                (self.last, self.events) = (*state, self.events.wrapping_add(1));
+            }
+            let ticks = (self.start.elapsed().as_millis() / 16) as u32;
+            self.stream.write_all(&pad_packet(state, ticks, self.events)).await?;
+            self.sent = self.sent.wrapping_add(1);
+            Ok(())
+        })
+        .await
+        .map_err(|_| PremoError::Timeout)?
+    }
+}
+
+fn pad_packet(state: &PadState, ticks: u32, event: u32) -> [u8; PAD_SIZE] {
+    let mut b = [0u8; PAD_SIZE];
+    let [first, second, ps, lx, ly, rx, ry] = *state;
+    (b[1], b[3], b[5], b[7]) = (u8::from(ps != 0), 0x74, first, second);
+    (b[9], b[11], b[13], b[15]) = (rx, ry, lx, ly);
+    [0x28, 0x2A, 0x2C, 0x2E].iter().for_each(|at| b[*at] = 2);
+    b[0x40..0x44].copy_from_slice(&ticks.to_be_bytes());
+    b[0x48..0x4C].copy_from_slice(&event.to_be_bytes());
+    b[0x51] = 1;
+    b
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::net::TcpListener;
+
+    const PAIRED: Paired =
+        Paired { id: *b"0123456789abcdef", key: *b"a shared secret!", mac: [2, 0, 0, 1, 2, 3] };
+
+    fn encrypt(keys: &Keys, data: &mut [u8]) {
+        let aes = Aes128::new(&keys.key.into());
+        let mut before = keys.iv;
+        for part in data.as_chunks_mut::<16>().0 {
+            let mut b: Block<Aes128> = xor(part, &before).into();
+            aes.encrypt_block(&mut b);
+            *part = b.into();
+            before = *part;
+        }
+    }
+
+    fn packet(kind: u8, flag: u8, data: &[u8]) -> Vec<u8> {
+        let mut p = vec![0x80, kind, 0, 1, 0, 0, 0x10, 0];
+        p.resize(32, 0);
+        p[16..18].copy_from_slice(&(data.len() as u16).to_be_bytes());
+        p[27] = flag;
+        p.extend_from_slice(data);
+        [format!("{:06x}\r\n", p.len()).as_bytes(), &p, b"\r\n"].concat()
+    }
+
+    /// A PS3 as the notes describe it.
+    async fn pretend_ps3(listener: TcpListener) {
+        let nonce = *b"a fresh start...";
+        let keys = Keys::new(&PAIRED, &nonce);
+        loop {
+            let (stream, _) = listener.accept().await.unwrap();
+            let keys = keys.clone();
+            tokio::spawn(async move {
+                let mut s = BufReader::new(stream);
+                let mut head = String::new();
+                while !head.ends_with("\r\n\r\n") {
+                    s.read_line(&mut head).await.unwrap();
+                }
+                let known = head.contains(&base64(&PAIRED.id));
+                let proven = head.contains(&format!("PREMO-Auth: {}\r\n", keys.auth(&PAIRED.mac)));
+                let path = head.split(' ').nth(1).unwrap().to_string();
+                match path.as_str() {
+                    "/sce/premo/session" if known => {
+                        let ok = format!("HTTP/1.1 200 OK\r\nSessionID: 0123\r\nPREMO-Nonce: {}\r\nPREMO-Exec-Mode: VSH\r\n\r\n", base64(&nonce));
+                        s.write_all(ok.as_bytes()).await.unwrap();
+                    }
+                    "/sce/premo/session/video" if proven => {
+                        let mut first = [&[0, 0, 0, 1, 0x67][..], &[9; 60]].concat();
+                        encrypt(&keys, &mut first);
+                        let clear = [0, 0, 0, 1, 0x41, 5];
+                        s.write_all(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")
+                            .await
+                            .unwrap();
+                        for p in [
+                            packet(0xFF, 0, &first),
+                            packet(0xFE, 0, &clear),
+                            packet(0xFD, 0, b""),
+                            packet(0xFB, 0, b"x"),
+                            packet(0x81, 0, b""),
+                        ] {
+                            for piece in p.chunks(7) {
+                                s.write_all(piece).await.unwrap();
+                                s.flush().await.unwrap();
+                            }
+                        }
+                    }
+                    "/sce/premo/session/audio" if proven => {
+                        let mut sealed = vec![3; 40];
+                        encrypt(&keys, &mut sealed);
+                        s.write_all(b"HTTP/1.1 200 OK\r\n\r\n").await.unwrap();
+                        s.write_all(&packet(0x80, 1, &sealed)).await.unwrap();
+                        s.write_all(&packet(0x80, 0, &[4; 9])).await.unwrap();
+                    }
+                    "/sce/premo/session/pad" => {
+                        for round in 0..3 {
+                            if round > 0 {
+                                let mut again = String::new();
+                                while !again.ends_with("\r\n\r\n") {
+                                    s.read_line(&mut again).await.unwrap();
+                                }
+                                assert_eq!(again, head);
+                            }
+                            for _ in 0..60 {
+                                let mut p = [0; 128];
+                                s.read_exact(&mut p).await.unwrap();
+                                assert_eq!((p[3], p[7], p[13], p[0x51]), (0x74, 0x40, 0x10, 1));
+                            }
+                            s.write_all(&[1; 80]).await.unwrap();
+                        }
+                    }
+                    _ => s.write_all(b"HTTP/1.1 403 Forbidden\r\n\r\n").await.unwrap(),
+                }
+            });
+        }
+    }
+
+    #[tokio::test]
+    async fn plays() {
+        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let at = l.local_addr().unwrap();
+        tokio::spawn(pretend_ps3(l));
+        let s = Session::open(at, &PAIRED, "Mac").await.unwrap();
+        assert_eq!((s.mode.as_str(), s.resolution.as_str()), ("VSH", "480x272"));
+
+        let mut video = s.video().await.unwrap();
+        let first = [&[0, 0, 0, 1, 0x67][..], &[9; 60]].concat();
+        assert_eq!(
+            video.next().await.unwrap(),
+            Packet::Video { clock: 0x1000, whole: true, data: first }
+        );
+        let next = Packet::Video { clock: 0x1000, whole: false, data: vec![0, 0, 0, 1, 0x41, 5] };
+        assert_eq!(video.next().await.unwrap(), next);
+        for expected in [Packet::Reset, Packet::Other(0xFB), Packet::Off] {
+            assert_eq!(video.next().await.unwrap(), expected);
+        }
+        assert!(video.next().await.is_err());
+
+        let mut audio = s.audio().await.unwrap();
+        assert_eq!(audio.next().await.unwrap(), Packet::Audio { clock: 0x1000, data: vec![3; 40] });
+        assert_eq!(audio.next().await.unwrap(), Packet::Audio { clock: 0x1000, data: vec![4; 9] });
+
+        let mut pad = s.pad().await.unwrap();
+        for _ in 0..150 {
+            pad.send(&[0, 0x40, 0, 0x10, 0x80, 0x80, 0x80]).await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn a_stranger_is_refused() {
+        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let at = l.local_addr().unwrap();
+        tokio::spawn(pretend_ps3(l));
+        let other = Paired { id: [0; 16], ..PAIRED };
+        assert!(matches!(Session::open(at, &other, "x").await, Err(PremoError::NotPaired)));
+        // The right name with the wrong key gets a session, but no picture.
+        let other = Paired { key: [0; 16], ..PAIRED };
+        let s = Session::open(at, &other, "x").await.unwrap();
+        assert!(matches!(s.video().await, Err(PremoError::NotPaired)));
+    }
+
+    #[test]
+    fn base64_both_ways() {
+        for (raw, text) in
+            [("", ""), ("f", "Zg=="), ("fo", "Zm8="), ("foo", "Zm9v"), ("foob", "Zm9vYg==")]
+        {
+            assert_eq!(base64(raw.as_bytes()), text);
+            assert_eq!(unbase64(text).unwrap(), raw.as_bytes());
+        }
+        assert!(unbase64("a b").is_none());
+    }
+}

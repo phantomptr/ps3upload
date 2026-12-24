@@ -55,6 +55,13 @@ static inline s32 sysLv2FsChmod(const char *p, s32 m) { return chmod(on_ps3(p), 
 static inline s32 sysLv2FsRmdir(const char *p) { return rmdir(on_ps3(p)); }
 static inline s32 sysLv2FsRename(const char *a, const char *b)
 { char from[1024]; snprintf(from, sizeof(from), "%s", on_ps3(a)); return rename(from, on_ps3(b)); }
+/* A controller of our own, for the play plugin. */
+typedef struct { s32 len; u16 button[64]; } padData;
+u32 ioPadLddDataInsert(s32 handle, padData *data);
+s32 ioPadLddUnregisterController(s32 handle);
+static inline s32 ioPadLddGetPortNo(s32 handle) { return handle; }
+static inline s32 ioPadSetPortSetting(u32 port, u32 setting) { (void)port; (void)setting; return 0; }
+
 typedef uintptr_t sys_mem_addr_t;
 static inline s32 sysMemoryAllocate(size_t n, u64 f, sys_mem_addr_t *a) { (void)f; *a = (uintptr_t)malloc(n); return *a == 0; }
 static inline s32 sysMemoryFree(sys_mem_addr_t a) { free((void *)a); return 0; }

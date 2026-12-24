@@ -25,18 +25,22 @@
 #include <vsh/plugin.h>
 #include <vsh/vsh.h>
 
+#include "boot.h"
 #include "cobra.h"
 
 SYS_MODULE_INFO(ps3upload_loader, 0, 0, 1);
 SYS_MODULE_START(loader_start);
 SYS_MODULE_STOP(loader_stop);
 
-#define VERSION "0.0.1"
+#define VERSION "0.0.2"
 #define PORT 9021
 #define NAME_PORT 9141
 #define DIR "/dev_hdd0/tmp/ps3upload"
 #define PAYLOAD DIR "/payload.sprx"
 #define LOG DIR "/loader.log"
+/* There while a start is not known to be good. Found at the next one, the last start went wrong. */
+#define STARTING DIR "/starting"
+#define GOOD_AFTER_MS 60000
 #define LARGEST (16u * 1024 * 1024)
 /* A sender that says nothing for this long is gone. */
 #define SILENCE_MS 15000
@@ -239,6 +243,27 @@ static void hang_up(vsh_plugin_thread *t, s32 client)
 	netClose(client);
 }
 
+/* A plugin in the PS3's list starts at every boot, so one of ours that freezes the XMB would do so every
+ * time. When the last start did not live for a minute, our line is taken out of the list: the PS3 then
+ * starts without us, and the app starts the loader as before. */
+static int last_start_was_bad(void)
+{
+	sysFSStat st;
+	s32 fd;
+	int bad = 0;
+
+	if (sysLv2FsStat(STARTING, &st) == 0 && boot_get((char *)buffer, sizeof(buffer)) == 1) {
+		boot_set(0, (char *)buffer, sizeof(buffer));
+		note("the last start did not last a minute: the loader no longer starts with the PS3");
+		bad = 1;
+	}
+	if (sysLv2FsOpen(STARTING, SYS_O_WRONLY | SYS_O_CREAT | SYS_O_TRUNC, &fd, 0666, NULL, 0) == 0) {
+		sysLv2FsFsync(fd);
+		sysLv2FsClose(fd);
+	}
+	return bad;
+}
+
 static s32 open_port(u16 port)
 {
 	struct sockaddr_in a;
@@ -283,10 +308,12 @@ static int next_client(vsh_plugin_thread *t, const s32 ports[2], s32 *client, st
 static void run(vsh_plugin_thread *t)
 {
 	s32 ports[2] = { -1, -1 };
-	int told = 0, i;
+	int told = 0, i, bad;
+	u32 alive = 0;
 
 	sysLv2FsMkdir(DIR, 0777);
 	note("loader " VERSION " started");
+	bad = last_start_was_bad();
 	/* Started by our app, the XMB is not back yet; at boot it is still coming up. */
 	for (i = 0; i < 40 && vshmain_get_running_mode() != VSH_RUNNING_XMB; i++)
 		if (!pause_ms(t, 500))
@@ -311,10 +338,13 @@ static void run(vsh_plugin_thread *t)
 			}
 			note("waiting on port 9021");
 			if (!told)
-				vshNotify("PS3Upload is ready. Connect from your computer.");
+				vshNotify(bad ? "PS3Upload: the last start went wrong, so it will not start with the PS3 any more"
+					  : "PS3Upload is ready. Connect from your computer.");
 			told = 1;
 		}
 		which = next_client(t, ports, &client, &from);
+		if (alive < GOOD_AFTER_MS && (alive += STEP_MS) >= GOOD_AFTER_MS)
+			sysLv2FsUnlink(STARTING);
 		if (which == 0)
 			continue;
 		if (which < 0) { /* the network went away: open the ports again */
@@ -338,6 +368,7 @@ static void run(vsh_plugin_thread *t)
 		netClose(ports[0]);
 		netClose(ports[1]);
 	}
+	sysLv2FsUnlink(STARTING); /* stopped in good order */
 	note("loader stopped");
 }
 

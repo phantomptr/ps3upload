@@ -8,7 +8,8 @@
  *   - REST n means exactly n: the file is cut to n bytes, and is refused when it is shorter
  *   - "226" is only said when the file was closed without an error
  *   - what the PS3 needs to start cannot be changed (may_change)
- * Commands of our own: XINFO, XNOTE <text>, XPOWER restart|off. */
+ * Commands of our own: XINFO, XNOTE <text>, XPOWER restart|off, XPLAY start|stop (the plugin for the
+ * controller, sent as PLAY before), XBOOT on|off|ask (start the loader with the PS3). */
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,8 +27,11 @@
 #include <vsh/plugin.h>
 #include <vsh/vsh.h>
 
+#include "boot.h"
+#include "cobra.h"
+
 #ifndef VERSION /* the tests build an old one */
-#define VERSION "0.0.1"
+#define VERSION "0.0.2"
 #endif
 
 SYS_MODULE_INFO(ps3upload_helper, 0, 0, 1);
@@ -44,6 +48,7 @@ SYS_MODULE_STOP(helper_stop);
 #define STALL_MS 30000
 #define MAX_DEPTH 32
 #define MODE_DIR 0040000
+#define PLAY "/dev_hdd0/tmp/ps3upload/play.sprx"
 /* As in BSD, where the PS3's network code comes from; the SDK does not have it. */
 #ifndef TCP_NODELAY
 #define TCP_NODELAY 1
@@ -552,6 +557,38 @@ static void do_power(session *c, const char *what)
 	(void)p1;
 }
 
+static void do_play(session *c, const char *what)
+{
+	u32 slot = cobra_find_plugin(PLAY);
+	s32 r = slot ? cobra_unload_plugin(slot) : 0;
+
+	if (r != 0)
+		say(c, "550 The plugin that runs does not stop (0x%08x)", (u32)r);
+	else if (strcmp(what, "start") != 0)
+		say(c, "200 OK");
+	else if ((slot = cobra_load_into_free_slot(PLAY, &r)) != 0)
+		say(c, "200 slot %u", slot);
+	else
+		say(c, "550 The PS3 did not start it (0x%08x)", (u32)r);
+}
+
+static void do_boot(session *c, const char *what)
+{
+	int on = strcmp(what, "on") == 0;
+	sysFSStat st;
+	int now;
+
+	if (on && sysLv2FsStat(BOOT_LOADER, &st) != 0) {
+		say(c, "550 PS3Upload is not installed on the PS3");
+		return;
+	}
+	now = on || strcmp(what, "off") == 0 ? boot_set(on, (char *)c->block, DATA_SIZE) : boot_get((char *)c->block, DATA_SIZE);
+	if (now < 0)
+		say(c, "550 The PS3's list of plugins cannot be changed");
+	else
+		say(c, "200 %s", now ? "on" : "off");
+}
+
 /* ---- commands ----------------------------------------------------------------------------------- */
 
 /* 0 ends the session. */
@@ -591,6 +628,10 @@ static int command(session *c)
 		say(c, "200 OK");
 	} else if (IS("XPOWER")) {
 		do_power(c, rest);
+	} else if (IS("XPLAY")) {
+		do_play(c, rest);
+	} else if (IS("XBOOT")) {
+		do_boot(c, rest);
 	} else if (!*rest) {
 		say(c, "500 What?");
 	} else if (resolve(c, rest) != 0) {

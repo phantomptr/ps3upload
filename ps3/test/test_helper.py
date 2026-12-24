@@ -17,6 +17,7 @@ import time
 import unittest
 
 HERE = pathlib.Path(__file__).resolve().parent
+VERSION = "0.0.2"
 
 
 def package(content_id, kind, files):
@@ -171,12 +172,46 @@ class Helper(unittest.TestCase):
 
     def test_console(self):
         f = self.ftp()
-        self.assertEqual(f.getwelcome(), "220 PS3Upload helper 0.0.1")
+        self.assertEqual(f.getwelcome(), "220 PS3Upload helper 0.0.2")
         self.assertEqual(f.sendcmd("XINFO"), "211 cpu=61 rsx=57 fan=38 mode=0")
         f.sendcmd("XNOTE Hello there")
         f.sendcmd("XPOWER restart")
         time.sleep(0.2)
         self.assertEqual(self.err, ["TV: Hello there\n", "POWER 0x8201\n"])
+
+    def test_start_at_boot(self):
+        f = self.ftp()
+        ours, file = "/dev_hdd0/game/PSUP00001/USRDIR/loader.sprx", self.root / "dev_hdd0/boot_plugins.txt"
+        self.assertEqual(f.sendcmd("XBOOT ask"), "200 off")
+        with self.assertRaises(ftplib.error_perm):
+            f.sendcmd("XBOOT on")  # not installed
+        (self.root / ours[1:]).parent.mkdir(parents=True)
+        (self.root / ours[1:]).touch()
+        self.assertEqual(f.sendcmd("XBOOT on"), "200 on")
+        self.assertEqual(file.read_text(), ours + "\n")
+        self.assertEqual(f.sendcmd("XBOOT off"), "200 off")
+        self.assertEqual(file.read_text(), "")
+        file.write_text("/dev_hdd0/plugins/webftp_server.sprx")
+        self.assertEqual(f.sendcmd("XBOOT on"), "200 on")
+        self.assertEqual(f.sendcmd("XBOOT on"), "200 on")
+        self.assertEqual(file.read_text(), f"/dev_hdd0/plugins/webftp_server.sprx\n{ours}\n")
+        self.assertEqual((self.root / "dev_hdd0/boot_plugins.txt.old").read_text(), "/dev_hdd0/plugins/webftp_server.sprx")
+        self.assertEqual(f.sendcmd("XBOOT ask"), "200 on")
+        self.assertEqual(f.sendcmd("XBOOT off"), "200 off")
+        self.assertEqual(file.read_text(), "/dev_hdd0/plugins/webftp_server.sprx\n")
+
+    def test_play_plugin(self):
+        f = self.ftp()
+        with self.assertRaises(ftplib.error_perm):
+            f.sendcmd("XPLAY start")
+        f.mkd("/dev_hdd0/tmp")
+        f.mkd("/dev_hdd0/tmp/ps3upload")
+        self.put(f, "/dev_hdd0/tmp/ps3upload/play.sprx", b"plugin")
+        self.assertEqual(f.sendcmd("XPLAY start"), "200 slot 6")
+        self.assertEqual(f.sendcmd("XPLAY start"), "200 slot 6")  # the old one is stopped first
+        self.assertEqual(f.sendcmd("XPLAY stop"), "200 OK")
+        time.sleep(0.1)
+        self.assertEqual([x.split()[0] for x in self.err], ["LOAD", "LOAD", "UNLOAD", "LOAD", "UNLOAD"])
 
     def test_rubbish(self):
         for data in (b"\0" * 5000, b"\n" * 300, os.urandom(3000), b"STOR " + b"a/" * 300 + b"\r\n", b"CWD " + b"b" * 630 + b"\r\n", b"RNTO /x\r\nMLSD\r\nSTOR /dev_hdd0/x\r\nPASV x\r\n"):
@@ -238,7 +273,7 @@ class Helper(unittest.TestCase):
             try:
                 c = ask("POST", "/consoles", {"host": "127.0.0.1", "helper_port": self.port})["id"]
                 status = ask("GET", f"/consoles/{c}/status")
-                self.assertEqual((status["helper"], status["sensors"]["cpu_c"], status["sensors"]["fan_percent"]), ("0.0.1", 61, 38))
+                self.assertEqual((status["helper"], status["sensors"]["cpu_c"], status["sensors"]["fan_percent"]), (VERSION, 61, 38))
                 self.assertEqual(sorted(v["path"] for v in status["volumes"]), ["/dev_hdd0", "/dev_usb000"])
                 id = ask("POST", "/transfers", {"kind": "upload", "console": c, "source": str(src), "into": "/dev_hdd0/game", "options": {"verify": True}})["id"]
                 for _ in range(8):  # killed at any moment
@@ -348,7 +383,7 @@ class Helper(unittest.TestCase):
 
     def test_the_engine_starts_it_through_the_loader(self):
         ask, c, got, plugin, in_app = self.with_a_loader()
-        self.assertEqual(ask("GET", f"/consoles/{c}/status")["helper"], "0.0.1")
+        self.assertEqual(ask("GET", f"/consoles/{c}/status")["helper"], VERSION)
         self.assertEqual(got, [plugin])
         ask("GET", f"/consoles/{c}/files?path=/dev_hdd0")
         self.assertEqual(len(got), 1)  # it runs: not sent again
@@ -361,11 +396,11 @@ class Helper(unittest.TestCase):
         ask, c, got, plugin, in_app = self.with_a_loader(running=old, app_installed=True)
         self.assertEqual(ask("GET", f"/consoles/{c}/files?path=/dev_hdd0")["path"], "/dev_hdd0")  # an old one works too
         self.assertEqual(got, [])
-        self.assertEqual(ask("GET", f"/consoles/{c}/status")["helper"], "0.0.1")
+        self.assertEqual(ask("GET", f"/consoles/{c}/status")["helper"], VERSION)
         self.assertEqual(got, [plugin])
         self.assertEqual(in_app.read_bytes(), (HERE / "../dist/loader.sprx").read_bytes())
         self.assertEqual([f.name for f in in_app.parent.iterdir()], ["loader.sprx"])
-        self.assertEqual(ask("GET", f"/consoles/{c}/status")["helper"], "0.0.1")
+        self.assertEqual(ask("GET", f"/consoles/{c}/status")["helper"], VERSION)
         self.assertEqual(len(got), 1)
 
 
