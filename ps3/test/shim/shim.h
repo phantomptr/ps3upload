@@ -9,6 +9,7 @@
 #include <netinet/tcp.h>
 #include <poll.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -21,6 +22,8 @@ typedef uint16_t u16;
 typedef uint32_t u32;
 typedef uint64_t u64;
 typedef int32_t s32;
+/* The PS3 has no signals: writing to a connection that is gone is only an error there. */
+__attribute__((constructor)) static void shim_no_signals(void) { signal(SIGPIPE, SIG_IGN); }
 const char *on_ps3(const char *path);
 u64 fake_syscall(u64 number, u64 a, u64 b, u64 c, u64 d, u64 e);
 

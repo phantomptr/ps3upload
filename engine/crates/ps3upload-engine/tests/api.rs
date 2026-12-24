@@ -116,3 +116,94 @@ async fn two_engines_do_not_share_their_files() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     assert!(ps3upload_engine::serve(listener, &dir.path().join("state")).await.is_err());
 }
+
+async fn mcp(at: SocketAddr, method: &str, params: Value) -> Value {
+    let message = json!({ "jsonrpc": "2.0", "id": 7, "method": method, "params": params });
+    let answer = json(at, "POST /mcp", Some(message)).await;
+    assert_eq!(answer["id"], 7);
+    answer
+}
+
+async fn tool(at: SocketAddr, name: &str, arguments: Value) -> (bool, Value) {
+    let answer = mcp(at, "tools/call", json!({ "name": name, "arguments": arguments })).await;
+    let text = answer["result"]["content"][0]["text"].as_str().unwrap().to_string();
+    let value = serde_json::from_str(&text).unwrap_or(Value::String(text));
+    (answer["result"]["isError"] == false, value)
+}
+
+#[tokio::test]
+async fn assistants() {
+    let (dir, ps3, at) = start().await;
+    let hello = mcp(at, "initialize", json!({ "protocolVersion": "2025-03-26" })).await;
+    assert_eq!(hello["result"]["protocolVersion"], "2025-03-26");
+    let hello = mcp(at, "initialize", json!({ "protocolVersion": "1999-01-01" })).await;
+    assert_eq!(hello["result"]["protocolVersion"], "2025-06-18");
+    let note = json!({ "jsonrpc": "2.0", "method": "notifications/initialized" });
+    assert_eq!(ask(at, "POST /mcp", "", Some(note)).await, (202, String::new()));
+    assert_eq!(ask(at, "GET /mcp", "", None).await.0, 405);
+    assert_eq!(mcp(at, "resources/list", json!({})).await["error"]["code"], -32601);
+
+    let list = mcp(at, "tools/list", json!({})).await;
+    for t in list["result"]["tools"].as_array().unwrap() {
+        let name = t["name"].as_str().unwrap();
+        assert!(
+            !(t["annotations"]["readOnlyHint"] == true
+                && t["annotations"]["destructiveHint"] == true)
+        );
+        // Every one of them leads somewhere: a missing address would say "No such".
+        let needed = t["inputSchema"]["required"].as_array().unwrap();
+        let args: serde_json::Map<_, _> =
+            needed.iter().map(|n| (n.as_str().unwrap().into(), "pause".into())).collect();
+        if name != "consoles_find" {
+            let (_, said) = tool(at, name, args.into()).await;
+            assert!(!said.to_string().contains("No such"), "{name}: {said}");
+        }
+    }
+
+    let input =
+        json!({ "host": "127.0.0.1", "ftp_port": ps3.ftp.port(), "http_port": ps3.http.port() });
+    let id = json(at, "POST /api/consoles", Some(input)).await["id"].clone();
+    let (ok, all) = tool(at, "consoles_list", json!({})).await;
+    assert!(ok && all.as_array().unwrap().iter().any(|c| c["id"] == id));
+    std::fs::write(dir.path().join("a b.txt"), "hello").unwrap();
+    let send = json!({ "console": id, "path_here": dir.path().join("a b.txt"), "into": "/dev_hdd0/packages" });
+    assert!(tool(at, "send", send).await.0);
+    for _ in 0..100 {
+        let (_, list) = tool(at, "transfers_list", json!({})).await;
+        if list[0]["status"] == "done" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let (ok, list) =
+        tool(at, "files_list", json!({ "console": id, "path": "/dev_hdd0/packages" })).await;
+    assert!(ok && list["entries"][0]["name"] == "a b.txt", "{list}");
+    // The same rules as everywhere.
+    let (ok, why) =
+        tool(at, "files_delete", json!({ "console": id, "path": "/dev_hdd0/game" })).await;
+    assert!(!ok && ps3.local("/dev_hdd0/game").is_dir(), "{why}");
+    for wrong in [
+        json!({ "path": "/dev_hdd0/x" }),
+        json!({ "console": 5, "path": "/dev_hdd0/x" }),
+        json!({ "console": id, "path": "/dev_hdd0/x", "force": true }),
+        json!({ "console": "../consoles", "path": "/dev_hdd0/x" }),
+    ] {
+        assert!(!tool(at, "files_delete", wrong).await.0);
+    }
+    let answer = ask(at, "POST /mcp", "", Some(json!([]))).await;
+    assert!(answer.1.contains("-32600"), "{answer:?}");
+}
+
+#[tokio::test]
+async fn other_web_pages_cannot_use_the_assistants_way() {
+    let (_dir, _ps3, at) = start().await;
+    let list = || Some(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }));
+    for extra in [
+        "Origin: https://example.com\r\n",
+        "Origin: null\r\n",
+        "Host: example.com\r\n",
+        "Sec-Fetch-Site: cross-site\r\n",
+    ] {
+        assert_eq!(ask(at, "POST /mcp", extra, list()).await.0, 403, "{extra}");
+    }
+}

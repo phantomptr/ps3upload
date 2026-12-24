@@ -18,6 +18,9 @@ Send files and packages from your computer to a jailbroken PS3, and copy files b
   PSP, PS Vita or phone was paired with that PS3 before
 - Can start with the PS3, and turns that off by itself when a start goes wrong
 - Shows temperatures, fan and free space; restarts the PS3 or turns it off
+- Runs a plugin (.sprx) of yours on the PS3
+- Lets an AI assistant on your computer work with the PS3 (MCP, at `http://127.0.0.1:19510/mcp`)
+- Saves a bug report without addresses and passwords, and says when there is a newer version
 
 It does not change the PS3's own system files.
 
@@ -28,8 +31,8 @@ A PS3 with custom firmware (Cobra) or PS3HEN, on the same network as your comput
 1. Copy `PS3Upload.pkg` to a FAT32 USB drive and plug it into the PS3.
 2. On the PS3: **Game > Package Manager > Install Package Files > Standard**.
 3. Open **PS3Upload** in the Game column. It beeps once and goes back to the menu; it now waits in the
-   background. Three beeps: it could not start, because Cobra or PS3HEN is not on. Do this again after every restart of the PS3, or turn on **Start PS3Upload with the PS3** in
-   the app.
+   background. Three beeps: it could not start, most often because Cobra or PS3HEN is not on; the TV says why.
+   Do this again after every restart of the PS3, or turn on **Start PS3Upload with the PS3** in the app.
 4. Start PS3Upload on your computer and choose **Find my PS3**.
 
 If you use webMAN MOD, PS3Upload can work with that too.
@@ -41,7 +44,8 @@ If you use webMAN MOD, PS3Upload can work with that too.
 - While PS3Upload runs on the PS3, every device on your home network can use it too: read and change files and
   run programs on the PS3. There is no password. Use it on a network you trust, and never open its ports
   to the internet.
-- The app listens on your own computer only.
+- The app listens on your own computer only. Once a day it asks GitHub whether there is a newer version;
+  it sends nothing about you or your PS3.
 
 ## Build it
 

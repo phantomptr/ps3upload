@@ -15,9 +15,10 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.error
 
 HERE = pathlib.Path(__file__).resolve().parent
-VERSION = "0.0.2"
+VERSION = "0.0.3"
 
 
 def package(content_id, kind, files):
@@ -172,7 +173,7 @@ class Helper(unittest.TestCase):
 
     def test_console(self):
         f = self.ftp()
-        self.assertEqual(f.getwelcome(), "220 PS3Upload helper 0.0.2")
+        self.assertEqual(f.getwelcome(), "220 PS3Upload helper 0.0.3")
         self.assertEqual(f.sendcmd("XINFO"), "211 cpu=61 rsx=57 fan=38 mode=0")
         f.sendcmd("XNOTE Hello there")
         f.sendcmd("XPOWER restart")
@@ -212,6 +213,13 @@ class Helper(unittest.TestCase):
         self.assertEqual(f.sendcmd("XPLAY stop"), "200 OK")
         time.sleep(0.1)
         self.assertEqual([x.split()[0] for x in self.err], ["LOAD", "LOAD", "UNLOAD", "LOAD", "UNLOAD"])
+        # Somebody's own plugin beside it: each has a place of its own.
+        self.assertEqual(f.sendcmd("XPLAY start"), "200 slot 6")
+        self.put(f, "/dev_hdd0/tmp/ps3upload/run.sprx", b"mine")
+        self.assertEqual(f.sendcmd("XRUN stop"), "200 OK")  # none yet
+        self.assertEqual(f.sendcmd("XRUN start"), "200 slot 5")
+        self.assertEqual(f.sendcmd("XRUN start"), "200 slot 5")
+        self.assertEqual(f.sendcmd("XPLAY stop"), "200 OK")
 
     def test_rubbish(self):
         for data in (b"\0" * 5000, b"\n" * 300, os.urandom(3000), b"STOR " + b"a/" * 300 + b"\r\n", b"CWD " + b"b" * 630 + b"\r\n", b"RNTO /x\r\nMLSD\r\nSTOR /dev_hdd0/x\r\nPASV x\r\n"):
@@ -444,6 +452,21 @@ class Installs(Helper):
         return sorted(p.name for p in self.hdd("vsh/game_pkg").iterdir()) if self.hdd("vsh/game_pkg").exists() else []
 
     ID = "UP0001-TEST00001_00-0000000000000000"
+
+    def test_run_a_plugin(self):
+        mine = self.t / "mine.sprx"
+        mine.write_bytes((HERE / "../dist/play.sprx").read_bytes())
+        (self.t / "text.sprx").write_bytes(b"not a plugin" * 50)
+        there = self.hdd("tmp/ps3upload/run.sprx")
+        for bad in ("text.sprx", "none.sprx", ""):
+            with self.assertRaises(urllib.error.HTTPError) as e:
+                self.ask("POST", f"/consoles/{self.c}/run", {"path": str(self.t / bad)})
+            e.exception.close()
+        self.assertFalse(there.exists())
+        for _ in range(2):  # the second one takes the first one's place
+            self.assertEqual(self.ask("POST", f"/consoles/{self.c}/run", {"path": str(mine)}), {"answer": "slot 6"})
+        self.assertEqual(there.read_bytes(), mine.read_bytes())
+        self.assertEqual(self.ask("POST", f"/consoles/{self.c}/run", {"path": None}), {"answer": "stopped"})
 
     def test_a_new_game(self):
         eboot, icon = os.urandom(2500001), os.urandom(3000)

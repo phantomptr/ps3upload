@@ -5,7 +5,10 @@ pub mod api;
 pub mod helper;
 pub mod install;
 pub mod jobs;
+pub mod log;
+pub mod mcp;
 pub mod play;
+pub mod report;
 pub mod source;
 pub mod store;
 pub mod transfer;
@@ -20,6 +23,7 @@ pub async fn serve(
     state: &std::path::Path,
 ) -> std::io::Result<()> {
     let _lock = store::lock(state)?;
+    log::open(state);
     let consoles = std::sync::Arc::new(store::Consoles::open(state));
     let queue = jobs::Queue::open(state, consoles.clone());
     tokio::spawn(queue.clone().run());

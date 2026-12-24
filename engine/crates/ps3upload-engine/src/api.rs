@@ -25,6 +25,7 @@ use crate::play;
 use crate::store::{ftp_port, helper_port, http_port, loader_port, Console, Consoles};
 use crate::transfer::{address, connect};
 use crate::walk;
+use crate::{log, mcp, report};
 
 #[derive(Clone)]
 struct App {
@@ -37,6 +38,7 @@ type Api<T> = Result<Json<T>, ApiError>;
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
+        log::note(&format!("Answered {}: {}", self.0.as_u16(), self.1));
         (self.0, Json(json!({ "error": self.1 }))).into_response()
     }
 }
@@ -83,6 +85,7 @@ impl From<Refused> for ApiError {
 }
 
 pub fn router(consoles: Arc<Consoles>, queue: Arc<Queue>) -> Router {
+    let app = App { consoles, queue };
     let api = Router::new()
         .route("/version", get(version))
         .route("/discover", post(find))
@@ -97,17 +100,37 @@ pub fn router(consoles: Arc<Consoles>, queue: Arc<Queue>) -> Router {
         .route("/consoles/{id}/notify", post(notify))
         .route("/consoles/{id}/power", post(power))
         .route("/consoles/{id}/boot", post(boot))
+        .route("/consoles/{id}/run", post(run_plugin))
         .route("/consoles/{id}/play", get(play_here))
         .route("/local", get(local))
+        .route("/report", post(bug_report))
         .route("/transfers", get(transfers).post(transfer_add))
         .route("/transfers/{id}", axum::routing::delete(transfer_remove))
         .route("/transfers/{id}/{action}", post(transfer_action))
         .fallback(|| async { ApiError(StatusCode::NOT_FOUND, "No such address".into()) });
     Router::new()
-        .nest("/api", api)
+        .route("/mcp", post(for_assistants).fallback(only_post))
+        .nest("/api", api.clone())
         .fallback(page)
         .layer(middleware::from_fn(guard))
-        .with_state(App { consoles, queue })
+        .layer(axum::Extension(Tools(api.with_state(app.clone()))))
+        .with_state(app)
+}
+
+/// The API as the assistants' tools reach it, behind the same guard as `/mcp` itself.
+#[derive(Clone)]
+struct Tools(Router);
+
+async fn for_assistants(
+    axum::Extension(Tools(api)): axum::Extension<Tools>,
+    body: axum::body::Bytes,
+) -> Response {
+    mcp::serve(api, body).await
+}
+
+/// Nothing is sent without being asked, so there is no stream to open.
+async fn only_post() -> StatusCode {
+    StatusCode::METHOD_NOT_ALLOWED
 }
 
 // ---- who may ask -------------------------------------------------------------------------------
@@ -121,7 +144,8 @@ pub fn router(consoles: Arc<Consoles>, queue: Arc<Queue>) -> Router {
 async fn guard(request: Request, next: Next) -> Response {
     let headers = request.headers();
     let cross = headers.get("sec-fetch-site").is_some_and(|s| s == "cross-site");
-    let api = request.uri().path().starts_with("/api/");
+    let path = request.uri().path();
+    let api = path.starts_with("/api/") || path == "/mcp";
     if !is_own_page(headers) || (api && cross) {
         return ApiError(StatusCode::FORBIDDEN, "Only the app on this computer may do this".into())
             .into_response();
@@ -169,7 +193,7 @@ async fn page(uri: Uri) -> Response {
         Some("png") => "image/png",
         _ => "application/octet-stream",
     };
-    let policy = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:";
+    let policy = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://api.github.com";
     (
         [(header::CONTENT_TYPE, kind), (header::CONTENT_SECURITY_POLICY, policy)],
         Body::from(file.data),
@@ -602,6 +626,55 @@ async fn boot(
     ftp.ask(if input.on { "XBOOT on" } else { "XBOOT off" }).await?;
     ftp.quit().await;
     Ok(Json(json!({ "on": input.on })))
+}
+
+#[derive(Deserialize)]
+struct RunInput {
+    /// A `.sprx` on this computer; nothing: stop the one that runs.
+    path: Option<String>,
+}
+
+const RUN_ON_PS3: &str = "/dev_hdd0/tmp/ps3upload/run.sprx";
+const LARGEST_PLUGIN: u64 = 16 << 20;
+
+/// Runs somebody's plugin, through our helper and not the loader: that would stop the helper for it.
+async fn run_plugin(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Json(input): Json<RunInput>,
+) -> Api<Value> {
+    let c = reach(&app, &id)?;
+    let file = match &input.path {
+        Some(path) => {
+            let meta = std::fs::metadata(path).map_err(|e| bad(format!("{path}: {e}")))?;
+            if !meta.is_file() || meta.len() > LARGEST_PLUGIN {
+                return Err(bad("This is not a plugin for the PS3 (.sprx)"));
+            }
+            let file = std::fs::read(path)?;
+            ps3upload_core::loader::check(&file).map_err(bad)?;
+            Some(file)
+        }
+        None => None,
+    };
+    let mut ftp = our_helper(&c).await?.ok_or_else(|| bad(NEEDS_HELPER))?;
+    // The old one first: its file must not change under it.
+    ftp.ask("XRUN stop").await?;
+    let Some(file) = file else { return Ok(Json(json!({ "answer": "stopped" }))) };
+    ftp.make_dir("/dev_hdd0/tmp").await?;
+    ftp.make_dir(paths::parent(RUN_ON_PS3)).await?;
+    let mut up = ftp.store(RUN_ON_PS3, 0).await?;
+    up.write(&file).await?;
+    up.finish().await?;
+    log::note("Running a plugin on the PS3");
+    let answer = ftp.ask("XRUN start").await?;
+    ftp.quit().await;
+    Ok(Json(json!({ "answer": answer })))
+}
+
+async fn bug_report(State(app): State<App>) -> Api<Value> {
+    let text = report::text(&app.consoles, &app.queue).await;
+    let path = tokio::task::spawn_blocking(move || report::save(&text)).await.map_err(bad)??;
+    Ok(Json(json!({ "path": path })))
 }
 
 #[derive(Deserialize)]

@@ -101,6 +101,9 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 const at = (id: string) => `/consoles/${encodeURIComponent(id)}`;
 
 export const api = {
+  version: () => call<{ version: string }>("GET", "/version"),
+  /** Saves the bug report into the Downloads folder. */
+  report: () => call<{ path: string }>("POST", "/report"),
   consoles: () => call<Console[]>("GET", "/consoles"),
   addConsole: (input: Partial<Console> & { password?: string }) =>
     call<Console>("POST", "/consoles", input),
@@ -118,6 +121,8 @@ export const api = {
   install: (id: string, path: string) => call<object>("POST", `${at(id)}/install`, { path }),
   notify: (id: string, message: string) => call<object>("POST", `${at(id)}/notify`, { message }),
   boot: (id: string, on: boolean) => call<object>("POST", `${at(id)}/boot`, { on }),
+  /** A plugin of this computer; `null` stops the one that runs. */
+  run: (id: string, path: string | null) => call<object>("POST", `${at(id)}/run`, { path }),
   /** Where the Play screen connects to (engine: play.rs). */
   playUrl: (id: string, picture: boolean) =>
     `${location.origin.replace(/^http/, "ws")}/api${at(id)}/play?picture=${picture}`,

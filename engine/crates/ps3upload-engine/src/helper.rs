@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use ps3upload_core::ftp::{Ftp, FtpError};
 use ps3upload_core::{discover, loader};
 
+use crate::log;
 use crate::store::Console;
 use crate::transfer::address;
 
@@ -68,6 +69,7 @@ pub async fn renew_loader(console: &Console, ftp: &mut Ftp) -> Result<(), FtpErr
         }
         ftp.delete_file(LOADER_ON_PS3).await?;
         ftp.rename(&new, LOADER_ON_PS3).await?;
+        log::note(&format!("Loader {ours} was put on the PS3 in place of {running}"));
     }
     RENEWED.lock().unwrap().push(console.id.clone());
     Ok(())
@@ -92,13 +94,16 @@ pub async fn start(console: &Console) -> bool {
     }
     let Ok(at) = address(&console.host, console.loader_port).await else { return false };
     match loader::send(at, &file.data).await {
-        Ok(_) => true,
+        Ok(answer) => {
+            log::note(&format!("The helper was started: {answer}"));
+            true
+        }
         Err(e) => {
             if matches!(e, loader::LoadError::NotRunning(_)) {
                 // Nothing was sent: it may be tried again as soon as the loader is there.
                 SENT.lock().unwrap().get_or_insert_default().remove(&console.id);
             } else {
-                eprintln!("The helper was not started: {e}");
+                log::note(&format!("The helper was not started: {e}"));
             }
             false
         }

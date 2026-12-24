@@ -19,9 +19,9 @@ use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
 use tokio::time::{interval, sleep, sleep_until, timeout, Instant, MissedTickBehavior};
 
-use crate::helper;
 use crate::store::Console;
 use crate::transfer::{address, connect};
+use crate::{helper, log};
 
 const FOLDER: &str = "/dev_hdd0/tmp/ps3upload";
 const FILE: &str = "/dev_hdd0/tmp/ps3upload/play.sprx";
@@ -195,7 +195,10 @@ fn message(out: Out) -> Option<Message> {
         Out::Packet(Packet::Off) => text(json!({ "type": "error", "text": "The PS3 turns off" })),
         // Some old games send kinds that no browser plays.
         Out::Packet(Packet::Other(_)) => None,
-        Out::Over(why) => text(json!({ "type": "error", "text": why })),
+        Out::Over(why) => {
+            log::note(&format!("Play ended: {why}"));
+            text(json!({ "type": "error", "text": why }))
+        }
     }
 }
 
@@ -274,6 +277,9 @@ async fn keep_playing(
             }
             return;
         };
+        if !why.as_deref().unwrap_or_default().is_empty() {
+            log::note(&format!("Remote Play came back after: {}", why.unwrap_or_default()));
+        }
         now = live;
         let _ = to.send(Out::Packet(Packet::Reset)).await;
     }
@@ -300,6 +306,11 @@ pub async fn run(mut page: WebSocket, c: Console, picture: bool) {
         tokio::spawn(keep_playing(at, device, live, watched, out.clone()))
     });
     // While the PS3 sends its picture it takes the controller from there.
+    log::note(&match &why {
+        Some(why) => format!("Play without a picture: {why}"),
+        None if own_pad => "Play, control only".into(),
+        None => "Play with a picture".into(),
+    });
     let ready = json!({ "type": "ready", "picture": !own_pad, "why": why });
     if page.send(Message::Text(ready.to_string().into())).await.is_ok() {
         let mut still_here = interval(STILL_HERE);

@@ -1,13 +1,15 @@
-import { ArrowUpDown, FolderOpen, Gamepad2, MonitorPlay, Plus } from "lucide-react";
+import { ArrowUpDown, FolderOpen, Gamepad2, Info, MonitorPlay, Plus } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, type Console, EngineGone, type Transfer } from "./api";
+import { About } from "./screens/About";
 import { ConsoleForm } from "./screens/ConsoleForm";
 import { Files } from "./screens/Files";
 import { Overview } from "./screens/Overview";
 import { Play } from "./screens/Play";
 import { Transfers } from "./screens/Transfers";
 import { t } from "./strings";
-import { Dialog, IconButton, Notice, Spinner } from "./ui";
+import { Button, Dialog, IconButton, Notice, Spinner } from "./ui";
+import { dailyCheck } from "./update";
 
 const TABS = [
   { id: "console", label: t("tab_console"), icon: Gamepad2 },
@@ -27,6 +29,8 @@ export function App() {
   const [transfers, setTransfers] = useState<Transfer[]>([]);
   const [gone, setGone] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [about, setAbout] = useState(false);
+  const [newer, setNewer] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -46,6 +50,12 @@ export function App() {
     const timer = setInterval(refresh, active > 0 ? 1000 : 4000);
     return () => clearInterval(timer);
   }, [refresh, active > 0]);
+  useEffect(() => {
+    void api
+      .version()
+      .then((v) => dailyCheck(v.version))
+      .then(setNewer, () => undefined);
+  }, []);
   // Again once the engine is back.
   useEffect(() => {
     if (!gone) void loadConsoles();
@@ -90,6 +100,10 @@ export function App() {
         <div className="card p-5">
           <ConsoleForm onSaved={added} />
         </div>
+        <Button look="quiet" className="mt-4" icon={<Info size={16} />} onClick={() => setAbout(true)}>
+          {t("about")}
+        </Button>
+        {about && <About newer={newer} onClose={() => setAbout(false)} />}
       </main>
     );
   }
@@ -133,6 +147,16 @@ export function App() {
             </button>
           ))}
         </nav>
+        <button
+          type="button"
+          className="flex min-h-9 items-center gap-3 rounded-lg px-3 text-left text-(--muted) hover:bg-(--hover) max-md:ml-auto md:mt-auto"
+          onClick={() => setAbout(true)}
+        >
+          <Info size={17} aria-hidden />
+          <span className="max-md:sr-only md:flex-1">
+            {newer ? t("update_found", { version: newer }) : t("about")}
+          </span>
+        </button>
       </aside>
       <main className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 md:p-6">
         {gone && (
@@ -160,6 +184,7 @@ export function App() {
           <Transfers transfers={transfers} consoles={consoles} onChange={refresh} />
         )}
       </main>
+      {about && <About newer={newer} onClose={() => setAbout(false)} />}
       {adding && (
         <Dialog title={t("add_ps3")} onClose={() => setAdding(false)} footer={null}>
           <ConsoleForm onSaved={added} onCancel={() => setAdding(false)} />

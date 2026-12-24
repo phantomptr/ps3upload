@@ -18,11 +18,19 @@ fn main() {
                 .inner_size(1180.0, 780.0)
                 .min_inner_size(380.0, 520.0)
                 .center()
-                // This window is for the app's page only.
+                // This window is for the app's page only; a link to our own page opens in the browser.
                 .on_navigation(move |to| {
                     to.host_str() == Some("127.0.0.1") && to.port() == Some(port)
                 })
-                .on_new_window(|_, _| NewWindowResponse::Deny)
+                .on_new_window(|to, _| {
+                    if to
+                        .as_str()
+                        .starts_with("https://github.com/phantomptr/ps3upload/")
+                    {
+                        let _ = open::that_detached(to.as_str());
+                    }
+                    NewWindowResponse::Deny
+                })
                 .build()?;
             Ok(())
         })

@@ -14,11 +14,14 @@ export function LocalPicker({
   onChosen,
   onFolder,
   filter,
+  filesOnly = false,
 }: {
   chosen?: LocalEntry[];
   onChosen?: (entries: LocalEntry[]) => void;
   onFolder?: (path: string) => void;
   filter?: (entry: LocalEntry) => boolean;
+  /** Folders can be opened but not ticked. */
+  filesOnly?: boolean;
 }) {
   const [folder, setFolder] = useState<LocalFolder | null>(null);
   const { run, error } = useAction();
@@ -63,7 +66,7 @@ export function LocalPicker({
       <ul className="h-72 overflow-y-auto rounded-lg border border-(--line)">
         {shown.map((entry) => (
           <li key={entry.path} className="flex items-center hover:bg-(--hover)">
-            {chosen && (
+            {chosen && !(filesOnly && entry.dir) && (
               <input
                 type="checkbox"
                 aria-label={entry.name}

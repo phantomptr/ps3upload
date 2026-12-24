@@ -16,7 +16,7 @@ include $(PSL1GHT)/ppu_rules
 BUILDDIR := build
 CFLAGS := -O2 -Wall -Wextra -Werror -mcpu=cell $(MACHDEP) -I../common $(LIBPSL1GHT_INC) -DAPPID='"$(APPID)"'
 LDFLAGS := $(MACHDEP) $(LIBPSL1GHT_LIB)
-LIBS := -lrt -llv2
+LIBS := -lrsx -lgcm_sys -lsysutil -lrt -llv2 -lm # the first three: a message on the TV
 LD := $(CC)
 
 .DEFAULT_GOAL := all

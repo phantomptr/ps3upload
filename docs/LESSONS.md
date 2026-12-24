@@ -19,7 +19,9 @@ Asked on 2026-12-24: PS4Upload, PS5Upload, NS2Upload, AVA1 and Console-TestBed.
 | Two engines must not share their files; a state file that cannot be read is kept aside | `store.rs` |
 | "a" and "A" are one file on FAT32; no file over 4 GB | `preflight` |
 | Kill and restart at random moments: finds more than planned tests | test `survives_being_closed_at_any_moment` |
-| Loopback only, `Host` and `Origin` checked | `api::guard` |
+| Loopback only, `Host` and `Origin` checked, also for `/mcp` | `api::guard` |
+| A bug report without addresses, passwords and keys | `report.rs`, `log.rs` |
+| Assistants get the same API with the same rules | `mcp.rs` |
 
 ## For later
 
@@ -28,9 +30,8 @@ Asked on 2026-12-24: PS4Upload, PS5Upload, NS2Upload, AVA1 and Console-TestBed.
 - Check an install by its result (`/dev_hdd0/game/<title>` and its size), not only by the answer.
 - A new folder could be sent under a temporary name and renamed once, so a half game never has its
   real name.
-- One "Bug report" button that makes a zip without addresses and passwords.
-- An updater signed from the first release; few package formats at first.
-- MCP at `/mcp`, like the others.
+- The app says when there is a newer release (`update.ts`); it does not install it by itself. That needs a signing key
+  that the owner makes and keeps, from the first release on.
 - **A helper of our own with AVA1**: only if webMAN is too slow or fragile. First measure BLAKE3 +
   ChaCha20-Poly1305 in plain C on the PS3; then run AVA1's vectors on a big-endian machine. Nobody
   has built it for one.

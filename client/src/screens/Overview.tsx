@@ -1,7 +1,8 @@
-import { HardDrive, PackagePlus, Power, RotateCcw, Settings, Usb } from "lucide-react";
+import { HardDrive, PackagePlus, Play, Power, RotateCcw, Settings, Usb } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { api, type Console, errorText, type Status } from "../api";
 import { size } from "../format";
+import { RunDialog } from "../RunDialog";
 import { SendDialog } from "../SendDialog";
 import { t } from "../strings";
 import { ActionError, Button, Check, Confirm, Dialog, Notice, Spinner, useAction } from "../ui";
@@ -23,7 +24,7 @@ export function Overview({
 }) {
   const [status, setStatus] = useState<Status | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const [open, setOpen] = useState<"settings" | "package" | "restart" | "shutdown" | null>(null);
+  const [open, setOpen] = useState<"settings" | "package" | "run" | "restart" | "shutdown" | null>(null);
   const [message, setMessage] = useState<string>(t("message_default"));
   const [shown, setShown] = useState(false);
   const notify = useAction();
@@ -124,7 +125,7 @@ export function Overview({
             <Card title={t("system")}>
               <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
                 <Row label={t("firmware")} value={status.firmware} />
-                {status.web_commands && (
+                {status.webman && status.web_commands && (
                   <Row label={t("running")} value={status.game ?? t("home_menu")} />
                 )}
                 <Row label={t("uptime")} value={status.uptime} />
@@ -216,6 +217,16 @@ export function Overview({
         </Card>
       </div>
 
+      {status?.helper && !problem && (
+        <Card title={t("run_card")}>
+          <p className="mb-4 text-(--muted)">{t("run_card_body")}</p>
+          <Button icon={<Play size={16} />} onClick={() => setOpen("run")}>
+            {t("run_choose")}
+          </Button>
+        </Card>
+      )}
+
+      {open === "run" && <RunDialog console={console.id} onClose={() => setOpen(null)} />}
       {open === "package" && (
         <SendDialog
           console={console.id}

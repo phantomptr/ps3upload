@@ -54,20 +54,24 @@ void vshNotify(const char *text) { fprintf(stderr, "TV: %s\n", text); }
 u64 fake_syscall(u64 number, u64 a, u64 b, u64 c, u64 d, u64 e)
 {
 	switch (number) {
-	case 8: { /* Cobra: one plugin at a time is enough here */
-		static char loaded[512];
-		if (a == 0x1EE7 && b == 6) {
-			snprintf(loaded, sizeof(loaded), "%s", (char *)c);
-			fprintf(stderr, "LOAD %s\n", loaded);
-			return access(on_ps3(loaded), R_OK) ? (loaded[0] = 0, 0x80010006) : 0;
-		}
-		if (a == 0x364F) {
-			fprintf(stderr, "UNLOAD %llu\n", (unsigned long long)b);
-			loaded[0] = 0;
+	case 8: { /* Cobra: six places for plugins */
+		static char loaded[7][512];
+		if (a == 0x1EE7 && b >= 1 && b <= 6) {
+			if (loaded[b][0])
+				return 0x80010011;
+			fprintf(stderr, "LOAD %s\n", (char *)c);
+			if (access(on_ps3((char *)c), R_OK))
+				return 0x80010006;
+			snprintf(loaded[b], sizeof(loaded[b]), "%s", (char *)c);
 			return 0;
 		}
-		if (a == 0x7777 && c == 6)
-			strcpy((char *)e, loaded);
+		if (a == 0x364F && b >= 1 && b <= 6) {
+			fprintf(stderr, "UNLOAD %llu\n", (unsigned long long)b);
+			loaded[b][0] = 0;
+			return 0;
+		}
+		if (a == 0x7777 && c >= 1 && c <= 6)
+			strcpy((char *)e, loaded[c]);
 		return 0;
 	}
 	case 383: *(u32 *)b = (a ? 57u : 61u) << 24; return 0;

@@ -9,6 +9,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{watch, Notify};
 
+use crate::log;
 use crate::store::{self, Consoles};
 use crate::transfer;
 use crate::walk::Plan;
@@ -455,11 +456,17 @@ impl Queue {
                 self.wake.notified().await;
                 continue;
             };
-            let base = handle.edit(|j| j.bytes_done);
+            let base = handle.edit(|j| {
+                let Job { kind, source, dest, bytes_done, .. } = &*j;
+                log::note(&format!("{kind:?} starts: {source} -> {dest}, {bytes_done} bytes done"));
+                *bytes_done
+            });
             *handle.live.lock().unwrap() = Live { base, best: base, ..Live::default() };
             handle.save();
             let (status, message) = transfer::run(&handle, &self.consoles).await;
             *handle.live.lock().unwrap() = Live::default();
+            let why = message.as_deref().map(|m| format!(": {m}")).unwrap_or_default();
+            log::note(&format!("The transfer is {status:?}{why}"));
             handle.edit(|job| {
                 job.status = status;
                 job.message = message;

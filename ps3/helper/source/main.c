@@ -9,7 +9,8 @@
  *   - "226" is only said when the file was closed without an error
  *   - what the PS3 needs to start cannot be changed (may_change)
  * Commands of our own: XINFO, XNOTE <text>, XPOWER restart|off, XPLAY start|stop (the plugin for the
- * controller, sent as PLAY before), XBOOT on|off|ask (start the loader with the PS3). */
+ * controller, sent as PLAY before), XRUN start|stop (somebody's own plugin, sent as RUN before),
+ * XBOOT on|off|ask (start the loader with the PS3). */
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -31,7 +32,7 @@
 #include "cobra.h"
 
 #ifndef VERSION /* the tests build an old one */
-#define VERSION "0.0.2"
+#define VERSION "0.0.3"
 #endif
 
 SYS_MODULE_INFO(ps3upload_helper, 0, 0, 1);
@@ -49,6 +50,7 @@ SYS_MODULE_STOP(helper_stop);
 #define MAX_DEPTH 32
 #define MODE_DIR 0040000
 #define PLAY "/dev_hdd0/tmp/ps3upload/play.sprx"
+#define RUN "/dev_hdd0/tmp/ps3upload/run.sprx"
 /* As in BSD, where the PS3's network code comes from; the SDK does not have it. */
 #ifndef TCP_NODELAY
 #define TCP_NODELAY 1
@@ -557,16 +559,16 @@ static void do_power(session *c, const char *what)
 	(void)p1;
 }
 
-static void do_play(session *c, const char *what)
+static void do_plugin(session *c, const char *file, const char *what)
 {
-	u32 slot = cobra_find_plugin(PLAY);
+	u32 slot = cobra_find_plugin(file);
 	s32 r = slot ? cobra_unload_plugin(slot) : 0;
 
 	if (r != 0)
 		say(c, "550 The plugin that runs does not stop (0x%08x)", (u32)r);
 	else if (strcmp(what, "start") != 0)
 		say(c, "200 OK");
-	else if ((slot = cobra_load_into_free_slot(PLAY, &r)) != 0)
+	else if ((slot = cobra_load_into_free_slot(file, &r)) != 0)
 		say(c, "200 slot %u", slot);
 	else
 		say(c, "550 The PS3 did not start it (0x%08x)", (u32)r);
@@ -629,7 +631,9 @@ static int command(session *c)
 	} else if (IS("XPOWER")) {
 		do_power(c, rest);
 	} else if (IS("XPLAY")) {
-		do_play(c, rest);
+		do_plugin(c, PLAY, rest);
+	} else if (IS("XRUN")) {
+		do_plugin(c, RUN, rest);
 	} else if (IS("XBOOT")) {
 		do_boot(c, rest);
 	} else if (!*rest) {

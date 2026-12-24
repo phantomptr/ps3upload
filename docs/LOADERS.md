@@ -90,7 +90,8 @@ Open for HEN: ps3-gippad's notes say that a plugin that was unloaded keeps its s
 helper may need a restart of the PS3. Our loader then answers "does not stop". PSL1GHT's start-up code
 now reports the stop itself, which may cure it. Try it before promising anything.
 
-`ps3/setup` beeps three times on a PS3 without these calls; it should tell the reason on the screen.
+`ps3/setup` beeps three times on a PS3 without these calls, and shows the reason and what to do on the TV
+(**not tried on a PS3**; it is also in `/dev_hdd0/tmp/ps3upload/setup.txt`).
 
 ## Installing packages without webMAN
 
