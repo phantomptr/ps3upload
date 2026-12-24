@@ -1,0 +1,26 @@
+[workspace]
+members = ["crates/ps3upload-core", "crates/ps3upload-fake", "crates/ps3upload-engine"]
+resolver = "2"
+
+[workspace.package]
+edition = "2021"
+license = "GPL-3.0-or-later"
+version = "0.0.1"
+
+[workspace.dependencies]
+ps3upload-core = { path = "crates/ps3upload-core" }
+ps3upload-fake = { path = "crates/ps3upload-fake" }
+axum = "0.8"
+dirs = "6"
+if-addrs = "0.16"
+rust-embed = "8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "fs", "time", "sync", "signal"] }
+
+[profile.dev]
+debug = "line-tables-only"
+[profile.dev.package."*"]
+debug = false

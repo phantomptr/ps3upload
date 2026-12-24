@@ -1,0 +1,10 @@
+[package]
+name = "ps3upload-fake"
+description = "A stand-in PS3 for tests and for working on the app without a console"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+publish = false
+
+[dependencies]
+tokio.workspace = true

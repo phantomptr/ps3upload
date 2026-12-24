@@ -1,0 +1,8 @@
+//! Talking to a PS3 that runs webMAN MOD: its FTP server (files) and its web commands (status,
+//! package installs, power). Nothing here keeps state; the engine crate owns queues and settings.
+//! What webMAN does in each case is written down in docs/WEBMAN.md.
+
+pub mod discover;
+pub mod ftp;
+pub mod paths;
+pub mod webman;
