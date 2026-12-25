@@ -6,7 +6,7 @@ on:
   pull_request:
   # The engine on a Mac: once a week, Linux and Windows test it on every change.
   schedule:
-    - cron: "41 7 * * 1"
+    - cron: "41 12 * * 1" # 4 at night in California, when Macs are free
   workflow_dispatch:
 
 concurrency:
