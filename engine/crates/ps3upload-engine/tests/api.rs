@@ -660,3 +660,22 @@ async fn backups_of_the_same_name() {
     assert_eq!((read("GAME").as_str(), read("GAME (2)").as_str()), ("00000001", "00000002"));
     assert_eq!(std::fs::read_dir(&into).unwrap().count(), 2);
 }
+
+/// Updating starts the app again: never while something is sent. Without the app around it, not at all.
+#[tokio::test]
+async fn an_update_waits_for_transfers() {
+    let (dir, ps3, at) = start().await;
+    assert_eq!(json(at, "GET /api/update", None).await["can"], false);
+    assert_eq!(ask(at, "POST /api/update", "", None).await.0, 400);
+    let input =
+        json!({ "host": "127.0.0.1", "ftp_port": ps3.ftp.port(), "http_port": ps3.http.port() });
+    let id = json(at, "POST /api/consoles", Some(input)).await["id"].clone();
+    let big = dir.path().join("big.bin");
+    std::fs::File::create(&big).unwrap().set_len(1 << 30).unwrap();
+    let send =
+        json!({ "kind": "upload", "console": id, "source": big, "into": "/dev_hdd0/packages" });
+    let job = json(at, "POST /api/transfers", Some(send)).await["id"].clone();
+    assert_eq!(ask(at, "POST /api/update", "", None).await.0, 409);
+    let job = job.as_str().unwrap();
+    json(at, &format!("POST /api/transfers/{job}/cancel"), None).await;
+}

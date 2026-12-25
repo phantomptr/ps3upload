@@ -9,13 +9,17 @@
 #            macOS still warns the first time the app is opened.
 #   Android  a key. Android only installs an update that is signed with the same one.
 #
-# Both files go to ~/ps3upload-signing, and their passwords into this Mac's keychain ("PS3Upload Mac signing" and
-# "PS3Upload Android signing" in Keychain Access); no password is printed. Back both up: a lost Android key means
-# that everybody has to uninstall the app before the next version. A key that is already on GitHub is left alone.
+#   Updates  a key. An installed app on a computer only updates itself with files signed with it. Its public half
+#            goes into client/src-tauri/tauri.conf.json: commit that.
 #
-# DRY_RUN=1 makes and checks both in a temporary folder, and changes nothing else.
+# The files go to ~/ps3upload-signing, and their passwords into this Mac's keychain ("PS3Upload ... signing" in
+# Keychain Access); no password is printed. Back them up: without the Android key everybody has to uninstall the app
+# before the next version, and without the one for updates install it by hand. A key that is already on GitHub is
+# left alone.
 #
-# Needs: openssl, keytool (any Java), gh (logged in, admin on the repository), macOS's security and codesign.
+# DRY_RUN=1 makes and checks them in a temporary folder, and changes nothing else.
+#
+# Needs: openssl, keytool (any Java), Node.js, gh (logged in, admin on the repository), macOS's security and codesign.
 
 set -euo pipefail
 
@@ -130,9 +134,37 @@ else
   echo "Android: done."
 fi
 
-[ "$DRY_RUN" = 1 ] && { echo "A dry run: both keys work and nothing was kept."; exit 0; }
+if on_github TAURI_SIGNING_PRIVATE_KEY; then
+  echo "Updates: the key is on GitHub already."
+else
+  [ ! -e "$out/updates.key" ] || die "$out/updates.key exists, but GitHub does not have it. Do not make a second one: RELEASING.md, \"The signing keys\"."
+  echo "Updates: making the key..."
+  [ -d "$HERE/../../client/node_modules/@tauri-apps/cli" ] || (cd "$HERE/../../client" && npm ci >/dev/null) || die "npm ci in client/ failed"
+  tauri() { (cd "$HERE/../../client" && npx tauri "$@"); }
+  pass="$(password)"
+  tauri signer generate --ci -w "$work/updates.key" -p "$pass" >/dev/null 2>&1 || die "the key could not be made"
+  echo try >"$work/try.txt"
+  TAURI_SIGNING_PRIVATE_KEY="$(cat "$work/updates.key")" TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$pass" \
+    tauri signer sign "$work/try.txt" >/dev/null 2>&1 && [ -s "$work/try.txt.sig" ] || die "the key does not sign; nothing was saved"
+  keep "PS3Upload updates signing" "$pass"
+  cp "$work/updates.key" "$work/updates.key.pub" "$out/"
+  secret TAURI_SIGNING_PRIVATE_KEY <"$out/updates.key"
+  printf '%s' "$pass" | secret TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+  if [ "$DRY_RUN" != 1 ]; then
+    python3 - "$HERE/../../client/src-tauri/tauri.conf.json" "$out/updates.key.pub" <<'PY'
+import json, sys
+path, pub = sys.argv[1:]
+config = json.load(open(path, encoding="utf-8"))
+config["plugins"]["updater"]["pubkey"] = open(pub).read().strip()
+open(path, "w", encoding="utf-8").write(json.dumps(config, indent=2, ensure_ascii=False) + "\n")
+PY
+    echo "Updates: done. Commit client/src-tauri/tauri.conf.json, which has the public half now."
+  fi
+fi
+
+[ "$DRY_RUN" = 1 ] && { echo "A dry run: the keys work and nothing was kept."; exit 0; }
 cat <<TXT
 
 The keys are in $out, their passwords in Keychain Access (search for "PS3Upload").
-Put both files and both passwords into your password manager now.
+Put the files and the passwords into your password manager now.
 TXT

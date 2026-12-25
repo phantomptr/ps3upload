@@ -1,6 +1,6 @@
-import { Bug, CircleHelp, Palette, Plug, RefreshCw, Settings as Gear } from "lucide-react";
+import { Bug, CircleHelp, Download, Palette, Plug, RefreshCw, Settings as Gear } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api } from "../api";
+import { api, type Update } from "../api";
 import { FIXED, href, SCREENS, SECTIONS } from "../nav";
 import { t } from "../strings";
 import { type Theme, THEMES } from "../theme";
@@ -81,6 +81,15 @@ export function Mcp() {
 export function Help({ version, newer }: { version: string | null; newer: string | null }) {
   const [found, setFound] = useState<string | null | undefined>(newer ?? undefined);
   const look = useAction();
+  const [update, setUpdate] = useState<Update | null>(null);
+  const running = update?.running ?? false;
+  useEffect(() => {
+    const ask = () => void api.update().then(setUpdate, () => undefined);
+    ask();
+    if (!running) return;
+    const timer = setInterval(ask, 400);
+    return () => clearInterval(timer);
+  }, [running]);
   return (
     <Page icon={CircleHelp} title={t("nav_help")}>
       <div className="grid items-start gap-6 lg:grid-cols-2">
@@ -96,22 +105,40 @@ export function Help({ version, newer }: { version: string | null; newer: string
           <Button
             icon={<RefreshCw size={16} />}
             busy={look.busy}
-            disabled={!version}
+            disabled={!version || running}
             onClick={() => look.run(async () => setFound(await newerVersion(version!)))}
           >
             {t("update_check")}
           </Button>
-          <p role="status">
+          <div role="status" className="space-y-3">
             {found === null && t("update_none")}
-            {found && (
-              <>
+            {found && !running && (
+              <p>
                 {t("update_found", { version: found })}{" "}
                 <a className={LINK} href={RELEASES} target="_blank" rel="noreferrer">
                   {t("update_get")}
                 </a>
-              </>
+              </p>
             )}
-          </p>
+            {found && !running && update?.can && (
+              <Button
+                look="primary"
+                icon={<Download size={16} />}
+                onClick={() => look.run(async () => setUpdate(await api.updateInstall()))}
+              >
+                {t("update_install", { version: found })}
+              </Button>
+            )}
+            {running && <p>{t("update_running")}</p>}
+          </div>
+          {running && (
+            <progress
+              aria-label={t("update_running")}
+              value={update!.total ? update!.done : undefined}
+              max={update!.total || undefined}
+            />
+          )}
+          {!running && <ActionError text={update?.error ? t("update_failed", { why: update.error }) : null} />}
           <ActionError text={look.error} />
         </section>
         <Card icon={CircleHelp} title={t("help_start")}>

@@ -56,7 +56,8 @@ macOS, Linux, Android, iPhone and iPad, and as a Docker image for a home server.
 
 - Finds your PS3 on your network
 - Lets an AI assistant on your computer work with the PS3 (MCP, at `http://127.0.0.1:19510/mcp`)
-- Saves a bug report without addresses and passwords, and says when there is a newer version
+- Updates itself on a computer when you say so, and brings the part on the PS3 up to date
+- Saves a bug report without addresses and passwords
 
 It does not leave changes in the PS3's system files. Remote Play pairing writes one device slot in the PS3's
 settings after confirmation and restarts the console; nothing else in its system files is changed.

@@ -43,6 +43,8 @@ want PS3Upload to rely on them.
   `scripts/update-version.py` copies it. Notes for users go into `CHANGELOG.md`, Unreleased.
 - Website: `site/` (no build step; English only), `scripts/site-*`, `pages.yml`. `scripts/site-shots.py` takes its
   pictures again after the app's look changed. It and the README say what was tried on a real PS3: keep both true.
+- Updates of the app: `client/src-tauri/src/update.rs` through the engine's `/api/update` (`update.rs`): the page has no
+  rights in the app. Tried on a Mac with a debug build and `PS3UPLOAD_UPDATE_FROM`; not on Windows or Linux yet.
 - Releases: `RELEASING.md` (`release-tag.yml`, `scripts/release/`).
 
 ## Rules

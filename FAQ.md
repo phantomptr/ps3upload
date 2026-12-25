@@ -99,6 +99,15 @@ the PS3's own Remote Play need https; the buttons on the screen, the keyboard an
 
 USB drives for the PS3 are FAT32 and cannot hold a file over 4 GB. Send such files to the internal drive.
 
+## How do I update PS3Upload?
+
+A dot at **Help** says that there is a newer version. Open it and press **Install version ...**: the app replaces itself
+and starts again. Send or pause your transfers first. Where that button is missing (phones, Docker, the `.zip` files),
+take the new file from the [releases](https://github.com/phantomptr/ps3upload/releases). On an iPhone, AltStore and
+SideStore can do it with the source `https://phantomptr.github.io/ps3upload/altstore.json`.
+
+On the PS3 there is nothing to do: the app brings what runs there up to date by itself.
+
 ## How do I report a problem?
 
 Open **Bug Report** in the app, press **Save a bug report** and add the file to an

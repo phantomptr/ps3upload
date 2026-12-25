@@ -16,6 +16,7 @@ pub mod report;
 pub mod source;
 pub mod store;
 pub mod transfer;
+pub mod update;
 pub mod walk;
 
 /// Taken by siblings: 19113-19114 PS5Upload, 19310-19319 PS4Upload, 19410 NS2Upload.

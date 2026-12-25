@@ -180,6 +180,15 @@ export interface Transfer {
   bytes_per_second: number | null;
 }
 
+export interface Update {
+  /** Whether this PS3Upload can put a newer version in its own place. */
+  can: boolean;
+  running: boolean;
+  done: number;
+  total: number;
+  error: string | null;
+}
+
 /** The engine itself did not answer (not: the PS3 did not). */
 export class EngineGone extends Error {}
 
@@ -222,6 +231,8 @@ async function capture(png: Blob): Promise<{ path: string }> {
 }
 
 export const api = {
+  update: () => call<Update>("GET", "/update"),
+  updateInstall: () => call<Update>("POST", "/update"),
   capture,
   version: () => call<{ version: string; private: boolean }>("GET", "/version"),
   /** Saves the bug report into the Downloads folder. */

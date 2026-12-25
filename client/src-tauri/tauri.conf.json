@@ -40,5 +40,14 @@
     "license": "GPL-3.0-or-later",
     "publisher": "PhantomPtr",
     "homepage": "https://github.com/phantomptr/ps3upload"
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://github.com/phantomptr/ps3upload/releases/latest/download/latest.json"
+      ],
+      "pubkey": "",
+      "requireSignedVersion": true
+    }
   }
 }

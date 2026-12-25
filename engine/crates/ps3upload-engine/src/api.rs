@@ -24,12 +24,12 @@ use serde_json::{json, Value};
 use crate::access::Access;
 use crate::builds::{self, Builds};
 use crate::helper;
-use crate::jobs::{now_ms, Kind, Options, Queue, Refused, Restore, View};
+use crate::jobs::{now_ms, Kind, Options, Queue, Refused, Restore, Status as JobStatus, View};
 use crate::play;
 use crate::store::{ftp_port, helper_port, http_port, loader_port, Console, Consoles};
 use crate::transfer::{address, connect};
 use crate::walk;
-use crate::{inbox, library, log, mcp, report};
+use crate::{inbox, library, log, mcp, report, update};
 
 #[derive(Clone)]
 struct App {
@@ -131,6 +131,7 @@ pub fn router(consoles: Arc<Consoles>, queue: Arc<Queue>, access: Access) -> Rou
         .route("/game-folders/import", post(game_folder_import))
         .route("/inbox", post(inbox_add))
         .route("/report", post(bug_report))
+        .route("/update", get(|| async { Json(update::view()) }).post(update_start))
         .route("/captures", post(capture).layer(DefaultBodyLimit::max(16 << 20)))
         .route("/transfers", get(transfers).post(transfer_add))
         .route("/transfers/{id}", axum::routing::delete(transfer_remove))
@@ -1014,6 +1015,21 @@ async fn game_package_start(
 
 async fn game_package(State(app): State<App>) -> Json<Option<builds::View>> {
     Json(app.builds.view())
+}
+
+/// The app starts again after it, which would break off whatever goes on.
+async fn update_start(State(app): State<App>) -> Api<update::View> {
+    let busy = app
+        .queue
+        .views()
+        .iter()
+        .any(|j| matches!(j.status, JobStatus::Queued | JobStatus::Running));
+    if busy || app.builds.view().is_some_and(|b| b.state == builds::State::Running) {
+        let why =
+            "Something is still being sent or packed. Wait for it or pause it, then try again.";
+        return Err(ApiError(StatusCode::CONFLICT, why.into()));
+    }
+    update::start().map(Json).map_err(bad)
 }
 
 /// Stops the one that runs, or forgets the one that ended.

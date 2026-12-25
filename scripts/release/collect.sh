@@ -10,15 +10,6 @@ cp LICENSE "$to/"
 cp "$from/ps3/PS3Upload.pkg" "$to/PS3Upload-$v-ps3.pkg"
 find "$from" -type f ! -path "$from/ps3/*" -exec cp {} "$to/" \;
 
-missing=0
-while read -r name; do
-  [ "$name" = SHA256SUMS ] || [ -s "$to/$name" ] || { echo "::error::$name is missing"; missing=1; }
-done < <(scripts/release/expected-assets.sh "$v")
-[ "$missing" = 0 ]
-while read -r name; do
-  [ "$name" = altstore.json ] || [ -s "$to/$name" ] || echo "::warning::this release has no $name"
-done < <(scripts/release/expected-assets.sh --optional "$v")
-
 changes="$(awk -v v="$v" '$0 == "## " v { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md)"
 [ -n "${changes//[[:space:]]/}" ] || { echo "::error::CHANGELOG.md says nothing about $v"; exit 1; }
 {
@@ -43,5 +34,15 @@ curl -fsSL --retry 3 --max-time 60 -o "$from/previous-altstore.json" \
 printf '%s\n' "$changes" > "$from/changes.md"
 python3 -I scripts/release/gen-altstore-source.py --ipa "$to/PS3Upload-$v-ios-unsigned.ipa" --tag "v$v" \
   --repo phantomptr/ps3upload --notes "$from/changes.md" --previous "$from/previous-altstore.json" --out "$to/altstore.json"
+scripts/release/gen-latest.py "$to" "$v" "$from/changes.md"
+
+missing=0
+while read -r name; do
+  [ "$name" = SHA256SUMS ] || [ -s "$to/$name" ] || { echo "::error::$name is missing"; missing=1; }
+done < <(scripts/release/expected-assets.sh "$v")
+[ "$missing" = 0 ]
+while read -r name; do
+  [ "$name" = altstore.json ] || [ -s "$to/$name" ] || echo "::warning::this release has no $name"
+done < <(scripts/release/expected-assets.sh --optional "$v")
 (cd "$to" && sha256sum -- * > SHA256SUMS)
 ls -la "$to"

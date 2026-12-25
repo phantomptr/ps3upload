@@ -2,7 +2,7 @@
 # Checks a release on GitHub, and makes it the latest one when asked:
 #   scripts/release/verify-release.sh v0.1.0             every file is there, matches SHA256SUMS and was built by GitHub
 #   scripts/release/verify-release.sh v0.1.0 --promote   the same, then no pre-release any more
-# The checks download the PS3's package only; SHA256SUMS has to name the others.
+# The checks download the PS3's package and the lists only; SHA256SUMS has to name the others.
 # Promote after trying the release on a real PS3, and only when the owner says so.
 set -euo pipefail
 
@@ -39,11 +39,12 @@ done <<<"$names"
 
 pkg="PS3Upload-$v-ps3.pkg"
 if [ "$bad" = 0 ]; then
-  gh release download "$tag" -R "$repo" --dir "$work" --pattern SHA256SUMS --pattern "$pkg"
+  gh release download "$tag" -R "$repo" --dir "$work" --pattern SHA256SUMS --pattern latest.json --pattern "$pkg"
   while read -r name; do
     [ "$name" = SHA256SUMS ] || awk '{ print $2 }' "$work/SHA256SUMS" | grep -xF -- "$name" >/dev/null || fail "SHA256SUMS does not name $name"
   done <<<"$names"
   (cd "$work" && grep -F "  $pkg" SHA256SUMS | shasum -a 256 -c - >/dev/null) || fail "$pkg does not match SHA256SUMS"
+  jq -e --arg v "$v" '.version == $v and (.platforms | length) == 16' "$work/latest.json" >/dev/null || fail "latest.json is not for $v"
   gh attestation verify "$work/$pkg" -R "$repo" >/dev/null || fail "$pkg has no record that GitHub built it"
 fi
 

@@ -26,6 +26,13 @@ The commit with the version is on the tag only. The next change on main catches 
 run `python3 scripts/update-version.py`, rename `## Unreleased` in `CHANGELOG.md` to `## X.Y.Z`, and start a new
 `## Unreleased` above it. `release-tag` refuses the next version until then.
 
+## How installed apps update
+
+Help shows a newer promoted release, and **Install version** puts it in the app's place: on a Mac, on Windows when it was
+installed with the setup, and on Linux as an AppImage, `.deb` or `.rpm`. The app reads `latest.json` from the latest
+release and takes a file only when it was signed with our key for exactly that version (`client/src-tauri/src/update.rs`).
+Phones, Docker and copies that run without installing are updated by hand.
+
 ## When something fails
 
 - **ci failed because GitHub had no machine:** `ci-runner-retry.yml` starts those jobs again, up to twice.
@@ -41,11 +48,12 @@ run `python3 scripts/update-version.py`, rename `## Unreleased` in `CHANGELOG.md
   scripts/release/make-signing-keys.sh
   ```
 
-  It makes a certificate for the Mac app and a key for the Android app, and gives both to GitHub. The files are in
-  `~/ps3upload-signing` and their passwords in Keychain Access ("PS3Upload Mac signing", "PS3Upload Android signing"):
-  put them into a password manager. Without the Android key a release has no Android app, and an app signed with
-  another key cannot update an installed one. Without the Mac certificate macOS asks for its permissions again after
-  every update. Neither removes the warning at the first start; that would need paid accounts at Apple and Microsoft.
+  It makes a certificate for the Mac app, a key for the Android app and one for updates, and gives them to GitHub.
+  The files are in `~/ps3upload-signing` and their passwords in Keychain Access ("PS3Upload ... signing"): put them into
+  a password manager. The public half of the key for updates is written into `client/src-tauri/tauri.conf.json`:
+  commit it. Without the Android key a release has no Android app, and an app signed with another key cannot update an
+  installed one. Without the key for updates there is no release. Without the Mac certificate macOS asks for its
+  permissions again after every update. Neither removes the warning at the first start; that would need paid accounts at Apple and Microsoft.
 
   To set them again from the saved files:
 
@@ -56,6 +64,8 @@ run `python3 scripts/update-version.py`, rename `## Unreleased` in `CHANGELOG.md
   gh secret set ANDROID_KEYSTORE_PASSWORD -R phantomptr/ps3upload
   gh secret set ANDROID_KEY_PASSWORD -R phantomptr/ps3upload # the same password
   gh secret set ANDROID_KEY_ALIAS -R phantomptr/ps3upload --body ps3upload
+  gh secret set TAURI_SIGNING_PRIVATE_KEY -R phantomptr/ps3upload < ~/ps3upload-signing/updates.key
+  gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD -R phantomptr/ps3upload
   ```
 - **The Docker image** is private after its first push: GitHub > Packages > ps3upload-engine-webui > Package settings >
   Change visibility.

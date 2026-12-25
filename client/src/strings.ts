@@ -309,6 +309,9 @@ const en = {
   update_none: "This is the newest version.",
   update_found: "Version {version} is there.",
   update_get: "Get it on GitHub",
+  update_install: "Install version {version}",
+  update_running: "Getting the update. PS3Upload starts again by itself.",
+  update_failed: "The update was not installed: {why}",
   report_title: "Bug report",
   report_body:
     "Saves a text file with what PS3Upload did and what the PS3 answered. Addresses, passwords and the names of your PS3s are left out, but it has the names of files you sent. Read it before you share it.",

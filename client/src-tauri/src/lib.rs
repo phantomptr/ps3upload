@@ -2,6 +2,9 @@
 //! computers and phones alike, so closing the app stops it; a transfer that was running can go on
 //! next time. The page gets no access to Tauri's commands, and needs none.
 
+#[cfg(desktop)]
+mod update;
+
 use tauri::webview::NewWindowResponse;
 use tauri::{Url, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
@@ -61,6 +64,8 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
+            #[cfg(desktop)]
+            update::set_up(app.handle())?;
             #[cfg(mobile)]
             folders(app)?;
             #[cfg(desktop)]
