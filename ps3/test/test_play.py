@@ -65,21 +65,27 @@ class Play(unittest.TestCase):
         f = s.makefile("rb")
         self.addCleanup(f.close)
         f.readline()
-        for _ in range(2):
-            s.sendall(b"SCREEN\n" + during)
-            self.assertEqual(f.readline(), b"SCREEN %d %d\n" % (width, height))
+        s.sendall(b"SCREEN\n")
+        firsts = []
+        for _ in range(3):  # the next one is asked for while this one comes
+            head = f.readline().split()
+            firsts.append(int(head[3]))
+            self.assertEqual(head[:3], [b"SCREEN", b"%d" % width, b"%d" % height])
+            if len(firsts) < 3:
+                s.sendall(b"SCREEN\n" + during)
             jpeg = b""
             while n := struct.unpack(">H", f.read(2))[0]:
                 jpeg += f.read(n)
             got = Image.open(io.BytesIO(jpeg)).convert("RGB")
-            self.assertEqual(got.size, (width, height))
+            self.assertEqual(got.size, (width, height // 2))
             self.assertLess(len(jpeg), width * height // 5)
-            for y in range(0, height, 7):
+            for y in range(0, height // 2, 5):
                 for x in range(0, width, 11):
                     if abs(x - width // 2) < 16:
                         continue  # the edge in the middle is soft
-                    want = (x * 255 // width, y * 255 // height, 40 if x < width // 2 else 200)
+                    want = (x * 255 // width, (2 * y + firsts[-1]) * 255 // height, 40 if x < width // 2 else 200)
                     self.assertTrue(all(abs(a - b) < 9 for a, b in zip(got.getpixel((x, y)), want)), (x, y, got.getpixel((x, y)), want))
+        self.assertIn(firsts, ([0, 1, 0], [1, 0, 1]))
         return s, f
 
     def test_the_screen(self):
@@ -108,7 +114,7 @@ class Play(unittest.TestCase):
     def test_an_odd_screen(self):
         s, f = self.connect()
         s.sendall(b"SCREEN\nSCREEN\n")
-        self.assertEqual([f.readline(), f.readline()], ["SCREEN 0 0\n"] * 2)
+        self.assertEqual([f.readline(), f.readline()], ["SCREEN 0 0 0\n"] * 2)
         f.close()
         s.close()
 
@@ -130,7 +136,7 @@ class Play(unittest.TestCase):
     def connect(self):
         s = socket.create_connection(("127.0.0.1", self.port), timeout=5)
         f = s.makefile("r")
-        self.assertEqual(f.readline(), "PS3Upload play 0.0.8\n")
+        self.assertEqual(f.readline(), "PS3Upload play 0.0.9\n")
         return s, f
 
     def said(self):
@@ -393,16 +399,17 @@ class Whole(unittest.TestCase):
         start = time.monotonic()
         for i in range(20):
             got = page.next()
-            self.assertEqual((got[0], struct.unpack(">HH", got[1:5]), got[5:7], got[-2:]), (4, (640, 360), b"\xff\xd8", b"\xff\xd9"))
+            self.assertEqual((got[0], struct.unpack(">HH", got[1:5]), got[6:8], got[-2:]), (4, (640, 360), b"\xff\xd8", b"\xff\xd9"))
+            self.assertEqual(got[5], (first := got[5] if i == 0 else 1 - first))
             if i == 5:  # the buttons go through while it runs
                 page.send(bytes([0x10, 0x40, 0, 128, 128, 128, 128]))
-        self.assertGreater(time.monotonic() - start, 19 * 0.06)  # no more than it may ask for
+        self.assertGreater(time.monotonic() - start, 19 * 0.03)  # no more than it may ask for
         while self.pad() != ("10", "40"):
             pass
         page.close()
         while self.pad() != ("0", "0"):  # nothing stays pressed
             pass
-        self.assertRegex((self.root / "state/engine.log").read_text(), r"The menu: 640x360, 1\d\.\d pictures a second")
+        self.assertRegex((self.root / "state/engine.log").read_text(), r"The menu: 640x360, [23]\d\.\d pictures a second")
         self.assertEqual(self.page(False).next(), {"type": "ready", "picture": False, "why": None})
 
     def test_pairing_script(self):

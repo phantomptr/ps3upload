@@ -20,6 +20,9 @@ export interface Menu {
   /** 0: a game has the screen. */
   width: number;
   height: number;
+  /** It has the even (0) or the odd (1) lines. */
+  first: number;
+  /** These lines: half of the height. */
   jpeg: Blob;
 }
 
@@ -29,7 +32,8 @@ export function readMenu(raw: ArrayBuffer): Menu | null {
   const view = new DataView(raw);
   if (view.getUint8(0) !== 4) return null;
   const [width, height] = [view.getUint16(1), view.getUint16(3)];
-  return { width, height, jpeg: new Blob([new Uint8Array(raw, 5)], { type: "image/jpeg" }) };
+  const first = raw.byteLength > 5 ? view.getUint8(5) : 0;
+  return { width, height, first, jpeg: new Blob([new Uint8Array(raw, Math.min(6, raw.byteLength))], { type: "image/jpeg" }) };
 }
 
 /** `avc1.PPCCLL` from the settings (SPS) in H.264 data with start codes. */
@@ -85,16 +89,20 @@ export class Player {
     this.drawing = true;
     // One after the other; when this device is slow, only the newest.
     while (this.menu && !this.stopped) {
-      const { width, height, jpeg } = this.menu;
+      const { width, height, first, jpeg } = this.menu;
       this.menu = null;
       const picture = await createImageBitmap(jpeg).catch(() => null);
       if (picture && !this.stopped) {
         const { canvas } = this;
+        const g = canvas.getContext("2d");
         if (canvas.width !== width || canvas.height !== height) {
           canvas.width = width;
           canvas.height = height;
+          g?.drawImage(picture, 0, 0, width, height); // the other lines are not here yet
         }
-        canvas.getContext("2d")?.drawImage(picture, 0, 0);
+        for (let y = 0; 2 * y + first < height; y++) {
+          g?.drawImage(picture, 0, y, width, 1, 0, 2 * y + first, width, 1);
+        }
         this.onFirst();
       }
       picture?.close();

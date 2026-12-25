@@ -139,12 +139,13 @@ Built, tested on the computer from the page to the plugin's own source, **not on
 
 - **The menu's picture without any pairing** (`SCREEN`, play plugin 0.0.3): the plugin reads the picture out of the
   video memory, as webMAN MOD does for its screenshots: the memory is at 0xC0000000 for the XMB, the place of the
-  shown picture at 0x60201104, its size from `paf`. Every third point of a 1080p picture, as a JPEG of about 16 KB.
-  Only reads, only in the menu; in a game it says so. **On a PS3 (2026-12-24, 1080p): right and clean, about 4 pictures
-  a second.** The place at 0x60201104 changes with every picture of the XMB, and the old one is wiped at once: ask for it
-  before and after every line. Reading is what takes the time, about 1 microsecond for each point; 16 bytes at once
-  (`lvx`) made it slower, 2.5 a second. Ideas: every other line in turn, or a second thread that reads. Not tried in
-  other video modes.
+  shown picture at 0x60201104, its size from `paf`. Every third point of every other line of a 1080p picture, the even and
+  the odd lines in turn, as a JPEG of about 10 KB; the page puts them together. Only reads, only in the menu; in a game
+  it says so. **On a PS3 (2026-12-24, 1080p): right and clean, 11 pictures a second.** The place at 0x60201104 changes
+  with every picture of the XMB, and the old one is wiped at once: ask for it before and after every line. Measured
+  there: a read takes 0.6 microseconds for 4 bytes and 0.9 for 8, wherever it is, and 2 to 4 threads together are not
+  faster; a whole 640x360 takes 143 ms to read and 17 ms to make a JPEG of. So only fewer points make it faster, or
+  the graphics chip copying the picture into main memory by itself. Not tried in other video modes.
 
 **Pairing this computer without such a device**: `scripts/pair_ps3.py`, **only with the owner at the PS3**, because
 it writes to the system settings. The PS3 keeps eight places for devices in `xRegistry.sys`. The plugin (`PAIR`)

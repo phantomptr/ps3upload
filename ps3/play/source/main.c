@@ -2,9 +2,11 @@
  * computer at a time, one line per command:
  *
  *   PAD b1 b2 ps lx ly rx ry   seven hex bytes: the state of a controller of our own. No answer.
- *   SCREEN                     the menu's picture as it is now, made smaller: "SCREEN <width> <height>", then a JPEG
- *                              in parts, each after its length (two bytes), up to one of length 0. "SCREEN 0 0" and
- *                              nothing more: a game has the screen. Only reads. PAD is still heard while it goes over.
+ *   SCREEN                     every other line of the menu's picture, made smaller, the even and the odd ones in turn:
+ *                              "SCREEN <width> <height> <first line>", then a JPEG of half that height in parts, each
+ *                              after its length (two bytes), up to one of length 0. "SCREEN 0 0 0" and nothing more: a
+ *                              game has the screen. Only reads. PAD is still heard while it goes over, and one more
+ *                              SCREEN: it is answered next.
  *   PAIRED                     the devices paired for Remote Play, from the PS3's settings file. Read only:
  *                              "DEVICE <slot> <type> <address> <id> <key>" each, then "END".
  *   SLOTS                      the places for such devices: "SLOT <slot> used|free|missing", then "END".
@@ -33,8 +35,11 @@
 #include "accept.h"
 #include "jpeg.h"
 
-#define VERSION "0.0.8"
+#define VERSION "0.0.9"
 #define PORT 9142
+#ifndef TCP_NODELAY
+#define TCP_NODELAY 1
+#endif
 #define STEP_MS 250
 
 SYS_MODULE_INFO(ps3upload_play, 0, 0, 1);
@@ -209,6 +214,8 @@ static void do_pad(const char *text)
 
 /* One picture on its way; `row` == `height`: none. */
 static struct { u32 size, pitch, step, width, height, row; } picture;
+/* The line the next one starts with, and whether it was asked for already. */
+static u32 odd, wanted;
 
 static int send_all(s32 s, const void *data, u32 size)
 {
@@ -248,14 +255,16 @@ static int screen_begin(s32 s)
 			picture.step = (width + WIDEST - 1) / WIDEST;
 			if (width <= 720)
 				picture.step = 1;
-			picture.width = width / picture.step;
-			picture.height = height / picture.step;
+			picture.width = width / picture.step & ~15u;
+			picture.height = height / picture.step & ~1u;
+			odd = !odd;
+			picture.row = odd;
 		}
 	}
-	if (send_all(s, line, snprintf(line, sizeof(line), "SCREEN %u %u\n", picture.width, picture.height)) != 0)
+	if (send_all(s, line, snprintf(line, sizeof(line), "SCREEN %u %u %u\n", picture.width, picture.height, picture.row)) != 0)
 		return -1;
 	if (picture.height)
-		jpeg_begin(s, picture.width, picture.height);
+		jpeg_begin(s, picture.width, picture.height / 2);
 	return 0;
 }
 
@@ -270,9 +279,9 @@ static void read_line(u32 row, u32 *to)
 
 		if (!start || vshmain_get_running_mode() != VSH_RUNNING_XMB) /* a game started meanwhile: it has that memory */
 			break;
-		/* One read takes about a microsecond; 16 bytes at once took longer in all (measured on a PS3). */
+		/* 0.6 microseconds each, and nearly twice that for 8 bytes; more threads do not help (measured on a PS3). */
 		for (x = 0; x < picture.width; x++, at += picture.step * 4)
-			to[x] = MEMORY(at);
+			to[x] = MEMORY(at) & 0xFFFFFF;
 		if (shown_now() == start)
 			return;
 	}
@@ -286,11 +295,11 @@ static int screen_go_on(void)
 	u32 i;
 
 	for (i = 0; i < STRIP; i++)
-		if (picture.row + i < picture.height)
-			read_line(picture.row + i, strip[i]);
+		if (picture.row + 2 * i < picture.height)
+			read_line(picture.row + 2 * i, strip[i]);
 		else /* the last strip can be shorter */
 			memcpy(strip[i], strip[i - 1], picture.width * 4);
-	picture.row += STRIP;
+	picture.row += 2 * STRIP;
 	if (jpeg_strip(picture.width) != 0)
 		return -1;
 	return picture.row < picture.height ? 0 : jpeg_end();
@@ -657,6 +666,7 @@ static void talk(vsh_plugin_thread *t, s32 s)
 {
 	static const char hello[] = "PS3Upload play " VERSION "\n";
 	const struct timeval patience = { 10, 0 };
+	const s32 on = 1;
 	char buffer[512];
 	u32 have = 0;
 
@@ -664,6 +674,8 @@ static void talk(vsh_plugin_thread *t, s32 s)
 	memset(&picture, 0, sizeof(picture));
 	/* A computer that stops listening must not hold this for ever. */
 	netSetSockOpt(s, SOL_SOCKET, SO_SNDTIMEO, &patience, sizeof(patience));
+	netSetSockOpt(s, IPPROTO_TCP, TCP_NODELAY, &on, sizeof(on)); /* the end of a picture must not wait */
+	wanted = 0;
 	for (;;) {
 		int drawing = picture.row < picture.height, r = ready(t, s, drawing ? 0 : 60000);
 		char *line = buffer, *end;
@@ -672,6 +684,10 @@ static void talk(vsh_plugin_thread *t, s32 s)
 		if (r == 0 && drawing) {
 			if (screen_go_on() != 0)
 				break;
+			if (picture.row >= picture.height && wanted) {
+				wanted = 0;
+				screen_begin(s);
+			}
 			continue;
 		}
 		if (r != 1)
@@ -686,7 +702,7 @@ static void talk(vsh_plugin_thread *t, s32 s)
 			if (strncmp(line, "PAD ", 4) == 0)
 				do_pad(line + 4);
 			else if (picture.row < picture.height)
-				; /* an answer now would land in the middle of the picture */
+				wanted |= strcmp(line, "SCREEN") == 0; /* an answer now would land in the middle of the picture */
 			else if (strcmp(line, "SCREEN") == 0)
 				screen_begin(s);
 			else if (strcmp(line, "PAIRED") == 0)

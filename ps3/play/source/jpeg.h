@@ -40,16 +40,12 @@ static const u8 ac_codes[16 + 162] = {
 	227, 228, 229, 230, 231, 232, 233, 234, 241, 242, 243, 244, 245, 246, 247, 248,
 	249, 250
 };
-/* 8192 / 2 * cos((2x + 1) u pi / 16), the first line divided by the root of 2. */
-static const short waves[8][8] = {
-	{ 2896, 2896, 2896, 2896, 2896, 2896, 2896, 2896 },
-	{ 4017, 3406, 2276, 799, -799, -2276, -3406, -4017 },
-	{ 3784, 1567, -1567, -3784, -3784, -1567, 1567, 3784 },
-	{ 3406, -799, -4017, -2276, 2276, 4017, 799, -3406 },
-	{ 2896, -2896, -2896, 2896, 2896, -2896, -2896, 2896 },
-	{ 2276, -4017, 799, 3406, -3406, -799, 4017, -2276 },
-	{ 1567, -3784, 3784, -1567, -1567, 3784, -3784, 1567 },
-	{ 799, -2276, 3406, -4017, 4017, -3406, 2276, -799 },
+/* The same as `losses`, to multiply with: 2^20 / (loss * 32 * what `waves` leaves in at that place). */
+static const u16 keeps[64] = {
+	3277, 3375, 3375, 3135, 2433, 4180, 2787, 2260, 2260, 3483, 2979, 2009, 1920, 1826, 2341, 1738,
+	1477, 1523, 1641, 1817, 2979, 2088, 1432, 1140, 1394, 1045, 859, 1953, 3210, 1213, 939, 899,
+	820, 967, 1149, 2762, 1557, 986, 933, 799, 682, 1130, 2595, 2674, 1073, 642, 851, 990,
+	1595, 1712, 977, 856, 977, 2730, 2582, 1133, 1056, 1773, 2519, 1554, 2748, 3598, 3540, 7296
 };
 
 static struct {
@@ -61,7 +57,7 @@ static struct {
 	u8 dc_size[256], ac_size[256];
 	u8 out[2 + 4096];
 } jpeg;
-static u32 strip[STRIP][LINE]; /* 0x00RRGGBB */
+static u32 strip[STRIP][LINE]; /* 0x00RRGGBB: nothing above red */
 
 static int send_all(s32 s, const void *data, u32 size);
 
@@ -144,26 +140,52 @@ static u32 jpeg_length(int v)
 	return n;
 }
 
-static void jpeg_block(const int in[64], int part)
+/* The cosine transform of eight numbers, `step` apart (Arai, Agui, Nakajima: five multiplications). Each result
+ * is larger than it should be by a factor of its own, which `keeps` takes out again. */
+static inline void waves(int *v, int step)
 {
-	int half[64], v[64];
-	int u, x, y, i, zeros = 0, d;
+#define V(i) v[(i) * step]
+#define TIMES(x, f) (((x) * (int)((f) * 4096 + 0.5)) >> 12)
+	int s0 = V(0) + V(7), d0 = V(0) - V(7), s1 = V(1) + V(6), d1 = V(1) - V(6);
+	int s2 = V(2) + V(5), d2 = V(2) - V(5), s3 = V(3) + V(4), d3 = V(3) - V(4);
+	int a = s0 + s3, b = s1 + s2, c = s0 - s3, z = TIMES(s1 - s2 + c, 0.707106781), y;
+
+	V(0) = a + b;
+	V(4) = a - b;
+	V(2) = c + z;
+	V(6) = c - z;
+	a = d3 + d2;
+	b = d2 + d1;
+	c = d1 + d0;
+	z = TIMES(a - c, 0.382683433);
+	a = TIMES(a, 0.541196100) + z;
+	c = TIMES(c, 1.306562965) + z;
+	b = TIMES(b, 0.707106781);
+	y = d0 + b;
+	z = d0 - b;
+	V(5) = z + a;
+	V(3) = z - a;
+	V(1) = y + c;
+	V(7) = y - c;
+#undef TIMES
+#undef V
+}
+
+/* 64 numbers around 0, four times as large as they are. */
+static void jpeg_block(int in[64], int part)
+{
+	int v[64];
+	int i, zeros = 0, d;
 	u32 n;
 
-	for (y = 0; y < 8; y++)
-		for (u = 0; u < 8; u++) {
-			int sum = 0;
-
-			for (x = 0; x < 8; x++)
-				sum += in[y * 8 + x] * waves[u][x];
-			half[y * 8 + u] = (sum + 128) >> 8;
-		}
+	for (i = 0; i < 8; i++)
+		waves(in + 8 * i, 1);
+	for (i = 0; i < 8; i++)
+		waves(in + i, 8);
 	for (i = 0; i < 64; i++) {
-		int at = zigzag[i], by = losses[i] << 18, sum = 0;
+		int x = in[zigzag[i]];
 
-		for (y = 0; y < 8; y++)
-			sum += half[y * 8 + at % 8] * waves[at / 8][y];
-		v[i] = (sum < 0 ? sum - by / 2 : sum + by / 2) / by;
+		v[i] = x < 0 ? -((-x * keeps[i] + (1 << 19)) >> 20) : (x * keeps[i] + (1 << 19)) >> 20;
 	}
 	d = v[0] - jpeg.before[part];
 	jpeg.before[part] = v[0];
@@ -186,7 +208,7 @@ static void jpeg_block(const int in[64], int part)
 		jpeg_bits(jpeg.ac[0], jpeg.ac_size[0]);
 }
 
-/* The sixteen lines in `strip`. */
+/* The sixteen lines in `strip`. The width is a whole number of 16. */
 static int jpeg_strip(u32 width)
 {
 	static int bright[4][64], blue[64], red[64];
@@ -194,21 +216,25 @@ static int jpeg_strip(u32 width)
 	int i;
 
 	for (left = 0; left < width; left += 16) {
-		memset(blue, 0, sizeof(blue));
-		memset(red, 0, sizeof(red));
-		for (y = 0; y < 16; y++)
-			for (x = 0; x < 16; x++) {
-				u32 at = left + x < width ? left + x : width - 1, c = strip[y][at];
-				int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255, small = (y / 2) * 8 + x / 2;
+		for (y = 0; y < 16; y += 2)
+			for (x = 0; x < 16; x += 2) {
+				const u32 *c = &strip[y][left + x];
+				u32 c0 = c[0], c1 = c[1], c2 = c[LINE], c3 = c[LINE + 1];
+				int *to = &bright[(y >> 3) * 2 + (x >> 3)][(y & 7) * 8 + (x & 7)], small = y * 4 + x / 2;
+				int r, g, b;
 
-				bright[(y / 8) * 2 + x / 8][(y % 8) * 8 + x % 8] = ((77 * r + 150 * g + 29 * b + 128) >> 8) - 128;
-				blue[small] += -43 * r - 85 * g + 128 * b;
-				red[small] += 128 * r - 107 * g - 21 * b;
+#define BRIGHT(c) (((int)(77 * ((c) >> 16) + 150 * ((c) >> 8 & 255) + 29 * ((c) & 255) + 32) >> 6) - 512)
+				to[0] = BRIGHT(c0);
+				to[1] = BRIGHT(c1);
+				to[8] = BRIGHT(c2);
+				to[9] = BRIGHT(c3);
+#undef BRIGHT
+				r = (c0 >> 16) + (c1 >> 16) + (c2 >> 16) + (c3 >> 16);
+				g = (c0 >> 8 & 255) + (c1 >> 8 & 255) + (c2 >> 8 & 255) + (c3 >> 8 & 255);
+				b = (c0 & 255) + (c1 & 255) + (c2 & 255) + (c3 & 255);
+				blue[small] = (-43 * r - 85 * g + 128 * b + 128) >> 8;
+				red[small] = (128 * r - 107 * g - 21 * b + 128) >> 8;
 			}
-		for (i = 0; i < 64; i++) {
-			blue[i] = (blue[i] + 512) >> 10;
-			red[i] = (red[i] + 512) >> 10;
-		}
 		for (i = 0; i < 4; i++)
 			jpeg_block(bright[i], 0);
 		jpeg_block(blue, 1);

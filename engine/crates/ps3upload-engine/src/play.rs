@@ -7,7 +7,8 @@
 //! The page sends seven bytes, a [`PadState`], whenever something changes. It gets text, `{"type": ...}`:
 //! `ready` once, then `reset` (the picture starts anew, also about every 20 s) or `error` (it is over); and binary: a kind (1
 //! picture, 2 a picture that needs no other before it, 3 sound), the PS3's clock (4 bytes), the data; or 4,
-//! width and height (2 bytes each; 0: a game has the screen) and a picture of the menu, a JPEG.
+//! width and height of the menu's picture (2 bytes each; 0: a game has the screen), 0 or 1 (it has the even or
+//! the odd lines of it), and these lines as a JPEG of half that height.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -45,13 +46,15 @@ const COMES_BACK_WAIT: Duration = Duration::from_millis(700);
 /// A session that ends sooner than this did not work.
 const TOO_SHORT: Duration = Duration::from_secs(3);
 
-/// The most pictures of the menu in a second; the PS3 may be slower.
-const MENU_EVERY: Duration = Duration::from_millis(66);
+/// The most pictures of the menu in a second; the PS3 is slower (about 12).
+const MENU_EVERY: Duration = Duration::from_millis(33);
 const MENU_IN_GAME: Duration = Duration::from_secs(1);
 /// No picture is larger than this.
 const LARGEST_MENU: usize = 1 << 20;
 
 struct Plugin {
+    /// The next picture is on its way already.
+    asked: bool,
     from: BufReader<OwnedReadHalf>,
     to: Arc<Mutex<OwnedWriteHalf>>,
 }
@@ -62,7 +65,8 @@ impl Plugin {
         let Ok(Ok(stream)) = timeout(WAIT, TcpStream::connect(at)).await else { return Ok(None) };
         let _ = stream.set_nodelay(true);
         let (from, to) = stream.into_split();
-        let mut plugin = Self { from: BufReader::new(from), to: Arc::new(Mutex::new(to)) };
+        let mut plugin =
+            Self { asked: false, from: BufReader::new(from), to: Arc::new(Mutex::new(to)) };
         // It talks to one computer at a time; the next one is let in but hears nothing.
         let hello =
             plugin.line().await.map_err(|_| "Another computer or window plays this PS3 now")?;
@@ -84,12 +88,14 @@ impl Plugin {
         self.to.lock().await.write_all(format!("{line}\n").as_bytes()).await
     }
 
-    /// One picture of the menu: width, height, JPEG.
+    /// Every other line of the menu: its width and height, then 0 or 1 for the first line, and a JPEG.
     async fn menu(&mut self) -> Result<(u16, u16, Vec<u8>), String> {
-        self.send("SCREEN").await.map_err(|e| e.to_string())?;
+        if !std::mem::take(&mut self.asked) {
+            self.send("SCREEN").await.map_err(|e| e.to_string())?;
+        }
         let line = self.line().await?;
         let words: Vec<&str> = line.split(' ').collect();
-        let ["SCREEN", w, h] = words[..] else {
+        let ["SCREEN", w, h, first @ ("0" | "1")] = words[..] else {
             return Err("The PS3 answered something else than a picture".into());
         };
         let (Ok(w), Ok(h)) = (w.parse::<u16>(), h.parse::<u16>()) else {
@@ -98,7 +104,10 @@ impl Plugin {
         if w == 0 {
             return Ok((w, h, Vec::new())); // a game has the screen
         }
-        let mut data = Vec::new();
+        // Asked for now, the next one follows without a pause.
+        self.send("SCREEN").await.map_err(|e| e.to_string())?;
+        self.asked = true;
+        let mut data = vec![u8::from(first == "1")];
         // It comes in parts, each after its length, up to an empty one.
         let parts = async {
             loop {
@@ -395,7 +404,8 @@ pub async fn run(mut page: WebSocket, c: Console, picture: bool, menu: bool) {
         },
         false => (None, None),
     };
-    let (out, mut from_ps3) = mpsc::channel(64);
+    // A picture of the menu that nobody took yet holds up the next: better fewer than late ones.
+    let (out, mut from_ps3) = mpsc::channel(if menu && live.is_none() { 1 } else { 64 });
     let (state, watched) = watch::channel(PAD_AT_REST);
     let own_pad = live.is_none();
     let playing = live.map(|(at, device, live)| {
