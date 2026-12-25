@@ -36,6 +36,7 @@ export function Play({ console }: { console: Console }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const screen = useRef<HTMLDivElement>(null);
   const held = useRef(new Set<PadButton>());
+  const tell = useRef(() => {});
 
   const stop = useCallback(() => {
     const s = socket.current;
@@ -97,17 +98,21 @@ export function Play({ console }: { console: Console }) {
     };
   };
 
-  // One look per frame at the controller, the keys and the buttons; sent only when something changed.
+  // One look per frame at the controller, and one at every key and button: a short press can begin and end
+  // between two frames. Sent only when something changed.
   useEffect(() => {
     if (state !== "on") return;
     let last = "";
     let frame = 0;
     const look = () => {
-      frame = requestAnimationFrame(look);
       const pads = navigator.getGamepads?.() ?? [];
       const pad = pads.find((p) => p?.connected && p.mapping === "standard") ?? null;
       setPadName(pad?.id ?? null);
       send(padState(held.current, pad));
+    };
+    const everyFrame = () => {
+      frame = requestAnimationFrame(everyFrame);
+      look();
     };
     const send = (now: Uint8Array<ArrayBuffer>) => {
       if (now.join() !== last && socket.current?.readyState === WebSocket.OPEN) {
@@ -115,13 +120,15 @@ export function Play({ console }: { console: Console }) {
         socket.current.send(now);
       }
     };
-    look();
+    tell.current = look;
+    everyFrame();
     const key = (e: KeyboardEvent) => {
       const button = KEYS[e.code];
       if (!button || e.metaKey || e.ctrlKey || e.altKey) return;
       e.preventDefault();
       if (e.type === "keydown") held.current.add(button);
       else held.current.delete(button);
+      look();
     };
     // A key let go in another window is never heard of, and frames stop in a hidden one.
     const away = () => {
@@ -135,6 +142,7 @@ export function Play({ console }: { console: Console }) {
     document.addEventListener("visibilitychange", hidden);
     return () => {
       cancelAnimationFrame(frame);
+      tell.current = () => {};
       window.removeEventListener("keydown", key);
       window.removeEventListener("keyup", key);
       window.removeEventListener("blur", away);
@@ -143,7 +151,7 @@ export function Play({ console }: { console: Console }) {
   }, [state]);
 
   const pad = (button: PadButton, label: ReactNode, name: string) => (
-    <PadKey key={button} button={button} name={name} held={held.current} off={state !== "on"}>
+    <PadKey key={button} button={button} name={name} held={held.current} tell={() => tell.current()} off={state !== "on"}>
       {label}
     </PadKey>
   );
@@ -276,16 +284,22 @@ function PadKey({
   button,
   name,
   held,
+  tell,
   off,
   children,
 }: {
   button: PadButton;
   name: string;
   held: Set<PadButton>;
+  /** After a change of `held`. */
+  tell: () => void;
   off: boolean;
   children: ReactNode;
 }) {
-  const release = () => held.delete(button);
+  const release = () => {
+    held.delete(button);
+    tell();
+  };
   return (
     <button
       type="button"
@@ -297,6 +311,7 @@ function PadKey({
         e.preventDefault();
         e.currentTarget.setPointerCapture(e.pointerId);
         held.add(button);
+        tell();
       }}
       onPointerUp={release}
       onPointerCancel={release}

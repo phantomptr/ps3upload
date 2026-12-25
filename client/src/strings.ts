@@ -225,7 +225,7 @@ const en = {
     "Then you do not have to open it after a restart. If a start ever goes wrong, PS3Upload turns this off by itself.",
   play_body:
     "Control your PS3 from here, with a controller, the keyboard or the buttons on the screen, and see its menu here.",
-  play_new: "New, and not tried on a real PS3 yet.",
+  play_new: "New. The menu's picture and the controls were tried on one real PS3, in the menu. Remote Play and games were not tried yet.",
   play_control: "Control only",
   play_menu: "Play with the menu's picture",
   play_menu_hint:
