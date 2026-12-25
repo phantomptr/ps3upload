@@ -211,6 +211,7 @@
 
 /* Short names for the same colours. */
 :root {
+  --safe-top: env(safe-area-inset-top, 0px);
   --bg: var(--atmosphere-base);
   --card: var(--color-surface-raised);
   --float: var(--color-float);
@@ -657,6 +658,56 @@ dialog.palette {
   to {
     translate: 6% -8%;
   }
+}
+
+/* The PS3's controller on the Play screen: black in every theme, as the real one. */
+.drawn-pad {
+  width: 100%;
+  max-width: 44rem;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  filter: drop-shadow(0 18px 24px rgb(0 0 0 / 0.35));
+}
+.drawn-pad[data-off] {
+  opacity: 0.6;
+}
+.drawn-pad:not([data-off]) :is(.pad-key, .pad-stick) {
+  cursor: pointer;
+}
+.pad-face {
+  fill: url(#pad-key);
+  stroke: #000;
+  stroke-opacity: 0.65;
+  stroke-width: 1.5;
+}
+.pad-cap {
+  fill: #1f2126;
+}
+.pad-shape {
+  transition: stroke 60ms;
+}
+.pad-word,
+.pad-small {
+  fill: #e8e9ed;
+  font: 600 13px var(--font-sans);
+  text-anchor: middle;
+}
+.pad-small {
+  fill-opacity: 0.6;
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+}
+.drawn-pad:not([data-off]) .pad-key:hover .pad-face {
+  stroke: #fff;
+  stroke-opacity: 0.35;
+}
+.pad-key[data-on] .pad-face,
+.pad-stick[data-on] .pad-cap {
+  fill: var(--color-accent-solid);
+}
+.pad-key[data-on] .pad-shape {
+  stroke: #fff;
 }
 
 /* What appears, appears softly. The screen keeps no transform afterwards, or a fixed window inside it would be

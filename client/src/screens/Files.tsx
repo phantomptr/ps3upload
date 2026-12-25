@@ -3,6 +3,7 @@ import {
   Download,
   File,
   Folder,
+  FolderOpen,
   FolderPlus,
   FolderTree,
   HardDrive,
@@ -23,11 +24,13 @@ import {
   Button,
   Confirm,
   Dialog,
+  Empty,
   Field,
   IconButton,
+  Menu,
   Notice,
   Page,
-  Spinner,
+  Skeletons,
   useAction,
 } from "../ui";
 
@@ -130,30 +133,42 @@ export function Files({
       {folder && !folder.can_add && path !== "/" && (
         <p className="text-(--muted)">{t("read_only")}</p>
       )}
-      {!folder && !problem && <Spinner />}
+      {!folder && !problem && (
+        <div role="status" aria-label={t("games_reading")} className="space-y-2">
+          <Skeletons count={6} className="h-12" />
+        </div>
+      )}
 
       {folder && !problem && (
         <ul className="space-y-2">
           {folder.entries.length === 0 && (
-            <li className="card p-10 text-center text-(--muted)">{t("folder_empty")}</li>
+            <li>
+              <Empty icon={FolderOpen} title={t("folder_empty")}>
+                {folder.can_add && (
+                  <Button look="primary" icon={<Upload size={16} />} onClick={() => setOpen({ what: "send" })}>
+                    {t("send_here")}
+                  </Button>
+                )}
+              </Empty>
+            </li>
           )}
           {folder.entries.map((entry) => {
             const full = join(path, entry.name);
             return (
               <li
                 key={entry.name}
-                className="card flex flex-wrap items-center justify-end gap-1 pr-2 hover:bg-(--float)"
+                className="card flex items-center gap-1 pr-2 hover:bg-(--float)"
               >
                 {entry.dir ? (
                   <button
                     type="button"
-                    className="flex min-h-12 min-w-0 flex-1 items-center gap-3 px-4 text-left max-sm:basis-full"
+                    className="flex min-h-12 min-w-0 flex-1 items-center gap-3 px-4 text-left"
                     onClick={() => onPath(full)}
                   >
                     <Info entry={entry} root={path === "/"} />
                   </button>
                 ) : (
-                  <div className="flex min-h-12 min-w-0 flex-1 items-center gap-3 px-4 max-sm:basis-full">
+                  <div className="flex min-h-12 min-w-0 flex-1 items-center gap-3 px-4">
                     <Info entry={entry} root={false} />
                   </div>
                 )}
@@ -173,29 +188,23 @@ export function Files({
                   </IconButton>
                 )}
                 {path !== "/" && (
-                  <IconButton
-                    label={`${t("copy_here")}: ${entry.name}`}
-                    onClick={() => setOpen({ what: "copy", entry })}
-                  >
-                    <Download size={17} />
-                  </IconButton>
-                )}
-                {entry.can_change && (
-                  <>
-                    <IconButton
-                      label={`${t("rename")}: ${entry.name}`}
-                      onClick={() => setOpen({ what: "rename", entry })}
-                    >
-                      <Pencil size={17} />
-                    </IconButton>
-                    <IconButton
-                      danger
-                      label={`${t("delete")}: ${entry.name}`}
-                      onClick={() => setOpen({ what: "delete", entry })}
-                    >
-                      <Trash2 size={17} />
-                    </IconButton>
-                  </>
+                  <Menu
+                    label={t("more_for", { name: entry.name })}
+                    items={[
+                      { label: t("copy_here"), icon: Download, onClick: () => setOpen({ what: "copy", entry }) },
+                      ...(entry.can_change
+                        ? [
+                            { label: t("rename"), icon: Pencil, onClick: () => setOpen({ what: "rename", entry }) },
+                            {
+                              label: t("delete"),
+                              icon: Trash2,
+                              danger: true,
+                              onClick: () => setOpen({ what: "delete", entry }),
+                            },
+                          ]
+                        : []),
+                    ]}
+                  />
                 )}
               </li>
             );

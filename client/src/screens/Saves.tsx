@@ -4,7 +4,7 @@ import { api, type Console, errorText, type Save } from "../api";
 import { FolderDialog } from "../FolderDialog";
 import { stamp } from "../format";
 import { t } from "../strings";
-import { Button, IconButton, Notice, Page, Spinner } from "../ui";
+import { Button, Empty, IconButton, Notice, Page, Skeletons } from "../ui";
 import { Picture } from "./Games";
 
 export function Saves({ console, onSent }: { console: Console; onSent: () => void }) {
@@ -57,15 +57,12 @@ export function Saves({ console, onSent }: { console: Console; onSent: () => voi
         <p className="text-xs text-(--muted)">{t("saves_untested")}</p>
       </div>
       {!found && !problem && (
-        <div className="flex items-center gap-3 text-(--muted)" role="status">
-          <Spinner /> {t("games_reading")}
+        <div className="grid gap-3 md:grid-cols-2" role="status" aria-label={t("games_reading")}>
+          <Skeletons count={6} className="h-19" />
         </div>
       )}
       {found?.saves.length === 0 && (
-        <div className="card p-10 text-center">
-          <p className="font-medium">{t("saves_none")}</p>
-          <p className="mt-1 text-(--muted)">{t("saves_none_body")}</p>
-        </div>
+        <Empty icon={Icon} title={t("saves_none")} body={t("saves_none_body")} />
       )}
       <ul className="grid gap-3 md:grid-cols-2">
         {found?.saves.map((s) => (

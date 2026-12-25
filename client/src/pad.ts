@@ -36,7 +36,38 @@ const DEAD = 0.12;
 const stick = (v: number | undefined) =>
   !v || Math.abs(v) < DEAD ? 128 : Math.max(0, Math.min(255, Math.round(128 + v * 128)));
 
-export function padState(pressed: Iterable<Button>, pad: Gamepadish | null): Uint8Array<ArrayBuffer> {
+/** What fingers or the mouse do on the drawn controller. The sticks go from -1 to 1. */
+export interface Touch {
+  held: Set<Button>;
+  sticks: [lx: number, ly: number, rx: number, ry: number];
+}
+export const noTouch = (): Touch => ({ held: new Set(), sticks: [0, 0, 0, 0] });
+
+/** Nothing pressed, sticks in the middle. */
+export const REST = Uint8Array.of(0, 0, 0, 128, 128, 128, 128);
+
+export function isPressed(state: Uint8Array, button: Button): boolean {
+  const [byte, bit] = BITS[button];
+  return (state[byte]! & bit) !== 0;
+}
+
+/** A finger off the middle of a stick, as -1 to 1; `reach` is how far counts as all the way. */
+export function stickAt(dx: number, dy: number, reach: number): [number, number] {
+  const far = Math.hypot(dx, dy);
+  const k = 1 / Math.max(reach, far);
+  return [dx * k, dy * k];
+}
+
+/** A quick tap and a touch right after it: that touch presses the stick in (L3, R3) while it lasts. */
+export function isDoubleTap(down: number, up: number, now: number): boolean {
+  return up >= down && up - down <= 250 && now - up <= 300;
+}
+
+export function padState(
+  pressed: Iterable<Button>,
+  pad: Gamepadish | null,
+  sticks: readonly number[] = [],
+): Uint8Array<ArrayBuffer> {
   const s = new Uint8Array(7);
   const press = (b: Button) => {
     const [byte, bit] = BITS[b];
@@ -47,6 +78,6 @@ export function padState(pressed: Iterable<Button>, pad: Gamepadish | null): Uin
     const button = STANDARD[i];
     if (b.pressed && button) press(button);
   });
-  for (let i = 0; i < 4; i++) s[3 + i] = stick(pad?.axes[i]);
+  for (let i = 0; i < 4; i++) s[3 + i] = stick(sticks[i] || pad?.axes[i]);
   return s;
 }

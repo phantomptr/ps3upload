@@ -1,10 +1,5 @@
 import {
   Camera,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  ChevronUp,
-  Circle,
   Gamepad2,
   Info,
   Keyboard,
@@ -14,15 +9,14 @@ import {
   Minimize,
   MonitorPlay,
   Square,
-  Triangle,
   Volume2,
   VolumeX,
-  X,
 } from "lucide-react";
-import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { type ComponentProps, type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { api, type Console, errorText, type RemotePairing } from "../api";
 import { notify } from "../notices";
-import { type Button as PadButton, KEYS, padState } from "../pad";
+import { DrawnController, TouchController, useTouchScreen, useUpright } from "../Controller";
+import { KEYS, noTouch, padState, REST } from "../pad";
 import { Player, readMenu, readPacket } from "../stream";
 import { t } from "../strings";
 import { Button, Card, Confirm, Notice, Page, Spinner } from "../ui";
@@ -60,7 +54,8 @@ export function Play({ console }: { console: Console }) {
   const socket = useRef<WebSocket | null>(null);
   const player = useRef<Player | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const held = useRef(new Set<PadButton>());
+  const touch = useRef(noTouch());
+  const [sent, setSent] = useState<Uint8Array>(REST);
   const tell = useRef(() => {});
 
   const stop = useCallback(() => {
@@ -69,8 +64,9 @@ export function Play({ console }: { console: Console }) {
     s?.close();
     player.current?.stop();
     player.current = null;
-    held.current.clear();
+    Object.assign(touch.current, noTouch());
     setState("off");
+    setSent(REST);
     setPicture(false);
     setShown(false);
     setInGame(false);
@@ -145,7 +141,7 @@ export function Play({ console }: { console: Console }) {
       const pads = navigator.getGamepads?.() ?? [];
       const pad = pads.find((p) => p?.connected && p.mapping === "standard") ?? null;
       setPadName(pad?.id ?? null);
-      send(padState(held.current, pad));
+      send(padState(touch.current.held, pad, touch.current.sticks));
     };
     const everyFrame = () => {
       frame = requestAnimationFrame(everyFrame);
@@ -154,6 +150,7 @@ export function Play({ console }: { console: Console }) {
     const send = (now: Uint8Array<ArrayBuffer>) => {
       if (now.join() !== last && socket.current?.readyState === WebSocket.OPEN) {
         last = now.join();
+        setSent(now);
         socket.current.send(now);
       }
     };
@@ -163,13 +160,13 @@ export function Play({ console }: { console: Console }) {
       const button = KEYS[e.code];
       if (!button || e.metaKey || e.ctrlKey || e.altKey) return;
       e.preventDefault();
-      if (e.type === "keydown") held.current.add(button);
-      else held.current.delete(button);
+      if (e.type === "keydown") touch.current.held.add(button);
+      else touch.current.held.delete(button);
       look();
     };
     // A key let go in another window is never heard of, and frames stop in a hidden one.
     const away = () => {
-      held.current.clear();
+      Object.assign(touch.current, noTouch());
       send(padState([], null));
     };
     const hidden = () => document.hidden && away();
@@ -187,11 +184,8 @@ export function Play({ console }: { console: Console }) {
     };
   }, [state]);
 
-  const pad = (button: PadButton, label: ReactNode, name: string, look?: string) => (
-    <PadKey key={button} button={button} name={name} look={look} held={held.current} tell={() => tell.current()} off={state !== "on"}>
-      {label}
-    </PadKey>
-  );
+  const pad = { state: sent, touch: touch.current, tell: () => tell.current(), off: state !== "on" };
+  const fingers = useTouchScreen(!!padName);
   const ways = [
     { want: "remote", icon: MonitorPlay, label: t("play_picture") },
     { want: "menu", icon: LayoutGrid, label: t("play_menu") },
@@ -213,6 +207,7 @@ export function Play({ console }: { console: Console }) {
           picture={picture}
           shown={shown}
           name={console.name}
+          pad={fingers ? pad : null}
           onStop={stop}
         >
           {state === "off" ? (
@@ -251,40 +246,21 @@ export function Play({ console }: { console: Console }) {
           )}
         </Stage>
 
-        <div className="grid items-start gap-5 lg:grid-cols-2">
-          <section aria-label={t("play_buttons")} className="card flex flex-col gap-5 p-5">
-            <div className="flex justify-between">
-              <div className="flex gap-2">
-                {pad("l2", "L2", "L2")}
-                {pad("l1", "L1", "L1")}
-              </div>
-              <div className="flex gap-2">
-                {pad("r1", "R1", "R1")}
-                {pad("r2", "R2", "R2")}
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <Cross
-                up={pad("up", <ChevronUp size={20} />, "Up")}
-                left={pad("left", <ChevronLeft size={20} />, "Left")}
-                right={pad("right", <ChevronRight size={20} />, "Right")}
-                down={pad("down", <ChevronDown size={20} />, "Down")}
-              />
-              <Cross
-                up={pad("triangle", <Triangle size={18} />, "Triangle", "rounded-full text-[#3fbf9b]")}
-                left={pad("square", <Square size={18} />, "Square", "rounded-full text-[#d97bb8]")}
-                right={pad("circle", <Circle size={18} />, "Circle", "rounded-full text-[#ef6b63]")}
-                down={pad("cross", <X size={21} />, "Cross", "rounded-full text-[#6f9df2]")}
-              />
-            </div>
-            <div className="flex justify-center gap-2">
-              {pad("select", "SELECT", "Select", "rounded-full text-xs")}
-              {pad("ps", "PS", "PS", "rounded-full text-xs")}
-              {pad("start", "START", "Start", "rounded-full text-xs")}
-            </div>
-            <p className="text-center text-xs text-(--muted)">
-              {padName ? t("play_pad_found", { name: padName }) : t("play_pad_none")}
-            </p>
+        <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+          <section className="card flex flex-col items-center gap-4 p-5 xl:sticky xl:top-5">
+            {fingers ? (
+              <p className="flex items-center gap-3 self-start text-(--muted)">
+                <Gamepad2 size={20} aria-hidden className="shrink-0" />
+                {t("play_touch_hint")}
+              </p>
+            ) : (
+              <>
+                <DrawnController {...pad} />
+                <p className="text-center text-xs text-(--muted)">
+                  {padName ? t("play_pad_found", { name: padName }) : t("play_pad_none")}
+                </p>
+              </>
+            )}
           </section>
 
           <div className="flex min-w-0 flex-col gap-5">
@@ -339,7 +315,7 @@ export function Play({ console }: { console: Console }) {
                         {key}
                       </kbd>
                     </dt>
-                    <dd>{button}</dd>
+                    <dd className="whitespace-nowrap">{button}</dd>
                   </div>
                 ))}
               </dl>
@@ -396,6 +372,7 @@ function Stage({
   picture,
   shown,
   name,
+  pad,
   onStop,
   children,
 }: {
@@ -406,6 +383,8 @@ function Stage({
   picture: boolean;
   shown: boolean;
   name: string;
+  /** For fingers: the controller is drawn on the full screen. */
+  pad: ComponentProps<typeof DrawnController> | null;
   onStop: () => void;
   children: ReactNode;
 }) {
@@ -417,6 +396,10 @@ function Stage({
   const [rate, setRate] = useState(0);
   const sleep = useRef<ReturnType<typeof setTimeout>>(undefined);
   const playing = state === "on" && picture && shown;
+  const upright = useUpright();
+  const byTouch = full && !!pad;
+  /** Upright the picture is at the top, and the controller has the rest. */
+  const under = byTouch && upright;
 
   const wake = useCallback(() => {
     setAwake(true);
@@ -454,11 +437,19 @@ function Stage({
     setFull(false);
     if (document.fullscreenElement) void document.exitFullscreen();
   }, [state]);
+  // With fingers it plays on the full screen only: there is room for the controller.
+  const fingers = !!pad;
+  useEffect(() => {
+    if (state !== "connecting" || !fingers) return;
+    setFull(true);
+    void box.current?.requestFullscreen?.().catch(() => undefined);
+  }, [state, fingers]);
   /** iPhone has no full screen for this: then it fills the window. */
   const toggleFull = () => {
     if (document.fullscreenElement) void document.exitFullscreen();
+    else if (full) setFull(false);
     else if (box.current?.requestFullscreen) void box.current.requestFullscreen().catch(() => setFull(true));
-    else setFull(!full);
+    else setFull(true);
   };
 
   const photo = () =>
@@ -476,26 +467,35 @@ function Stage({
   return (
     <div
       ref={box}
-      onPointerMove={wake}
-      onPointerDown={wake}
+      // Under fingers that play, the bar would come up all the time: there a button opens it.
+      onPointerMove={byTouch ? undefined : wake}
+      onPointerDown={byTouch ? undefined : wake}
       className={`relative overflow-hidden ${full ? "fixed inset-0 z-50 bg-black" : "aspect-video max-h-[70vh] min-h-64 w-full rounded-(--radius-panel) border border-(--glass-edge)"} ${playing ? "bg-black" : "waves"} ${playing && !awake ? "cursor-none" : ""} ${state === "off" ? "grid place-items-center max-sm:aspect-auto" : ""}`}
     >
       <canvas
         ref={canvas}
         width={480}
         height={272}
-        className={`absolute inset-0 size-full object-contain ${playing ? "" : "invisible"}`}
+        className={`absolute inset-x-0 w-full object-contain ${under ? "top-(--safe-top) h-[56.667vw]" : "inset-y-0 h-full"} ${playing ? "" : "invisible"}`}
       />
-      {children}
+      {under ? <div className="absolute inset-x-0 top-(--safe-top) h-[56.667vw]">{children}</div> : children}
+      {byTouch && state === "on" && (
+        <TouchController
+          {...pad}
+          layout={under ? "under" : "over"}
+          top="calc(var(--safe-top) + 56.667vw)"
+          onMenu={() => (awake ? setAwake(false) : wake())}
+        />
+      )}
       {state !== "off" && (
         // Not reached by the keys that play.
         <div
-          className={`absolute inset-x-0 top-0 z-20 flex flex-wrap items-center gap-2 bg-linear-to-b from-black/60 to-transparent p-3 pb-8 transition-opacity duration-300 ${playing && !awake ? "opacity-0" : ""}`}
+          className={`absolute inset-x-0 top-0 z-20 flex items-center gap-2 bg-linear-to-b from-black/60 to-transparent p-3 pb-8 transition-opacity duration-300 ${full ? "pt-[calc(var(--safe-top)+0.75rem)]" : ""} ${(playing || byTouch) && !awake ? "pointer-events-none opacity-0" : ""}`}
         >
           <span className="me-auto flex min-w-0 items-center gap-2 rounded-full bg-black/45 px-3.5 py-2 text-xs font-medium text-white backdrop-blur-md">
             <span className={`size-2 shrink-0 rounded-full ${state === "on" ? "bg-[#32d074]" : "bg-[#ffb340]"}`} />
             <span className="truncate">{name}</span>
-            {playing && <span className="text-white/70 tabular-nums">{t("play_rate", { count: rate })}</span>}
+            {playing && rate > 0 && <span className="whitespace-nowrap text-white/70 tabular-nums max-sm:hidden">{t("play_rate", { count: rate })}</span>}
           </span>
           {playing && want === "remote" && (
             <span className="flex items-center rounded-full bg-black/45 pe-4 backdrop-blur-md max-sm:pe-0">
@@ -528,9 +528,9 @@ function Stage({
               />
             </span>
           )}
-          {playing && (
+          {(playing || byTouch) && (
             <>
-              <button type="button" tabIndex={-1} className={round} aria-label={t("play_photo")} title={t("play_photo")} onClick={photo}>
+              <button type="button" tabIndex={-1} disabled={!playing} className={`${round} disabled:hidden`} aria-label={t("play_photo")} title={t("play_photo")} onClick={photo}>
                 <Camera size={18} />
               </button>
               <button
@@ -549,7 +549,7 @@ function Stage({
             type="button"
             tabIndex={-1}
             onClick={onStop}
-            className="inline-flex h-10 items-center gap-2 rounded-full bg-[#d7262e] px-4 text-sm font-semibold text-white hover:bg-[#e8383f]"
+            className="inline-flex h-10 shrink-0 items-center gap-2 rounded-full bg-[#d7262e] px-4 text-sm font-semibold text-white hover:bg-[#e8383f]"
           >
             <Square size={14} aria-hidden />
             {t("play_stop")}
@@ -557,61 +557,5 @@ function Stage({
         </div>
       )}
     </div>
-  );
-}
-
-function Cross(p: { up: ReactNode; left: ReactNode; right: ReactNode; down: ReactNode }) {
-  return (
-    <div className="grid grid-cols-3 gap-1">
-      <span className="col-start-2">{p.up}</span>
-      <span className="col-start-1">{p.left}</span>
-      <span className="col-start-3">{p.right}</span>
-      <span className="col-start-2">{p.down}</span>
-    </div>
-  );
-}
-
-/** Held as long as the finger or the mouse is. */
-function PadKey({
-  button,
-  name,
-  look = "rounded-xl",
-  held,
-  tell,
-  off,
-  children,
-}: {
-  button: PadButton;
-  name: string;
-  look?: string;
-  held: Set<PadButton>;
-  /** After a change of `held`. */
-  tell: () => void;
-  off: boolean;
-  children: ReactNode;
-}) {
-  const release = () => {
-    held.delete(button);
-    tell();
-  };
-  return (
-    <button
-      type="button"
-      aria-label={name}
-      tabIndex={-1}
-      disabled={off}
-      className={`grid h-12 min-w-12 touch-none place-items-center border border-(--glass-edge) bg-(--color-surface-3) px-3 font-medium shadow-(--shadow-1) transition-[scale] select-none hover:bg-(--pill) active:scale-95 active:bg-(--color-accent-solid) active:text-white disabled:opacity-50 ${look}`}
-      onPointerDown={(e) => {
-        e.preventDefault();
-        e.currentTarget.setPointerCapture(e.pointerId);
-        held.add(button);
-        tell();
-      }}
-      onPointerUp={release}
-      onPointerCancel={release}
-      onLostPointerCapture={release}
-    >
-      {children}
-    </button>
   );
 }
