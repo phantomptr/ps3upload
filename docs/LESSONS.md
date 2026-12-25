@@ -52,10 +52,12 @@ Asked on 2026-12-24: PS4Upload, PS5Upload, NS2Upload, AVA1 and Console-TestBed.
 - Installing PS3Upload.pkg again over the network works: its files, the entry in Package Manager, "Install completed",
   and the entry goes away by itself.
 - **The XMB froze when PS3Upload was opened from the menu while the menu's picture was running** (play 0.0.9). Ping and the
-  ports still took connections, nothing answered. Most likely: we read the video memory after it went to the app; one bad
-  read in any plugin stops the whole XMB. Changed since, **not yet tried on a PS3**: `common/menu.h` is asked before
-  every read, and 10 times in a line (the XMB loads `game_plugin`, `bdp_plugin` or `videoplayer_plugin` first); a loader
-  that serves is never stopped by the app, the helper swaps it in a quiet menu (`XLOADER`). To try with the owner there:
-  open an app with nothing running, with control only, with the picture.
+  ports still took connections, nothing answered. The cause, measured on 2026-12-25: the video memory is taken from the
+  menu 0.3 s before its running mode says so, and we asked for the mode only. One bad read in any plugin stops the whole
+  XMB. Since then `common/menu.h` is asked before every read and 10 times in a line, and explore_plugin goes 1.1 s before the
+  memory does. Tried there: six starts of an app with the picture running, two of them with some 50 connections made and
+  cut on the way: no freeze. Not tried: a real game, a film, a disc.
+- A loader that serves is never stopped by the app; the helper swaps a newer one in a quiet menu (`XLOADER`): works.
+- Installing PS3Upload.pkg again with its new icon and PIC1.PNG: works; the new pictures were there at once.
 - From a second review, also changed: the helper stays loaded while the menu may still call it back or reads the path of a
   package; one change of plugins at a time; memory is left for a game; a loader's file is forced onto the drive.
