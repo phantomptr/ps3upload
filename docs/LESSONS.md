@@ -43,3 +43,9 @@ Asked on 2026-12-24: PS4Upload, PS5Upload, NS2Upload, AVA1 and Console-TestBed.
 - Order: status and lists, small upload and read back, pause and resume, break the connection on
   the computer's side (never by the PS3's power), one homebrew package the owner agreed to,
   restart last with somebody beside it.
+
+## From the first evening on a real PS3 (2026-12-24, Evilnat 4.93, Cobra 8.5, D-PEX)
+
+- The app, the loader, the helper, replacing the helper over the network, and putting a newer loader into the app: work.
+- `netAccept` fails when the other side has cut the connection already. That is no broken port: `ps3/common/accept.h`.
+- About 2 MB/s, with one connection or three: the network was the limit, not the helper.

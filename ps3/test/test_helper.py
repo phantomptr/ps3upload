@@ -18,7 +18,7 @@ import unittest
 import urllib.error
 
 HERE = pathlib.Path(__file__).resolve().parent
-VERSION = "0.0.5"
+VERSION = "0.0.6"
 
 
 def package(content_id, kind, files):
@@ -49,6 +49,13 @@ def sfo(title):
     return b"\0PSF\1\1\0\0" + struct.pack("<III", 36, 44, 1) + struct.pack("<HHIII", 0, 0x0204, len(v), 128, 0) + b"TITLE\0\0\0" + v
 
 
+def cut_off(port):
+    """Connects and cuts it off at once, like a port check: the PS3's accept then fails."""
+    s = socket.create_connection(("127.0.0.1", port), timeout=5)
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+    s.close()
+
+
 class Helper(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -61,13 +68,15 @@ class Helper(unittest.TestCase):
     def tearDownClass(cls):
         cls.dir.cleanup()
 
+    ENV = {"test_one_that_hangs_up_turns_nobody_away": {"FAKE_SLOW_ACCEPT": "1"}}
+
     def setUp(self):
         t = tempfile.TemporaryDirectory()
         self.addCleanup(t.cleanup)
         self.root = pathlib.Path(t.name)
         for d in ("dev_hdd0/game", "dev_hdd0/packages", "dev_hdd0/mms/db", "dev_hdd0/vsh", "dev_hdd0/home/00000001/savedata/S", "dev_usb000", "dev_flash/vsh"):
             (self.root / d).mkdir(parents=True)
-        self.p = subprocess.Popen([self.exe], env={**os.environ, "FAKE_PS3": t.name}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.p = subprocess.Popen([self.exe], env={**os.environ, "FAKE_PS3": t.name, **self.ENV.get(self._testMethodName, {})}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         self.port = int(self.p.stdout.readline().split()[1])
         self.err = []
         self.reader = threading.Thread(target=lambda: self.err.extend(self.p.stderr))
@@ -173,7 +182,7 @@ class Helper(unittest.TestCase):
 
     def test_console(self):
         f = self.ftp()
-        self.assertEqual(f.getwelcome(), "220 PS3Upload helper 0.0.5")
+        self.assertEqual(f.getwelcome(), "220 PS3Upload helper 0.0.6")
         self.assertEqual(f.sendcmd("XINFO"), "211 cpu=61 rsx=57 fan=38 mode=0 policy=1")
         f.sendcmd("XNOTE Hello there")
         f.sendcmd("XPOWER restart")
@@ -254,6 +263,12 @@ class Helper(unittest.TestCase):
         self.assertEqual(f.sendcmd("XRUN start"), "200 slot 5")
         self.assertEqual(f.sendcmd("XRUN start"), "200 slot 5")
         self.assertEqual(f.sendcmd("XPLAY stop"), "200 OK")
+
+    def test_one_that_hangs_up_turns_nobody_away(self):
+        for _ in range(3):
+            cut_off(self.port)
+            time.sleep(0.15)
+            self.assertTrue(self.ftp().getwelcome().startswith("220 "))
 
     def test_rubbish(self):
         for data in (b"\0" * 5000, b"\n" * 300, os.urandom(3000), b"STOR " + b"a/" * 300 + b"\r\n", b"CWD " + b"b" * 630 + b"\r\n", b"RNTO /x\r\nMLSD\r\nSTOR /dev_hdd0/x\r\nPASV x\r\n"):

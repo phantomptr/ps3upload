@@ -25,6 +25,7 @@
 #include <vsh/plugin.h>
 #include <vsh/vsh.h>
 
+#include "accept.h"
 #include "boot.h"
 #include "cobra.h"
 
@@ -32,7 +33,7 @@ SYS_MODULE_INFO(ps3upload_loader, 0, 0, 1);
 SYS_MODULE_START(loader_start);
 SYS_MODULE_STOP(loader_stop);
 
-#define VERSION "0.0.3"
+#define VERSION "0.0.4"
 #define PORT 9021
 #define NAME_PORT 9141
 #define DIR "/dev_hdd0/tmp/ps3upload"
@@ -322,11 +323,10 @@ static s32 open_port(u16 port)
 }
 
 /* Waits for a connection on either port and takes it: 1 for the first, 2 for the second, 0 when
- * nobody came for a while, -1 when a port broke or the plugin must stop. */
+ * nobody came for a while or hung up already, -1 when a port broke or the plugin must stop. */
 static int next_client(vsh_plugin_thread *t, const s32 ports[2], s32 *client, struct sockaddr_in *from)
 {
 	struct pollfd p[2] = { { .fd = ports[0], .events = POLLIN, .revents = 0 }, { .fd = ports[1], .events = POLLIN, .revents = 0 } };
-	socklen_t length = sizeof(*from);
 	s32 n;
 	int i;
 
@@ -336,9 +336,8 @@ static int next_client(vsh_plugin_thread *t, const s32 ports[2], s32 *client, st
 	if (n <= 0)
 		return n;
 	i = p[0].revents ? 0 : 1;
-	memset(from, 0, sizeof(*from));
-	*client = netAccept(ports[i], (struct sockaddr *)from, &length);
-	return *client < 0 ? -1 : i + 1;
+	*client = take_client(ports[i], from);
+	return *client == NOBODY ? 0 : *client < 0 ? -1 : i + 1;
 }
 
 static void serve_all(vsh_plugin_thread *t)

@@ -75,7 +75,22 @@ static inline s32 sysMemoryFree(sys_mem_addr_t a) { free((void *)a); return 0; }
 #define netSocket socket
 #define netBind fake_bind
 #define netListen listen
-#define netAccept accept
+/* Like the PS3's: it fails when the other side has cut the connection already. */
+static inline s32 fake_accept(s32 port, struct sockaddr *from, socklen_t *length)
+{
+	char c;
+	s32 s;
+
+	if (getenv("FAKE_SLOW_ACCEPT"))
+		usleep(100 * 1000);
+	s = accept(port, from, length);
+	if (s >= 0 && recv(s, &c, 1, MSG_PEEK | MSG_DONTWAIT) < 0 && errno != EAGAIN && errno != EWOULDBLOCK) {
+		close(s);
+		return -1;
+	}
+	return s;
+}
+#define netAccept fake_accept
 #define netRecv recv
 #define netSend send
 #define netPoll poll

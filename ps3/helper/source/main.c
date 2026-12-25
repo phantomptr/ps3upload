@@ -28,11 +28,12 @@
 #include <vsh/plugin.h>
 #include <vsh/vsh.h>
 
+#include "accept.h"
 #include "boot.h"
 #include "cobra.h"
 
 #ifndef VERSION /* the tests build an old one */
-#define VERSION "0.0.5"
+#define VERSION "0.0.6"
 #endif
 
 SYS_MODULE_INFO(ps3upload_helper, 0, 0, 1);
@@ -901,7 +902,6 @@ static void serve(vsh_plugin_thread *t)
 
 	while (!vshPluginShouldStop(t)) {
 		struct sockaddr_in from;
-		socklen_t length = sizeof(from);
 		s32 client;
 		int r;
 
@@ -912,8 +912,9 @@ static void serve(vsh_plugin_thread *t)
 		r = ready(NULL, port, POLLIN, 60000);
 		if (r == 0)
 			continue;
-		memset(&from, 0, sizeof(from));
-		client = r == 1 ? netAccept(port, (struct sockaddr *)&from, &length) : -1;
+		client = r == 1 ? take_client(port, &from) : PORT_BROKEN;
+		if (client == NOBODY)
+			continue;
 		if (client < 0) {
 			close_socket(&port);
 			sysUsleep(500 * 1000);

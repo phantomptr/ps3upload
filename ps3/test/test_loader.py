@@ -24,6 +24,13 @@ def sprx(size=20000, tail=b"end.", elf_type=0xFFA4):
     return bytes(b)
 
 
+def cut_off(port):
+    """Connects and cuts it off at once, like a port check: the PS3's accept then fails."""
+    s = socket.create_connection(("127.0.0.1", port), timeout=5)
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+    s.close()
+
+
 class Loader(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -108,8 +115,16 @@ class Loader(unittest.TestCase):
     def test_says_who_it_is(self):
         self.start()
         with socket.create_connection(("127.0.0.1", self.name_port), timeout=10) as s:
-            self.assertEqual(s.recv(100), b"PS3Upload loader 0.0.3\n")
+            self.assertEqual(s.recv(100), b"PS3Upload loader 0.0.4\n")
         self.assertFalse(self.payload().exists())
+
+    def test_one_that_hangs_up_turns_nobody_away(self):
+        self.start(env={"FAKE_SLOW_ACCEPT": "1"})
+        for _ in range(3):
+            cut_off(self.name_port)
+            time.sleep(0.15)
+            with socket.create_connection(("127.0.0.1", self.name_port), timeout=10) as s:
+                self.assertEqual(s.recv(100), b"PS3Upload loader 0.0.4\n")
 
     OURS = "/dev_hdd0/game/PSUP00001/USRDIR/loader.sprx"
 

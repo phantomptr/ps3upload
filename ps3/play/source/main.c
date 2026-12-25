@@ -30,7 +30,9 @@
 #include <vsh/plugin.h>
 #include <vsh/vsh.h>
 
-#define VERSION "0.0.4"
+#include "accept.h"
+
+#define VERSION "0.0.5"
 #define PORT 9142
 #define STEP_MS 250
 
@@ -665,7 +667,6 @@ static void run(vsh_plugin_thread *t)
 {
 	while (!vshPluginShouldStop(t)) {
 		struct sockaddr_in a;
-		socklen_t length = sizeof(a);
 		s32 port = netSocket(AF_INET, SOCK_STREAM, 0), on = 1, s;
 
 		memset(&a, 0, sizeof(a));
@@ -688,9 +689,9 @@ static void run(vsh_plugin_thread *t)
 				continue;
 			if (r < 0)
 				break;
-			memset(&a, 0, sizeof(a));
-			length = sizeof(a);
-			s = netAccept(port, (struct sockaddr *)&a, &length);
+			s = take_client(port, &a);
+			if (s == NOBODY)
+				continue;
 			if (s < 0)
 				break;
 			if (is_private(ntohl(a.sin_addr.s_addr)))

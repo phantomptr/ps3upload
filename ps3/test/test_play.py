@@ -46,6 +46,13 @@ def nobody(slot):
 ACCOUNTS = [(f"/setting/user/{i:08}/npaccount/password", 2, b"a secret\0") for i in range(900)]
 
 
+def cut_off(port):
+    """Connects and cuts it off at once, like a port check: the PS3's accept then fails."""
+    s = socket.create_connection(("127.0.0.1", port), timeout=5)
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+    s.close()
+
+
 class Play(unittest.TestCase):
     SCREENS = {"test_a_small_screen": "720 480 3072 4096", "test_an_odd_screen": "1920 1080 7680 268435000"}
 
@@ -88,7 +95,7 @@ class Play(unittest.TestCase):
                         str(HERE / "../play/source/main.c"), str(HERE / "play_host.c"), "-o", f"{t.name}/play", "-lpthread"], check=True)
         self.etc = pathlib.Path(t.name) / "dev_flash2/etc"
         self.etc.mkdir(parents=True)
-        self.p = subprocess.Popen([f"{t.name}/play"], env={**os.environ, "FAKE_ROOT": t.name, "FAKE_SCREEN": self.SCREENS.get(self._testMethodName, "1920 1080 7680 65536")}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.p = subprocess.Popen([f"{t.name}/play"], env={**os.environ, "FAKE_ROOT": t.name, "FAKE_SCREEN": self.SCREENS.get(self._testMethodName, "1920 1080 7680 65536"), **({"FAKE_SLOW_ACCEPT": "1"} if "hangs_up" in self._testMethodName else {})}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         self.port = int(self.p.stdout.readline().split()[1])
 
         def stop():
@@ -99,11 +106,19 @@ class Play(unittest.TestCase):
     def connect(self):
         s = socket.create_connection(("127.0.0.1", self.port), timeout=5)
         f = s.makefile("r")
-        self.assertEqual(f.readline(), "PS3Upload play 0.0.4\n")
+        self.assertEqual(f.readline(), "PS3Upload play 0.0.5\n")
         return s, f
 
     def said(self):
         return self.p.stdout.readline().strip()
+
+    def test_one_that_hangs_up_turns_nobody_away(self):
+        for _ in range(3):
+            cut_off(self.port)
+            time.sleep(0.15)
+            s, f = self.connect()
+            f.close()
+            s.close()
 
     def test_controller(self):
         s, f = self.connect()
