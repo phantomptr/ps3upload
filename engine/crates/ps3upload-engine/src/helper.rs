@@ -41,17 +41,24 @@ pub fn has_newer(running: &str) -> bool {
     version("helper").is_some_and(|ours| is_newer(&ours, running))
 }
 
-/// Consoles whose app has got the loader inside already: it says its old version until the app is
-/// opened again.
-static RENEWED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// Consoles whose app has got the loader inside, and whether it runs already.
+static RENEWED: Mutex<Option<HashMap<String, bool>>> = Mutex::new(None);
 
-/// Puts a newer loader into the PS3's app. It is used the next time the app is opened; the one that
-/// runs now is left alone. The old file stays until the new one is complete.
+/// Puts a newer loader into the PS3's app, and has it take the place of the one that runs once the PS3 is in
+/// its menu. The old file stays until the new one is complete.
 pub async fn renew_loader(console: &Console, ftp: &mut Ftp) -> Result<(), FtpError> {
     let (Some(ours), Some(file)) = (version("loader"), Files::get("loader.sprx")) else {
         return Ok(());
     };
-    if console.loader_port == 0 || RENEWED.lock().unwrap().contains(&console.id) {
+    let state = RENEWED.lock().unwrap().get_or_insert_default().get(&console.id).copied();
+    let is = |runs| {
+        RENEWED.lock().unwrap().get_or_insert_default().insert(console.id.clone(), runs);
+    };
+    if console.loader_port == 0 || state == Some(true) {
+        return Ok(());
+    }
+    if state == Some(false) {
+        is(take_its_place(ftp).await?);
         return Ok(());
     }
     let Ok(at) = address(&console.host, discover::name_port(console.loader_port)).await else {
@@ -71,8 +78,25 @@ pub async fn renew_loader(console: &Console, ftp: &mut Ftp) -> Result<(), FtpErr
         ftp.rename(&new, LOADER_ON_PS3).await?;
         log::note(&format!("Loader {ours} was put on the PS3 in place of {running}"));
     }
-    RENEWED.lock().unwrap().push(console.id.clone());
+    is(false);
+    is(take_its_place(ftp).await?);
     Ok(())
+}
+
+/// True when the loader's file on the PS3 is the one that runs, or when nothing more can be done about it.
+async fn take_its_place(ftp: &mut Ftp) -> Result<bool, FtpError> {
+    match ftp.ask("XLOADER").await {
+        Ok(answer) => {
+            if answer.starts_with("slot") {
+                log::note(&format!("The new loader runs: {answer}"));
+            }
+            Ok(true)
+        }
+        // A game runs, or something is installed: later.
+        Err(FtpError::Reply { code: 550, .. }) => Ok(false),
+        Err(FtpError::Reply { .. }) => Ok(true),
+        Err(e) => Err(e),
+    }
 }
 
 /// Not more often than this: a helper that crashes at once must not be sent again and again.

@@ -229,7 +229,7 @@ const en = {
   play_menu: "Play with the menu's picture",
   play_menu_hint:
     "The menu's picture needs nothing else, but it is slower, has no sound, and stops while a game runs: then look at the TV.",
-  play_in_game: "A game is running. Look at the TV; the buttons still work.",
+  play_in_game: "The menu's picture stops while the PS3 starts or runs a game, installs something or plays a film. Look at the TV; the buttons still work.",
   play_picture: "Use Remote Play",
   play_picture_hint:
     "Remote Play is the PS3's own: smooth, with sound, and in games that allow it. It needs a PSP, PS Vita or phone that was paired with this PS3 once, and Remote Play open on the PS3 (Network > Remote Play).",

@@ -106,6 +106,7 @@ int fake_bind(int s, const struct sockaddr *a, socklen_t n);
 #define SYS_MODULE_STOP(f) extern int shim_unused
 #define SYS_PRX_RESIDENT 0
 #define SYS_PRX_STOP_OK 0
+#define SYS_PRX_STOP_FAIL 1
 
 typedef struct vsh_plugin_thread vsh_plugin_thread;
 struct vsh_plugin_thread { pthread_t id; volatile s32 stop; void (*entry)(vsh_plugin_thread *); };

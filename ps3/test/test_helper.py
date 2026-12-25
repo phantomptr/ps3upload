@@ -18,7 +18,7 @@ import unittest
 import urllib.error
 
 HERE = pathlib.Path(__file__).resolve().parent
-VERSION = "0.0.6"
+VERSION = "0.0.7"
 
 
 def package(content_id, kind, files):
@@ -68,7 +68,11 @@ class Helper(unittest.TestCase):
     def tearDownClass(cls):
         cls.dir.cleanup()
 
-    ENV = {"test_one_that_hangs_up_turns_nobody_away": {"FAKE_SLOW_ACCEPT": "1"}}
+    ENV = {
+        "test_one_that_hangs_up_turns_nobody_away": {"FAKE_SLOW_ACCEPT": "1"},
+        "test_a_newer_loader_takes_its_place": {"FAKE_LOADER": "1"},
+        "test_a_menu_that_takes_its_time": {"FAKE_SLOW_MENU": "1"},
+    }
 
     def setUp(self):
         t = tempfile.TemporaryDirectory()
@@ -182,7 +186,7 @@ class Helper(unittest.TestCase):
 
     def test_console(self):
         f = self.ftp()
-        self.assertEqual(f.getwelcome(), "220 PS3Upload helper 0.0.6")
+        self.assertEqual(f.getwelcome(), "220 PS3Upload helper 0.0.7")
         self.assertEqual(f.sendcmd("XINFO"), "211 cpu=61 rsx=57 fan=38 mode=0 policy=1")
         f.sendcmd("XNOTE Hello there")
         f.sendcmd("XPOWER restart")
@@ -212,6 +216,37 @@ class Helper(unittest.TestCase):
                 f.sendcmd(f"XINSTALL {bad}")
         self.assertEqual(f.sendcmd("XINSTALL /dev_hdd0/packages/a b.PKG"), "200 OK")
         self.assertEqual(self.err, ["PAGE\n", "INSTALL /dev_hdd0/packages/a b.PKG\n"])
+
+    def test_a_menu_that_takes_its_time(self):
+        """The menu calls back after we gave up waiting: until then nothing new, and the helper stays where it is."""
+        f = self.ftp()
+        self.put(f, "/dev_hdd0/packages/a.pkg", b"x")
+        for why in ("550 The PS3's menu did not answer", "550 The PS3 installs something already"):
+            with self.assertRaises(ftplib.error_perm) as e:
+                f.sendcmd("XINSTALL /dev_hdd0/packages/a.pkg")
+            self.assertEqual(str(e.exception), why)
+        self.p.stdin.close()
+        self.assertEqual(self.p.wait(14), 0)
+        self.reader.join()
+        self.assertEqual(self.err, ["STAYS\n", "PAGE\n", "INSTALL /dev_hdd0/packages/a.pkg\n"])
+
+    def test_a_newer_loader_takes_its_place(self):
+        f, app = self.ftp(), self.root / "dev_hdd0/game/PSUP00001/USRDIR/loader.sprx"
+        app.parent.mkdir(parents=True)
+        (self.root / "dev_hdd0/tmp/ps3upload").mkdir(parents=True)
+        app.write_bytes(b"new loader")
+        st = app.stat()
+        running = self.root / "dev_hdd0/tmp/ps3upload/running"
+        running.write_bytes(struct.pack("=QQ", st.st_size, int(st.st_mtime)))
+        self.assertEqual(f.sendcmd("XLOADER"), "200 same")
+        running.write_bytes(struct.pack("=QQ", 5, 5))
+        (self.root / "game_plugin").touch()  # not while something starts
+        with self.assertRaises(ftplib.error_perm):
+            f.sendcmd("XLOADER")
+        self.assertEqual(self.err, [])
+        (self.root / "game_plugin").unlink()
+        self.assertEqual(f.sendcmd("XLOADER"), "200 slot 6")
+        self.assertEqual(self.err, ["UNLOAD 1\n", "LOAD /dev_hdd0/game/PSUP00001/USRDIR/loader.sprx\n"])
 
     def test_stops_while_a_computer_does_not_read(self):
         (self.root / "dev_hdd0/packages/big").write_bytes(bytes(30 << 20))

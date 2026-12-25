@@ -10,7 +10,8 @@
  *   - what the PS3 needs to start cannot be changed (may_change)
  * Commands of our own: XINFO, XNOTE <text>, XPOWER restart|off, XPLAY start|stop (the plugin for the
  * controller, sent as PLAY before), XRUN start|stop (somebody's own plugin, sent as RUN before),
- * XBOOT on|off|ask (start the loader with the PS3), XFAN auto|60|65|70|75 (degrees), XINSTALL <package on the PS3>. */
+ * XBOOT on|off|ask (start the loader with the PS3), XFAN auto|60|65|70|75 (degrees), XINSTALL <package on the PS3>,
+ * XLOADER (when the loader's file was renewed, the new one takes its place). */
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -31,9 +32,11 @@
 #include "accept.h"
 #include "boot.h"
 #include "cobra.h"
+#include "menu.h"
+#include "same.h"
 
 #ifndef VERSION /* the tests build an old one */
-#define VERSION "0.0.6"
+#define VERSION "0.0.7"
 #endif
 
 SYS_MODULE_INFO(ps3upload_helper, 0, 0, 1);
@@ -357,6 +360,9 @@ static void do_stor(session *c)
 			have = 0;
 		}
 	}
+	/* The PS3 may start this one by itself: a power cut must not leave half of it under its name. */
+	if (strncmp(c->path, BOOT_LOADER, sizeof(BOOT_LOADER) - 1) == 0 && sysLv2FsFsync(fd) != 0 && !problem)
+		problem = "451 The drive did not take it";
 	if (sysLv2FsClose(fd) != 0 && !problem)
 		problem = "451 The file could not be finished";
 	sysLv2FsChmod(c->path, 0777);
@@ -605,7 +611,11 @@ static u64 xmb_call(u32 interface, int entry, u64 a, u64 b, u64 c)
 #define GAME_EXT_INSTALL 34
 
 static char package[PATH_SIZE] __attribute__((aligned(16)));
+/* The XMB was told to call install_now and has not yet; it may take its time. Until then no other install may be
+ * asked for, and above all this plugin must stay where it is. */
 static volatile s32 installing;
+/* The XMB got `package` from us at least once, and reads it while it installs. */
+static volatile s32 installs;
 
 /* On the XMB's own thread. */
 static void install_now(void)
@@ -615,6 +625,7 @@ static void install_now(void)
 
 	if (interface) {
 		xmb_call(interface, GAME_EXT_LOAD_PAGE, 0, 0, 0);
+		installs = 1;
 		xmb_call(interface, GAME_EXT_INSTALL, COBRA_PTR(package), 0, 0);
 	}
 	installing = 0;
@@ -629,13 +640,12 @@ static void do_install(session *c)
 		say(c, "550 This is not a package on the PS3");
 		return;
 	}
-	if (vshmain_get_running_mode() != VSH_RUNNING_XMB || !paf_view_find("explore_plugin")) {
-		say(c, "550 The PS3 is not in its menu");
+	if (installing) {
+		say(c, "550 The PS3 installs something already");
 		return;
 	}
-	/* "game_plugin" is there while the PS3 installs something. */
-	if (installing || paf_view_find("game_plugin")) {
-		say(c, "550 The PS3 installs something already");
+	if (!menu_is_calm()) {
+		say(c, "550 The PS3 is not in its menu, or it installs something");
 		return;
 	}
 	xmb = paf_view_find("xmb_plugin");
@@ -649,10 +659,9 @@ static void do_install(session *c)
 	xmb_call(interface, XMB_LOAD_PLUGIN, GAME_EXT, CALLBACK(install_now), 0);
 	for (length = 0; length < 50 && installing; length++)
 		sysUsleep(100 * 1000);
-	if (installing) {
-		installing = 0;
+	if (installing) /* it stays so: the menu may still call */
 		say(c, "550 The PS3's menu did not answer");
-	} else
+	else
 		say(c, "200 OK");
 }
 
@@ -670,6 +679,41 @@ static void do_power(session *c, const char *what)
 	sysLv2FsUnlink("/dev_hdd0/tmp/turnoff");
 	lv2syscall4(379, how, 0, 0, 0);
 	(void)p1;
+}
+
+/* Cobra takes no lock of its own: two sessions at once could get the same place for two plugins. */
+static volatile s32 changing;
+
+static void change_begin(void)
+{
+	while (__sync_lock_test_and_set(&changing, 1))
+		sysUsleep(20 * 1000);
+}
+
+static void change_end(void)
+{
+	__sync_lock_release(&changing);
+}
+
+/* The loader's file was renewed: the new one takes the place of the one that runs, now, in a quiet menu, and not
+ * while the menu is busy with opening our app. */
+static void do_loader(session *c)
+{
+	u32 slot = cobra_find_plugin(BOOT_LOADER);
+	s32 r;
+
+	if (!slot)
+		say(c, "200 none"); /* it was started in another way */
+	else if (same_runs())
+		say(c, "200 same");
+	else if (!menu_is_calm())
+		say(c, "550 The PS3 is not in its menu, or it installs something");
+	else if ((r = cobra_unload_plugin(slot)) != 0)
+		say(c, "550 The loader that runs does not stop (0x%08x)", (u32)r);
+	else if ((slot = cobra_load_into_free_slot(BOOT_LOADER, &r)) != 0)
+		say(c, "200 slot %u", slot);
+	else
+		say(c, "550 The PS3 did not start it (0x%08x)", (u32)r);
 }
 
 static void do_plugin(session *c, const char *file, const char *what)
@@ -751,11 +795,19 @@ static int command(session *c)
 	} else if (IS("XPOWER")) {
 		do_power(c, rest);
 	} else if (IS("XPLAY")) {
+		change_begin();
 		do_plugin(c, PLAY, rest);
+		change_end();
 	} else if (IS("XRUN")) {
+		change_begin();
 		do_plugin(c, RUN, rest);
+		change_end();
 	} else if (IS("XFAN")) {
 		do_fan(c, rest);
+	} else if (IS("XLOADER")) {
+		change_begin();
+		do_loader(c);
+		change_end();
 	} else if (IS("XBOOT")) {
 		do_boot(c, rest);
 	} else if (!*rest) {
@@ -813,13 +865,23 @@ static int command(session *c)
 	return 1;
 }
 
+/* Also yes when the PS3 does not say. */
+static int memory_is_there(u32 bytes)
+{
+	static u32 zero;
+	u32 size[2] = { zero, zero }; /* all of it, free */
+	lv2syscall3(352, COBRA_PTR(size), 0, 0);
+
+	return (s32)p1 != 0 || size[1] >= bytes;
+}
+
 static void talk(vsh_plugin_thread *t)
 {
 	session *c = (session *)t;
 	sys_mem_addr_t memory = 0;
 
-	/* 64 KiB pages; the XMB's own heap is small. */
-	if (sysMemoryAllocate(DATA_SIZE, 0x200, &memory) != 0) {
+	/* 64 KiB pages; the XMB's own heap is small. A game that starts needs some of what is left. */
+	if (!memory_is_there(DATA_SIZE + 192 * 1024) || sysMemoryAllocate(DATA_SIZE, 0x200, &memory) != 0) {
 		say(c, "421 The PS3 has no memory left for this");
 		goto out;
 	}
@@ -942,6 +1004,8 @@ int helper_stop(size_t args, void *argp)
 {
 	(void)args;
 	(void)argp;
+	if (installing || (installs && paf_view_find("game_plugin")))
+		return SYS_PRX_STOP_FAIL; /* the menu still uses something of ours */
 	vshPluginThreadStop(&listener);
 	return SYS_PRX_STOP_OK;
 }

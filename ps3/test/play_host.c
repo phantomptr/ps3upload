@@ -33,6 +33,19 @@ int fake_bind(int s, const struct sockaddr *a, socklen_t n)
 
 void vshNotify(const char *text) { (void)text; }
 
+/* A game starts: $FAKE_ROOT/game_plugin is there first, and $FAKE_ROOT/taken when it has the video memory. */
+static int there(const char *name)
+{
+	char path[1100];
+
+	snprintf(path, sizeof(path), "%s/%s", getenv("FAKE_ROOT") ? getenv("FAKE_ROOT") : "", name);
+	return access(path, F_OK) == 0;
+}
+u32 paf_view_find(const char *name)
+{
+	return strcmp(name, "game_plugin") == 0 ? there("game_plugin") : !strcmp(name, "explore_plugin") ? !there("taken") : 0;
+}
+
 /* A picture whose points tell their place; $FAKE_SCREEN: width height pitch start. With $FAKE_FLIPS the next picture is
  * shown after every so many reads, from the other of two places; the place that is not shown is wiped at once. */
 static u32 screen[4];
@@ -52,7 +65,11 @@ u32 fake_memory(u32 at)
 	const char *flips = getenv("FAKE_FLIPS");
 	u32 x, y, behind = screen[2] * screen[1], wiped = 0;
 
-	if (flips && ++reads % atoi(flips) == 0)
+	if (reads++ % 64 == 0 && there("taken")) {
+		fprintf(stderr, "read the video memory of a game\n");
+		abort(); /* a PS3 freezes */
+	}
+	if (flips && reads % atoi(flips) == 0)
 		second = !second;
 	if (at == 0x60201104)
 		return screen[3] + (second ? behind : 0);

@@ -115,7 +115,7 @@ class Loader(unittest.TestCase):
     def test_says_who_it_is(self):
         self.start()
         with socket.create_connection(("127.0.0.1", self.name_port), timeout=10) as s:
-            self.assertEqual(s.recv(100), b"PS3Upload loader 0.0.4\n")
+            self.assertEqual(s.recv(100), b"PS3Upload loader 0.0.5\n")
         self.assertFalse(self.payload().exists())
 
     def test_one_that_hangs_up_turns_nobody_away(self):
@@ -124,9 +124,25 @@ class Loader(unittest.TestCase):
             cut_off(self.name_port)
             time.sleep(0.15)
             with socket.create_connection(("127.0.0.1", self.name_port), timeout=10) as s:
-                self.assertEqual(s.recv(100), b"PS3Upload loader 0.0.4\n")
+                self.assertEqual(s.recv(100), b"PS3Upload loader 0.0.5\n")
 
     OURS = "/dev_hdd0/game/PSUP00001/USRDIR/loader.sprx"
+
+    def test_which_file_runs(self):
+        """The app leaves a running loader alone when it is the file that is there (common/same.h)."""
+        def prepare(hdd):
+            (hdd / "game/PSUP00001/USRDIR").mkdir(parents=True)
+            (hdd / "game/PSUP00001/USRDIR/loader.sprx").write_bytes(b"x" * 1234)
+            os.utime(hdd / "game/PSUP00001/USRDIR/loader.sprx", (1_700_000_000, 1_700_000_000))
+        self.start(prepare=prepare)
+        running = self.hdd / "tmp/ps3upload/running"
+        self.assertEqual(struct.unpack("=QQ", running.read_bytes()), (1234, 1_700_000_000))
+        (self.hdd / "tmp/ps3upload/again").touch()  # opened again: it says once more that it is ready
+        time.sleep(1.5)
+        self.assertFalse((self.hdd / "tmp/ps3upload/again").exists())
+        self.stop()
+        self.assertEqual(self.tv.count("PS3Upload is ready"), 2, self.tv)
+        self.assertFalse(running.exists())
 
     MARK, OFF = "tmp/ps3upload/starting", "tmp/ps3upload/turned-off"
 

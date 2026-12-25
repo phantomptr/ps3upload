@@ -5,7 +5,7 @@
  *   SCREEN                     every other line of the menu's picture, made smaller, the even and the odd ones in turn:
  *                              "SCREEN <width> <height> <first line>", then a JPEG of half that height in parts, each
  *                              after its length (two bytes), up to one of length 0. "SCREEN 0 0 0" and nothing more: a
- *                              game has the screen. Only reads. PAD is still heard while it goes over, and one more
+ *                              game has the screen, or gets it soon. Only reads. PAD is still heard while it goes over, and one more
  *                              SCREEN: it is answered next.
  *   PAIRED                     the devices paired for Remote Play, from the PS3's settings file. Read only:
  *                              "DEVICE <slot> <type> <address> <id> <key>" each, then "END".
@@ -34,8 +34,9 @@
 
 #include "accept.h"
 #include "jpeg.h"
+#include "menu.h"
 
-#define VERSION "0.0.9"
+#define VERSION "0.0.10"
 #define PORT 9142
 #ifndef TCP_NODELAY
 #define TCP_NODELAY 1
@@ -91,18 +92,32 @@ static void pad_state(padData *d, const u8 s[7])
 		b[SENSOR + i] = 0x200;
 }
 
+static u64 now_us(void)
+{
+	u64 s = 0, ns = 0;
+
+	sysGetCurrentTime(&s, &ns);
+	return s * 1000000 + ns / 1000;
+}
+
 static int pad_connect(void)
 {
 	static u8 data[0x114];
+	static u64 failed;
 	s32 port;
 
 	if (pad >= 0)
 		return 0;
+	if (failed && now_us() - failed < 5 * 1000000) /* not again for every line that comes */
+		return -1;
+	failed = 0;
 	/* As webMAN MOD does it: every ability, then also into games. */
 	{ lv2syscall4(574, (u64)(unsigned long)data, (u64)(unsigned long)&pad, 5, 0xFFFF << 1); (void)p1; }
 	sysUsleep(500 * 1000);
-	if (pad < 0)
+	if (pad < 0) {
+		failed = now_us();
 		return -1;
+	}
 	{ lv2syscall4(573, pad, 0x100, 1, 4); (void)p1; }
 	port = ioPadLddGetPortNo(pad);
 	if (port >= 0)
@@ -120,8 +135,9 @@ static void pad_gone(void)
 	pad_state(&d, nothing);
 	ioPadLddDataInsert(pad, &d);
 	sysUsleep(50 * 1000);
-	ioPadLddUnregisterController(pad);
-	pad = -1;
+	/* One that stays is used again: too many of them would leave no place for a real one. */
+	if (ioPadLddUnregisterController(pad) == 0)
+		pad = -1;
 }
 
 /* ---- the connection ----------------------------------------------------------------------------- */
@@ -163,12 +179,11 @@ static void let_it_be_seen(const u8 state[7])
 {
 	static u8 last[3];
 	static u64 since;
-	u64 s = 0, ns = 0, now;
+	u64 now;
 
 	if (memcmp(last, state, 3) == 0)
 		return;
-	sysGetCurrentTime(&s, &ns);
-	now = s * 1000000 + ns / 1000;
+	now = now_us();
 	if (now >= since && now - since < SEEN_AFTER_US) {
 		sysUsleep(SEEN_AFTER_US - (now - since));
 		now = since + SEEN_AFTER_US;
@@ -232,6 +247,20 @@ static int send_all(s32 s, const void *data, u32 size)
 	return 0;
 }
 
+/* The video memory is the menu's only while nothing else starts. Read a moment too late, it froze the whole menu
+ * (seen on a PS3, 2026-12-24, as an app was opened). So nothing here is read, not even the place of the picture,
+ * without a look at the menu just before, and a line looks again on its way. */
+/* How often in a row it was so when somebody asked. After a game the menu gets a moment to come back. */
+#define CALM 2
+static u32 calm;
+
+static int still_calm(void)
+{
+	if (calm && !menu_is_calm())
+		calm = 0; /* also for the rest of this picture */
+	return calm != 0;
+}
+
 /* The place of the picture that is shown now. 0: that cannot be; better no picture than a read from a wrong place. */
 static u32 shown_now(void)
 {
@@ -246,7 +275,11 @@ static int screen_begin(s32 s)
 	char line[40];
 
 	memset(&picture, 0, sizeof(picture));
-	if (vshmain_get_running_mode() == VSH_RUNNING_XMB && paf_display_pitch(&picture.pitch, &depth) == 0) {
+	if (!menu_is_calm())
+		calm = 0;
+	else if (calm < CALM)
+		calm++;
+	else if (paf_display_pitch(&picture.pitch, &depth) == 0) {
 		width = paf_display_width();
 		height = paf_display_height();
 		picture.size = picture.pitch * height;
@@ -275,13 +308,22 @@ static void read_line(u32 row, u32 *to)
 	int tries;
 
 	for (tries = 0; tries < 4; tries++) {
-		u32 start = shown_now(), at = start + row * picture.step * picture.pitch, x;
+		u32 start, at, x;
 
-		if (!start || vshmain_get_running_mode() != VSH_RUNNING_XMB) /* a game started meanwhile: it has that memory */
+		if (!still_calm())
 			break;
+		start = shown_now();
+		if (!start)
+			break;
+		at = start + row * picture.step * picture.pitch;
 		/* 0.6 microseconds each, and nearly twice that for 8 bytes; more threads do not help (measured on a PS3). */
-		for (x = 0; x < picture.width; x++, at += picture.step * 4)
+		for (x = 0; x < picture.width; x++, at += picture.step * 4) {
+			if (x % 64 == 63 && !still_calm())
+				break;
 			to[x] = MEMORY(at) & 0xFFFFFF;
+		}
+		if (!still_calm())
+			break;
 		if (shown_now() == start)
 			return;
 	}
@@ -676,6 +718,7 @@ static void talk(vsh_plugin_thread *t, s32 s)
 	netSetSockOpt(s, SOL_SOCKET, SO_SNDTIMEO, &patience, sizeof(patience));
 	netSetSockOpt(s, IPPROTO_TCP, TCP_NODELAY, &on, sizeof(on)); /* the end of a picture must not wait */
 	wanted = 0;
+	calm = menu_is_calm() ? CALM : 0;
 	for (;;) {
 		int drawing = picture.row < picture.height, r = ready(t, s, drawing ? 0 : 60000);
 		char *line = buffer, *end;

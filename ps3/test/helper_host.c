@@ -55,10 +55,12 @@ u32 paf_view_find(const char *name)
 {
 	if (!strcmp(name, "game_ext_plugin"))
 		return game_ext ? 3 : 0;
+	if (!strcmp(name, "game_plugin")) /* a game starts */
+		return access(on_ps3("/game_plugin"), F_OK) == 0 ? 4 : 0;
 	return !strcmp(name, "explore_plugin") ? 1 : !strcmp(name, "xmb_plugin") ? 2 : 0;
 }
 u32 paf_plugin_get_interface(u32 plugin, u32 id) { return plugin == 2 && id == 0x584D4D30 ? 20 : plugin == 3 && id == 1 ? 30 : 0; }
-static void *later(void *f) { usleep(100000); game_ext = 1; ((void (*)(void))f)(); return NULL; }
+static void *later(void *f) { usleep(getenv("FAKE_SLOW_MENU") ? 3000000 : 100000); game_ext = 1; ((void (*)(void))f)(); return NULL; }
 u64 fake_xmb_call(u32 interface, int entry, u64 a, u64 b, u64 c)
 {
 	pthread_t t;
@@ -82,6 +84,9 @@ u64 fake_syscall(u64 number, u64 a, u64 b, u64 c, u64 d, u64 e)
 	switch (number) {
 	case 8: { /* Cobra: six places for plugins */
 		static char loaded[7][512];
+		static int before;
+		if (!before++ && getenv("FAKE_LOADER"))
+			strcpy(loaded[1], "/dev_hdd0/game/PSUP00001/USRDIR/loader.sprx");
 		if (a == 0x1EE7 && b >= 1 && b <= 6) {
 			if (loaded[b][0])
 				return 0x80010011;
@@ -121,6 +126,10 @@ int main(void)
 	helper_start(0, NULL);
 	while (getchar() != EOF)
 		;
-	helper_stop(0, NULL);
+	if (helper_stop(0, NULL) != 0) {
+		fprintf(stderr, "STAYS\n");
+		while (helper_stop(0, NULL) != 0)
+			usleep(50000);
+	}
 	return 0;
 }

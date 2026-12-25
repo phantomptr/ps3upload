@@ -51,7 +51,11 @@ Asked on 2026-12-24: PS4Upload, PS5Upload, NS2Upload, AVA1 and Console-TestBed.
 - About 2 MB/s, with one connection or three: the network was the limit, not the helper.
 - Installing PS3Upload.pkg again over the network works: its files, the entry in Package Manager, "Install completed",
   and the entry goes away by itself.
-- **Open: the XMB froze when PS3Upload was opened from the menu while the menu's picture was running** (play 0.0.9; the
-  same must be expected of every app and game). Ping and the ports still took connections, nothing answered. Not known
-  yet: reading the video memory while it goes to the app, or stopping the running loader. Find out in steps, with the
-  owner there: open it with nothing running, then with control only, then watch what the XMB says while an app starts.
+- **The XMB froze when PS3Upload was opened from the menu while the menu's picture was running** (play 0.0.9). Ping and the
+  ports still took connections, nothing answered. Most likely: we read the video memory after it went to the app; one bad
+  read in any plugin stops the whole XMB. Changed since, **not yet tried on a PS3**: `common/menu.h` is asked before
+  every read, and 10 times in a line (the XMB loads `game_plugin`, `bdp_plugin` or `videoplayer_plugin` first); a loader
+  that serves is never stopped by the app, the helper swaps it in a quiet menu (`XLOADER`). To try with the owner there:
+  open an app with nothing running, with control only, with the picture.
+- From a second review, also changed: the helper stays loaded while the menu may still call it back or reads the path of a
+  package; one change of plugins at a time; memory is left for a game; a loader's file is forced onto the drive.

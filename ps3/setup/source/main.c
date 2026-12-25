@@ -15,8 +15,10 @@
 #include <sysutil/video.h>
 
 #include "cobra.h"
+#include "same.h"
 
-#define LOADER "/dev_hdd0/game/" APPID "/USRDIR/loader.sprx"
+#define LOADER BOOT_LOADER
+_Static_assert(sizeof(LOADER) == sizeof("/dev_hdd0/game/" APPID "/USRDIR/loader.sprx"), "boot.h and the Makefile name the same app");
 
 SYS_PROCESS_PARAM(1001, 0x10000)
 
@@ -131,12 +133,18 @@ static int finish(const char *text, s32 code)
 
 int main(void)
 {
+	sysFSStat st;
 	u32 slot;
 	s32 r = 0;
 
 	sysLv2FsMkdir("/dev_hdd0/tmp/ps3upload", 0777);
 	slot = cobra_find_plugin(LOADER);
-	if (slot) { /* from this app, maybe an older version */
+	if (slot && sysLv2FsStat(RUNNING, &st) == 0) {
+		/* Also when its file is newer by now: the helper puts that in its place, in a quiet menu. */
+		write_whole(AGAIN, "", 0);
+		return finish("the loader runs already", 0);
+	}
+	if (slot) { /* it ended itself after a bad start, or is from before 0.0.5 */
 		r = cobra_unload_plugin(slot);
 		if (r != 0)
 			return finish("the loader that is running does not stop: restart the PS3", r);

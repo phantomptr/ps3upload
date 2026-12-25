@@ -28,12 +28,14 @@
 #include "accept.h"
 #include "boot.h"
 #include "cobra.h"
+#include "menu.h"
+#include "same.h"
 
 SYS_MODULE_INFO(ps3upload_loader, 0, 0, 1);
 SYS_MODULE_START(loader_start);
 SYS_MODULE_STOP(loader_stop);
 
-#define VERSION "0.0.4"
+#define VERSION "0.0.5"
 #define PORT 9021
 #define NAME_PORT 9141
 #define DIR "/dev_hdd0/tmp/ps3upload"
@@ -371,7 +373,11 @@ static void serve_all(vsh_plugin_thread *t)
 			}
 			note("waiting on port 9021");
 		}
-		if (!told && xmb_is_up()) {
+		if (told && sysLv2FsUnlink(AGAIN) == 0) {
+			told = 0;
+			pause_ms(t, 5000); /* the app is on its way out */
+		}
+		if (!told && menu_is_calm()) {
 			int off = sysLv2FsStat(TURNED_OFF, &st) == 0;
 
 			vshNotify(off ? "PS3Upload is ready. Its last start with the PS3 went wrong, so that is off now."
@@ -408,11 +414,17 @@ static void serve_all(vsh_plugin_thread *t)
 
 static void run(vsh_plugin_thread *t)
 {
+	loader_file me;
+
 	sysLv2FsMkdir(DIR, 0777);
+	sysLv2FsUnlink(RUNNING); /* of the time before */
 	note("loader " VERSION " started");
 	if (last_start_was_bad())
 		return;
+	if (loader_file_now(&me) == 0)
+		write_whole(RUNNING, &me, sizeof(me));
 	serve_all(t);
+	sysLv2FsUnlink(RUNNING);
 	sysLv2FsUnlink(STARTING); /* stopped in good order */
 	note("loader stopped");
 }

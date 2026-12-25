@@ -108,6 +108,37 @@ class Play(unittest.TestCase):
         f.close()
         s.close()
 
+    def test_a_game_takes_the_screen(self):
+        root = pathlib.Path(self.etc).parents[1]
+        s, f = socket.create_connection(("127.0.0.1", self.port), timeout=5), None
+        f = s.makefile("rb")
+        f.readline()
+
+        def ask():
+            s.sendall(b"SCREEN\n")
+            head = f.readline()
+            if head != b"SCREEN 0 0 0\n":
+                while n := struct.unpack(">H", f.read(2))[0]:
+                    f.read(n)
+            return int(head.split()[1])
+        for _ in range(3):  # each time in the middle of a picture
+            self.assertEqual(ask(), 640)
+            s.sendall(b"SCREEN\n")
+            (root / "game_plugin").touch()
+            time.sleep(0.05)
+            (root / "taken").touch()
+            f.readline()
+            while n := struct.unpack(">H", f.read(2))[0]:
+                f.read(n)
+            self.assertEqual([ask() for _ in range(5)], [0] * 5)
+            s.sendall(b"PAD 10 00 00 80 80 80 80\nPAD 00 00 00 80 80 80 80\n")  # the buttons go on
+            (root / "taken").unlink()
+            self.assertEqual(ask(), 0)
+            (root / "game_plugin").unlink()
+            self.assertEqual([ask() for _ in range(3)], [0, 0, 640])  # not at once
+        f.close()
+        s.close()
+
     def test_a_small_screen(self):
         self.picture(720, 480, 1)
 
@@ -136,7 +167,7 @@ class Play(unittest.TestCase):
     def connect(self):
         s = socket.create_connection(("127.0.0.1", self.port), timeout=5)
         f = s.makefile("r")
-        self.assertEqual(f.readline(), "PS3Upload play 0.0.9\n")
+        self.assertEqual(f.readline(), "PS3Upload play 0.0.10\n")
         return s, f
 
     def said(self):
