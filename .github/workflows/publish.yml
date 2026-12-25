@@ -136,6 +136,14 @@ jobs:
             if [ -n "$exe" ]; then 7z a -bso0 "$out/PS3Upload-$v-$NAME.zip" PS3Upload; else zip -qr "$out/PS3Upload-$v-$NAME.zip" PS3Upload; fi
           fi
           ls -la "$out"
+      # With a broken seal a Mac calls a downloaded app damaged, while it still starts where it was built.
+      - name: Check the Mac app's seal
+        if: startsWith(matrix.name, 'mac-')
+        run: |
+          set -euo pipefail
+          hdiutil attach -nobrowse -quiet -mountpoint "$RUNNER_TEMP/seal" out/*.dmg
+          codesign --verify --deep --strict "$RUNNER_TEMP/seal/PS3Upload.app"
+          hdiutil detach -quiet "$RUNNER_TEMP/seal"
       # The app without the PS3 parts would work with webMAN only, and nobody would notice before a user does.
       - name: Start it
         if: matrix.name != 'mac-x64'

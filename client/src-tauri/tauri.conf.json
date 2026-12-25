@@ -32,6 +32,9 @@
       "icons/icon.ico"
     ],
     "category": "Utility",
+    "macOS": {
+      "signingIdentity": "-"
+    },
     "shortDescription": "Send files and packages to a jailbroken PS3.",
     "copyright": "© PhantomPtr, GPL-3.0",
     "license": "GPL-3.0-or-later",
