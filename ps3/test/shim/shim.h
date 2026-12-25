@@ -16,6 +16,7 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 typedef uint8_t u8;
 typedef uint16_t u16;
@@ -38,6 +39,7 @@ static inline s32 sysLv2FsClose(s32 fd) { return close(fd); }
 static inline s32 sysLv2FsFsync(s32 fd) { return fsync(fd); }
 static inline s32 sysLv2FsUnlink(const char *p) { return unlink(on_ps3(p)); }
 static inline s32 sysLv2FsMkdir(const char *p, s32 m) { return mkdir(on_ps3(p), m); }
+static inline s32 sysGetCurrentTime(u64 *s, u64 *ns) { struct timespec t; clock_gettime(CLOCK_REALTIME, &t); *s = t.tv_sec; *ns = t.tv_nsec; return 0; }
 static inline void sysUsleep(u32 us) { usleep(us > 20000 ? 20000 : us); } /* no need to wait for an XMB */
 
 /* Opened relative to nothing the caller can see: a file, a folder, a stat, as the PS3 gives them. */

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { KEYS, padState } from "./pad";
-import { aacConfig, avcCodec, readMenu, readPacket, toRgba } from "./stream";
+import { aacConfig, avcCodec, readMenu, readPacket } from "./stream";
 
 const rest = [128, 128, 128, 128];
 
@@ -35,13 +35,13 @@ test("what the decoders need to know", () => {
   expect(aacConfig(new Uint8Array([0x21, 0x10])).description).toBeDefined();
 });
 
-test("the menu's picture", () => {
-  const raw = new Uint8Array([4, 0, 2, 0, 2, 0xff, 0xff, 0, 0, 0xf8, 0, 0x07, 0xff]).buffer;
+test("the menu's picture", async () => {
+  const raw = new Uint8Array([4, 0, 2, 0, 3, 0xff, 0xd8, 0xff, 0xd9]).buffer;
   const menu = readMenu(raw)!;
-  expect([menu.width, menu.height]).toEqual([2, 2]);
-  expect([...toRgba(menu)]).toEqual([255, 255, 255, 255, 0, 0, 0, 255, 255, 0, 0, 255, 0, 255, 255, 255]);
+  expect([menu.width, menu.height, menu.jpeg.type]).toEqual([2, 3, "image/jpeg"]);
+  expect([...new Uint8Array(await menu.jpeg.arrayBuffer())]).toEqual([0xff, 0xd8, 0xff, 0xd9]);
   expect(readMenu(new Uint8Array([4, 0, 0, 0, 0]).buffer)!.width).toBe(0);
   // Cut off, or something else.
-  expect(readMenu(raw.slice(0, 12))).toBeNull();
+  expect(readMenu(raw.slice(0, 4))).toBeNull();
   expect(readMenu(new Uint8Array([3, 0, 0, 0, 0, 1]).buffer)).toBeNull();
 });

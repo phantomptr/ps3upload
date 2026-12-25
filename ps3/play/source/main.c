@@ -2,9 +2,9 @@
  * computer at a time, one line per command:
  *
  *   PAD b1 b2 ps lx ly rx ry   seven hex bytes: the state of a controller of our own. No answer.
- *   SCREEN                     the menu's picture as it is now, made smaller: "SCREEN <width> <height>", then two
- *                              bytes for each point (5 bits red, 6 green, 5 blue). "SCREEN 0 0": a game has the
- *                              screen. Only reads. PAD is still heard while it goes over.
+ *   SCREEN                     the menu's picture as it is now, made smaller: "SCREEN <width> <height>", then a JPEG
+ *                              in parts, each after its length (two bytes), up to one of length 0. "SCREEN 0 0" and
+ *                              nothing more: a game has the screen. Only reads. PAD is still heard while it goes over.
  *   PAIRED                     the devices paired for Remote Play, from the PS3's settings file. Read only:
  *                              "DEVICE <slot> <type> <address> <id> <key>" each, then "END".
  *   SLOTS                      the places for such devices: "SLOT <slot> used|free|missing", then "END".
@@ -31,8 +31,9 @@
 #include <vsh/vsh.h>
 
 #include "accept.h"
+#include "jpeg.h"
 
-#define VERSION "0.0.5"
+#define VERSION "0.0.8"
 #define PORT 9142
 #define STEP_MS 250
 
@@ -149,6 +150,28 @@ static int hex(char c)
 	return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
 }
 
+/* A press and its end can arrive together when the network is busy. The XMB and games look only 30 to 60 times a
+ * second: every state of the buttons stays for a moment, or a quick press is never seen. */
+#define SEEN_AFTER_US (50 * 1000)
+
+static void let_it_be_seen(const u8 state[7])
+{
+	static u8 last[3];
+	static u64 since;
+	u64 s = 0, ns = 0, now;
+
+	if (memcmp(last, state, 3) == 0)
+		return;
+	sysGetCurrentTime(&s, &ns);
+	now = s * 1000000 + ns / 1000;
+	if (now >= since && now - since < SEEN_AFTER_US) {
+		sysUsleep(SEEN_AFTER_US - (now - since));
+		now = since + SEEN_AFTER_US;
+	}
+	since = now;
+	memcpy(last, state, 3);
+}
+
 /* "PAD 00 40 00 80 80 80 80" */
 static void do_pad(const char *text)
 {
@@ -170,6 +193,7 @@ static void do_pad(const char *text)
 	}
 	if (pad_connect() != 0)
 		return;
+	let_it_be_seen(state);
 	pad_state(&d, state);
 	ioPadLddDataInsert(pad, &d);
 }
@@ -182,10 +206,9 @@ static void do_pad(const char *text)
 #define VIDEO_SIZE 0x0FE00000u
 #define SHOWN_AT 0x60201104u
 #define WIDEST 640
-#define ROWS 8
 
 /* One picture on its way; `row` == `height`: none. */
-static struct { u32 start, pitch, step, width, height, row; } picture;
+static struct { u32 size, pitch, step, width, height, row; } picture;
 
 static int send_all(s32 s, const void *data, u32 size)
 {
@@ -202,20 +225,26 @@ static int send_all(s32 s, const void *data, u32 size)
 	return 0;
 }
 
+/* The place of the picture that is shown now. 0: that cannot be; better no picture than a read from a wrong place. */
+static u32 shown_now(void)
+{
+	u32 start = MEMORY(SHOWN_AT);
+
+	return start % 4 == 0 && start < VIDEO_SIZE && picture.size <= VIDEO_SIZE - start ? VIDEO + start : 0;
+}
+
 static int screen_begin(s32 s)
 {
-	u32 width, height, depth = 0, start;
+	u32 width, height, depth = 0;
 	char line[40];
 
 	memset(&picture, 0, sizeof(picture));
 	if (vshmain_get_running_mode() == VSH_RUNNING_XMB && paf_display_pitch(&picture.pitch, &depth) == 0) {
 		width = paf_display_width();
 		height = paf_display_height();
-		start = MEMORY(SHOWN_AT);
-		/* Anything odd: better no picture than a read from a wrong place. */
+		picture.size = picture.pitch * height;
 		if (width >= 320 && width <= 1920 && height >= 240 && height <= 1088 && picture.pitch >= width * 4 && picture.pitch <= 16384
-		    && picture.pitch % 4 == 0 && start % 4 == 0 && start < VIDEO_SIZE && picture.pitch * height <= VIDEO_SIZE - start) {
-			picture.start = VIDEO + start;
+		    && picture.pitch % 4 == 0 && shown_now()) {
 			picture.step = (width + WIDEST - 1) / WIDEST;
 			if (width <= 720)
 				picture.step = 1;
@@ -223,26 +252,48 @@ static int screen_begin(s32 s)
 			picture.height = height / picture.step;
 		}
 	}
-	return send_all(s, line, snprintf(line, sizeof(line), "SCREEN %u %u\n", picture.width, picture.height));
+	if (send_all(s, line, snprintf(line, sizeof(line), "SCREEN %u %u\n", picture.width, picture.height)) != 0)
+		return -1;
+	if (picture.height)
+		jpeg_begin(s, picture.width, picture.height);
+	return 0;
+}
+
+/* One line of what is shown. The XMB draws the next picture elsewhere and then shows that; the old place is wiped
+ * and drawn on. So a line counts only when its picture was still shown at its end. */
+static void read_line(u32 row, u32 *to)
+{
+	int tries;
+
+	for (tries = 0; tries < 4; tries++) {
+		u32 start = shown_now(), at = start + row * picture.step * picture.pitch, x;
+
+		if (!start || vshmain_get_running_mode() != VSH_RUNNING_XMB) /* a game started meanwhile: it has that memory */
+			break;
+		/* One read takes about a microsecond; 16 bytes at once took longer in all (measured on a PS3). */
+		for (x = 0; x < picture.width; x++, at += picture.step * 4)
+			to[x] = MEMORY(at);
+		if (shown_now() == start)
+			return;
+	}
+	if (tries < 4)
+		memset(to, 0, picture.width * 4);
 }
 
 /* The next few lines of it. */
-static int screen_go_on(s32 s)
+static int screen_go_on(void)
 {
-	static u16 points[ROWS * 720];
-	int shown = vshmain_get_running_mode() == VSH_RUNNING_XMB; /* a game started meanwhile has that memory */
-	u32 n = 0, i, x;
+	u32 i;
 
-	for (i = 0; i < ROWS && picture.row < picture.height; i++, picture.row++) {
-		u32 at = picture.start + picture.row * picture.step * picture.pitch;
-
-		for (x = 0; x < picture.width; x++, at += picture.step * 4) {
-			u32 c = shown ? MEMORY(at) : 0;
-
-			points[n++] = htons((c >> 8 & 0xF800) | (c >> 5 & 0x07E0) | (c >> 3 & 0x001F));
-		}
-	}
-	return send_all(s, points, n * 2);
+	for (i = 0; i < STRIP; i++)
+		if (picture.row + i < picture.height)
+			read_line(picture.row + i, strip[i]);
+		else /* the last strip can be shorter */
+			memcpy(strip[i], strip[i - 1], picture.width * 4);
+	picture.row += STRIP;
+	if (jpeg_strip(picture.width) != 0)
+		return -1;
+	return picture.row < picture.height ? 0 : jpeg_end();
 }
 
 /* The settings file: names from 0x10 on, values from 0xFFF2 on, each list with an end mark.
@@ -619,7 +670,7 @@ static void talk(vsh_plugin_thread *t, s32 s)
 		s32 n;
 
 		if (r == 0 && drawing) {
-			if (screen_go_on(s) != 0)
+			if (screen_go_on() != 0)
 				break;
 			continue;
 		}

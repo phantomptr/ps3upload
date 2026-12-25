@@ -7,7 +7,7 @@
 //! The page sends seven bytes, a [`PadState`], whenever something changes. It gets text, `{"type": ...}`:
 //! `ready` once, then `reset` (the picture starts anew, also about every 20 s) or `error` (it is over); and binary: a kind (1
 //! picture, 2 a picture that needs no other before it, 3 sound), the PS3's clock (4 bytes), the data; or 4,
-//! width and height (2 bytes each; 0: a game has the screen) and the points of a menu picture (2 bytes each).
+//! width and height (2 bytes each; 0: a game has the screen) and a picture of the menu, a JPEG.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -48,8 +48,8 @@ const TOO_SHORT: Duration = Duration::from_secs(3);
 /// The most pictures of the menu in a second; the PS3 may be slower.
 const MENU_EVERY: Duration = Duration::from_millis(66);
 const MENU_IN_GAME: Duration = Duration::from_secs(1);
-/// No picture is larger than this, on either side.
-const LARGEST_MENU: usize = 720 * 576;
+/// No picture is larger than this.
+const LARGEST_MENU: usize = 1 << 20;
 
 struct Plugin {
     from: BufReader<OwnedReadHalf>,
@@ -84,7 +84,7 @@ impl Plugin {
         self.to.lock().await.write_all(format!("{line}\n").as_bytes()).await
     }
 
-    /// One picture of the menu: width, height, points.
+    /// One picture of the menu: width, height, JPEG.
     async fn menu(&mut self) -> Result<(u16, u16, Vec<u8>), String> {
         self.send("SCREEN").await.map_err(|e| e.to_string())?;
         let line = self.line().await?;
@@ -95,13 +95,26 @@ impl Plugin {
         let (Ok(w), Ok(h)) = (w.parse::<u16>(), h.parse::<u16>()) else {
             return Err("The PS3 answered something else than a picture".into());
         };
-        let points = usize::from(w) * usize::from(h);
-        if points > LARGEST_MENU {
-            return Err("The PS3's picture is too large".into());
+        if w == 0 {
+            return Ok((w, h, Vec::new())); // a game has the screen
         }
-        let mut data = vec![0; 2 * points];
-        match timeout(STILL_HERE, self.from.read_exact(&mut data)).await {
-            Ok(Ok(_)) => Ok((w, h, data)),
+        let mut data = Vec::new();
+        // It comes in parts, each after its length, up to an empty one.
+        let parts = async {
+            loop {
+                let part = usize::from(self.from.read_u16().await?);
+                if part == 0 || data.len() + part > LARGEST_MENU {
+                    break;
+                }
+                let had = data.len();
+                data.resize(had + part, 0);
+                self.from.read_exact(&mut data[had..]).await?;
+            }
+            std::io::Result::Ok(())
+        };
+        match timeout(STILL_HERE, parts).await {
+            Ok(Ok(())) if data.ends_with(&[0xFF, 0xD9]) => Ok((w, h, data)),
+            Ok(Ok(())) => Err("The PS3 answered something else than a picture".into()),
             _ => Err("The PS3 stopped answering".into()),
         }
     }
@@ -240,10 +253,11 @@ fn message(out: Out) -> Option<Message> {
     }
 }
 
-/// How fast the PS3 gave its menu, for the log: reading its video memory is slow, and how slow is not known.
+/// How fast the PS3 gave its menu, for the log.
 struct Pace {
     since: Instant,
     pictures: u32,
+    bytes: usize,
     size: (u16, u16),
 }
 
@@ -252,13 +266,16 @@ impl Drop for Pace {
         let seconds = self.since.elapsed().as_secs_f32();
         let (w, h) = self.size;
         let each = self.pictures as f32 / seconds.max(0.001);
-        log::note(&format!("The menu: {w}x{h}, {each:.1} pictures a second for {seconds:.0} s"));
+        let kb = self.bytes / 1024 / self.pictures.max(1) as usize;
+        log::note(&format!(
+            "The menu: {w}x{h}, {each:.1} pictures a second for {seconds:.0} s, {kb} KB each"
+        ));
     }
 }
 
 /// Shows the menu until nobody listens or the PS3 is gone.
 async fn show_menu(mut plugin: Plugin, to: mpsc::Sender<Out>) {
-    let mut pace = Pace { since: Instant::now(), pictures: 0, size: (0, 0) };
+    let mut pace = Pace { since: Instant::now(), pictures: 0, bytes: 0, size: (0, 0) };
     loop {
         let start = Instant::now();
         let (out, wait) = match plugin.menu().await {
@@ -266,6 +283,7 @@ async fn show_menu(mut plugin: Plugin, to: mpsc::Sender<Out>) {
                 let wait = if w == 0 { MENU_IN_GAME } else { MENU_EVERY };
                 if w > 0 {
                     pace.pictures += 1;
+                    pace.bytes += data.len();
                     pace.size = (w, h);
                 }
                 (Out::Menu(w, h, data), wait)

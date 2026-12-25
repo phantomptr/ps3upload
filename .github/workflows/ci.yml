@@ -44,6 +44,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y python3-pil
       - run: python3 ps3/test/test_loader.py
       - run: python3 ps3/test/test_helper.py
       - run: python3 ps3/test/test_play.py

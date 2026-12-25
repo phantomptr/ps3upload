@@ -20,8 +20,7 @@ export interface Menu {
   /** 0: a game has the screen. */
   width: number;
   height: number;
-  /** Two bytes for each point, high one first: 5 bits red, 6 green, 5 blue. */
-  points: DataView;
+  jpeg: Blob;
 }
 
 /** A picture of the menu, which the plugin read out of the PS3's video memory. */
@@ -30,21 +29,7 @@ export function readMenu(raw: ArrayBuffer): Menu | null {
   const view = new DataView(raw);
   if (view.getUint8(0) !== 4) return null;
   const [width, height] = [view.getUint16(1), view.getUint16(3)];
-  if (raw.byteLength !== 5 + 2 * width * height) return null;
-  return { width, height, points: new DataView(raw, 5) };
-}
-
-/** The same as red, green, blue and opacity, 8 bits each. */
-export function toRgba({ width, height, points }: Menu): Uint8ClampedArray<ArrayBuffer> {
-  const out = new Uint8ClampedArray(4 * width * height);
-  for (let i = 0, o = 0; o < out.length; i += 2, o += 4) {
-    const p = points.getUint16(i);
-    out[o] = ((p >> 11) * 527 + 23) >> 6;
-    out[o + 1] = (((p >> 5) & 63) * 259 + 33) >> 6;
-    out[o + 2] = ((p & 31) * 527 + 23) >> 6;
-    out[o + 3] = 255;
-  }
-  return out;
+  return { width, height, jpeg: new Blob([new Uint8Array(raw, 5)], { type: "image/jpeg" }) };
 }
 
 /** `avc1.PPCCLL` from the settings (SPS) in H.264 data with start codes. */
@@ -72,6 +57,8 @@ export class Player {
   private sound: AudioContext | null = null;
   private soundAt = 0;
   private stopped = false;
+  private menu: Menu | null = null;
+  private drawing = false;
 
   static works(): boolean {
     return typeof VideoDecoder !== "undefined";
@@ -92,15 +79,27 @@ export class Player {
   }
 
   /** The menu's picture: no decoder, no sound. */
-  show(menu: Menu) {
-    if (this.stopped || menu.width === 0) return;
-    const { canvas } = this;
-    if (canvas.width !== menu.width || canvas.height !== menu.height) {
-      canvas.width = menu.width;
-      canvas.height = menu.height;
+  async show(menu: Menu) {
+    this.menu = menu.width > 0 ? menu : null;
+    if (this.drawing) return;
+    this.drawing = true;
+    // One after the other; when this device is slow, only the newest.
+    while (this.menu && !this.stopped) {
+      const { width, height, jpeg } = this.menu;
+      this.menu = null;
+      const picture = await createImageBitmap(jpeg).catch(() => null);
+      if (picture && !this.stopped) {
+        const { canvas } = this;
+        if (canvas.width !== width || canvas.height !== height) {
+          canvas.width = width;
+          canvas.height = height;
+        }
+        canvas.getContext("2d")?.drawImage(picture, 0, 0);
+        this.onFirst();
+      }
+      picture?.close();
     }
-    canvas.getContext("2d")?.putImageData(new ImageData(toRgba(menu), menu.width, menu.height), 0, 0);
-    this.onFirst();
+    this.drawing = false;
   }
 
   /** The PS3 starts anew: wait for the next whole picture. */

@@ -139,9 +139,12 @@ Built, tested on the computer from the page to the plugin's own source, **not on
 
 - **The menu's picture without any pairing** (`SCREEN`, play plugin 0.0.3): the plugin reads the picture out of the
   video memory, as webMAN MOD does for its screenshots: the memory is at 0xC0000000 for the XMB, the place of the
-  shown picture at 0x60201104, its size from `paf`. Every third point of a 1080p picture, two bytes each, at most 15
-  pictures a second. Only reads, only in the menu; in a game it says so. To find out on the PS3: how many
-  pictures a second it really gives (reading that memory is slow), and whether it is right in every video mode.
+  shown picture at 0x60201104, its size from `paf`. Every third point of a 1080p picture, as a JPEG of about 16 KB.
+  Only reads, only in the menu; in a game it says so. **On a PS3 (2026-12-24, 1080p): right and clean, about 4 pictures
+  a second.** The place at 0x60201104 changes with every picture of the XMB, and the old one is wiped at once: ask for it
+  before and after every line. Reading is what takes the time, about 1 microsecond for each point; 16 bytes at once
+  (`lvx`) made it slower, 2.5 a second. Ideas: every other line in turn, or a second thread that reads. Not tried in
+  other video modes.
 
 **Pairing this computer without such a device**: `scripts/pair_ps3.py`, **only with the owner at the PS3**, because
 it writes to the system settings. The PS3 keeps eight places for devices in `xRegistry.sys`. The plugin (`PAIR`)

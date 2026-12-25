@@ -3,6 +3,7 @@
 
 With engine/ built (cargo build) also the whole way from the page to the plugin, with a pretend Remote Play."""
 import base64
+import io
 import json
 import os
 import pathlib
@@ -16,6 +17,8 @@ import threading
 import time
 import unittest
 import urllib.request
+
+from PIL import Image  # python3-pil
 
 HERE = pathlib.Path(__file__).resolve().parent
 
@@ -65,11 +68,18 @@ class Play(unittest.TestCase):
         for _ in range(2):
             s.sendall(b"SCREEN\n" + during)
             self.assertEqual(f.readline(), b"SCREEN %d %d\n" % (width, height))
-            got = struct.unpack(f">{width * height}H", f.read(2 * width * height))
+            jpeg = b""
+            while n := struct.unpack(">H", f.read(2))[0]:
+                jpeg += f.read(n)
+            got = Image.open(io.BytesIO(jpeg)).convert("RGB")
+            self.assertEqual(got.size, (width, height))
+            self.assertLess(len(jpeg), width * height // 5)
             for y in range(0, height, 7):
                 for x in range(0, width, 11):
-                    X, Y = x * step, y * step
-                    self.assertEqual(got[y * width + x], (X & 255) >> 3 << 11 | (Y & 255) >> 2 << 5 | (X >> 8) * 16 + (Y >> 8) & 31, (x, y))
+                    if abs(x - width // 2) < 16:
+                        continue  # the edge in the middle is soft
+                    want = (x * 255 // width, y * 255 // height, 40 if x < width // 2 else 200)
+                    self.assertTrue(all(abs(a - b) < 9 for a, b in zip(got.getpixel((x, y)), want)), (x, y, got.getpixel((x, y)), want))
         return s, f
 
     def test_the_screen(self):
@@ -77,6 +87,20 @@ class Play(unittest.TestCase):
         self.assertEqual(self.said(), "connected 5")  # buttons arrive in the middle of it
         s.sendall(b"SLOTS\n")
         self.assertTrue(f.readline().startswith(b"ERROR"))  # and what was asked in the middle is not answered late
+
+    def test_the_screen_changes_places(self):
+        self.picture(640, 360, 3)  # nothing of a place that is wiped by now
+
+    def test_a_quick_press_is_seen(self):
+        s, f = self.connect()
+        s.sendall(b"PAD 10 00 00 80 80 80 80\nPAD 00 00 00 80 80 80 80\n")
+        self.assertEqual(self.said(), "connected 5")
+        self.assertEqual(self.said().split()[4], "10")
+        start = time.monotonic()
+        self.assertEqual(self.said().split()[4], "0")
+        self.assertGreater(time.monotonic() - start, 0.01)  # (0.02 here, 0.05 on a PS3)
+        f.close()
+        s.close()
 
     def test_a_small_screen(self):
         self.picture(720, 480, 1)
@@ -95,7 +119,7 @@ class Play(unittest.TestCase):
                         str(HERE / "../play/source/main.c"), str(HERE / "play_host.c"), "-o", f"{t.name}/play", "-lpthread"], check=True)
         self.etc = pathlib.Path(t.name) / "dev_flash2/etc"
         self.etc.mkdir(parents=True)
-        self.p = subprocess.Popen([f"{t.name}/play"], env={**os.environ, "FAKE_ROOT": t.name, "FAKE_SCREEN": self.SCREENS.get(self._testMethodName, "1920 1080 7680 65536"), **({"FAKE_SLOW_ACCEPT": "1"} if "hangs_up" in self._testMethodName else {})}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.p = subprocess.Popen([f"{t.name}/play"], env={**os.environ, "FAKE_ROOT": t.name, "FAKE_SCREEN": self.SCREENS.get(self._testMethodName, "1920 1080 7680 65536"), **({"FAKE_SLOW_ACCEPT": "1"} if "hangs_up" in self._testMethodName else {}), **({"FAKE_FLIPS": "3001"} if "places" in self._testMethodName else {})}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         self.port = int(self.p.stdout.readline().split()[1])
 
         def stop():
@@ -106,7 +130,7 @@ class Play(unittest.TestCase):
     def connect(self):
         s = socket.create_connection(("127.0.0.1", self.port), timeout=5)
         f = s.makefile("r")
-        self.assertEqual(f.readline(), "PS3Upload play 0.0.5\n")
+        self.assertEqual(f.readline(), "PS3Upload play 0.0.8\n")
         return s, f
 
     def said(self):
@@ -369,7 +393,7 @@ class Whole(unittest.TestCase):
         start = time.monotonic()
         for i in range(20):
             got = page.next()
-            self.assertEqual((got[0], struct.unpack(">HH", got[1:5]), len(got)), (4, (640, 360), 5 + 2 * 640 * 360))
+            self.assertEqual((got[0], struct.unpack(">HH", got[1:5]), got[5:7], got[-2:]), (4, (640, 360), b"\xff\xd8", b"\xff\xd9"))
             if i == 5:  # the buttons go through while it runs
                 page.send(bytes([0x10, 0x40, 0, 128, 128, 128, 128]))
         self.assertGreater(time.monotonic() - start, 19 * 0.06)  # no more than it may ask for

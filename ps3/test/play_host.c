@@ -33,7 +33,8 @@ int fake_bind(int s, const struct sockaddr *a, socklen_t n)
 
 void vshNotify(const char *text) { (void)text; }
 
-/* A picture whose points tell their place; $FAKE_SCREEN: width height pitch start. */
+/* A picture whose points tell their place; $FAKE_SCREEN: width height pitch start. With $FAKE_FLIPS the next picture is
+ * shown after every so many reads, from the other of two places; the place that is not shown is wiped at once. */
 static u32 screen[4];
 static u32 screen_part(int i)
 {
@@ -47,16 +48,25 @@ u32 paf_display_height(void) { return screen_part(1); }
 s32 paf_display_pitch(u32 *pitch, u32 *depth) { *pitch = screen_part(2); *depth = 18; return 0; }
 u32 fake_memory(u32 at)
 {
-	u32 x, y;
+	static u32 reads, second;
+	const char *flips = getenv("FAKE_FLIPS");
+	u32 x, y, behind = screen[2] * screen[1], wiped = 0;
 
+	if (flips && ++reads % atoi(flips) == 0)
+		second = !second;
 	if (at == 0x60201104)
-		return screen[3];
+		return screen[3] + (second ? behind : 0);
 	at -= 0xC0000000u + screen[3];
+	if (flips && at >= behind) {
+		at -= behind;
+		wiped = !second;
+	} else
+		wiped = second;
 	x = at % screen[2] / 4;
 	y = at / screen[2];
 	if (at % 4 || x >= screen[0] || y >= screen[1])
 		abort(); /* outside of the picture */
-	return 0xFF000000 | (x & 255) << 16 | (y & 255) << 8 | ((x >> 8) * 16 + (y >> 8)) << 3;
+	return wiped ? 0xFF000000 : 0xFF000000 | (x * 255 / screen[0]) << 16 | (y * 255 / screen[1]) << 8 | (x < screen[0] / 2 ? 40 : 200);
 }
 
 u64 fake_syscall(u64 number, u64 a, u64 b, u64 c, u64 d, u64 e)

@@ -71,7 +71,7 @@ export function Play({ console }: { console: Console }) {
         const picture = readMenu(data);
         if (picture) {
           setInGame(picture.width === 0);
-          player.current?.show(picture);
+          void player.current?.show(picture);
           return;
         }
         const packet = readPacket(data);
