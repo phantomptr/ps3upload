@@ -4,27 +4,59 @@
 
 1. **Dry run.** `gh workflow run publish.yml` builds every file and starts each desktop app once. Publishes nothing.
 2. **Try it on a PS3** with those files. Say in the notes what was not tested.
-3. **Version.** Write it into `VERSION`, run `python3 scripts/update-version.py`, rename `## Unreleased` in
-   `CHANGELOG.md` to `## X.Y.Z`, commit, push, and wait for CI.
-4. **Tag.** `git tag vX.Y.Z && git push origin vX.Y.Z`. A pushed tag cannot be moved or deleted. `publish.yml` makes a
-   **pre-release** with all files, `SHA256SUMS` and a signed record of the build; `docker-engine.yml` pushes the image
-   as `:X.Y.Z`.
-5. **Promote** after a last look: `gh release edit vX.Y.Z --prerelease=false --latest`. That also moves the image's
-   `:latest`. The app tells people about promoted releases only.
+3. **Start it.** The notes stand under `## Unreleased` in `CHANGELOG.md`, on main:
+
+   ```bash
+   gh workflow run release-tag.yml -f version=X.Y.Z
+   ```
+
+   It stops when the version is not new, the notes are missing or `ci` has not passed. Then it writes the version,
+   tags that commit and starts `publish.yml` and `docker-engine.yml`. A pushed tag cannot be moved or deleted. The
+   result is a **pre-release** with all files, `SHA256SUMS`, the iPhone source and a signed record of the build, and
+   the image `:X.Y.Z`.
+4. **Check it:** `scripts/release/verify-release.sh vX.Y.Z`
+5. **Promote** after a last look and the owner's yes: `scripts/release/verify-release.sh vX.Y.Z --promote`. That also
+   moves the image's `:latest`. The app tells people about promoted releases only.
 
 The programs for the PS3 have versions of their own (`VERSION` in each `ps3/*/source/main.c`).
 
+## After a release
+
+The commit with the version is on the tag only. The next change on main catches up: write the version into `VERSION`,
+run `python3 scripts/update-version.py`, rename `## Unreleased` in `CHANGELOG.md` to `## X.Y.Z`, and start a new
+`## Unreleased` above it. `release-tag` refuses the next version until then.
+
+## When something fails
+
+- **ci failed because GitHub had no machine:** `ci-runner-retry.yml` starts those jobs again, up to twice.
+- **publish failed after the tag:** `gh run rerun <run> --failed`. For an error in the code, fix it and take the next
+  version.
+- **The virus scan found something:** do not publish. Find out which file and why first.
+
 ## Before the first release (owner)
 
-- **Android's signing key.** Without it a release has no Android app. Make it once, and keep the file and the password
-  safe: an app signed with another key cannot update an installed one.
+- **The signing keys.** Once, on the owner's Mac:
 
   ```bash
-  keytool -genkeypair -v -keystore ~/ps3upload-android.jks -alias ps3upload -keyalg RSA -keysize 4096 -validity 10000
-  /usr/bin/base64 -i ~/ps3upload-android.jks | tr -d '\r\n' | gh secret set ANDROID_KEYSTORE_BASE64 -R phantomptr/ps3upload
+  scripts/release/make-signing-keys.sh
+  ```
+
+  It makes a certificate for the Mac app and a key for the Android app, and gives both to GitHub. The files are in
+  `~/ps3upload-signing` and their passwords in Keychain Access ("PS3Upload Mac signing", "PS3Upload Android signing"):
+  put them into a password manager. Without the Android key a release has no Android app, and an app signed with
+  another key cannot update an installed one. Without the Mac certificate macOS asks for its permissions again after
+  every update. Neither removes the warning at the first start; that would need paid accounts at Apple and Microsoft.
+
+  To set them again from the saved files:
+
+  ```bash
+  /usr/bin/base64 -i ~/ps3upload-signing/mac.p12 | tr -d '\r\n' | gh secret set MACOS_SIGNING_P12_BASE64 -R phantomptr/ps3upload
+  gh secret set MACOS_SIGNING_P12_PASSWORD -R phantomptr/ps3upload
+  /usr/bin/base64 -i ~/ps3upload-signing/android.jks | tr -d '\r\n' | gh secret set ANDROID_KEYSTORE_BASE64 -R phantomptr/ps3upload
   gh secret set ANDROID_KEYSTORE_PASSWORD -R phantomptr/ps3upload
+  gh secret set ANDROID_KEY_PASSWORD -R phantomptr/ps3upload # the same password
   gh secret set ANDROID_KEY_ALIAS -R phantomptr/ps3upload --body ps3upload
-  gh secret set ANDROID_KEY_PASSWORD -R phantomptr/ps3upload
   ```
 - **The Docker image** is private after its first push: GitHub > Packages > ps3upload-engine-webui > Package settings >
   Change visibility.
+- **The website's address.** At the domain's DNS: a CNAME record `ps3upload` that points to `phantomptr.github.io`.

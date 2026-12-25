@@ -67,9 +67,9 @@ fn needed(game: &disc::GameFolder) -> u64 {
     game.bytes + (game.files + game.dirs) as u64 * 320 + (1 << 20)
 }
 
-fn check_room(dir: &Path, need: u64) -> Result<(), String> {
+fn check_room(dir: &Path, free: std::io::Result<u64>, need: u64) -> Result<(), String> {
     // A drive that does not tell its free space is tried: a full one ends the build and leaves nothing.
-    match fs4::available_space(dir) {
+    match free {
         Ok(free) if free < need => Err(format!(
             "Not enough space in {}: {} needed, {} free",
             dir.display(),
@@ -95,7 +95,7 @@ impl Builds {
         if !dir.is_dir() {
             return Err("The folder for the package does not exist".into());
         }
-        check_room(&dir, needed(&game))?;
+        check_room(&dir, fs4::available_space(&dir), needed(&game))?;
         let mut now = self.0.lock().unwrap();
         if now.as_ref().is_some_and(|b| b.view().state == State::Running) {
             return Err("Another game is being made into a package. Wait for it, or stop it".into());
@@ -146,9 +146,11 @@ mod tests {
     #[test]
     fn says_when_there_is_no_room() {
         let dir = tempfile::tempdir().unwrap();
-        assert!(check_room(dir.path(), 1).is_ok());
-        let why = check_room(dir.path(), u64::MAX).unwrap_err();
+        let free = || fs4::available_space(dir.path());
+        assert!(check_room(dir.path(), free(), 1).is_ok());
+        let why = check_room(dir.path(), free(), u64::MAX).unwrap_err();
         assert!(why.contains("Not enough space"), "{why}");
-        assert!(check_room(&dir.path().join("gone"), u64::MAX).is_ok());
+        let unknown = Err(std::io::ErrorKind::Unsupported.into());
+        assert!(check_room(dir.path(), unknown, u64::MAX).is_ok());
     }
 }

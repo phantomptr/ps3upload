@@ -11,13 +11,13 @@ cp "$from/ps3/PS3Upload.pkg" "$to/PS3Upload-$v-ps3.pkg"
 find "$from" -type f ! -path "$from/ps3/*" -exec cp {} "$to/" \;
 
 missing=0
-for name in mac-arm64.dmg mac-x64.dmg {linux-x64,linux-arm64}{.AppImage,.deb,.rpm,.zip} {win-x64,win-arm64}{-setup.exe,.zip}; do
-  [ -s "$to/PS3Upload-$v-$name" ] || { echo "::error::PS3Upload-$v-$name is missing"; missing=1; }
-done
+while read -r name; do
+  [ "$name" = SHA256SUMS ] || [ -s "$to/$name" ] || { echo "::error::$name is missing"; missing=1; }
+done < <(scripts/release/expected-assets.sh "$v")
 [ "$missing" = 0 ]
-for name in android.apk android-armv7.apk ios-unsigned.ipa; do
-  [ -s "$to/PS3Upload-$v-$name" ] || echo "::warning::this release has no PS3Upload-$v-$name"
-done
+while read -r name; do
+  [ "$name" = altstore.json ] || [ -s "$to/$name" ] || echo "::warning::this release has no $name"
+done < <(scripts/release/expected-assets.sh --optional "$v")
 
 changes="$(awk -v v="$v" '$0 == "## " v { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md)"
 [ -n "${changes//[[:space:]]/}" ] || { echo "::error::CHANGELOG.md says nothing about $v"; exit 1; }
@@ -37,5 +37,11 @@ The apps are not signed by Apple or Microsoft: the [FAQ](https://github.com/phan
 EOF
   echo "$changes"
 } > "$notes"
+# The source that AltStore and SideStore read; without an iPhone app the last release's goes along.
+curl -fsSL --retry 3 --max-time 60 -o "$from/previous-altstore.json" \
+  https://github.com/phantomptr/ps3upload/releases/latest/download/altstore.json || echo "no source of an earlier release"
+printf '%s\n' "$changes" > "$from/changes.md"
+python3 -I scripts/release/gen-altstore-source.py --ipa "$to/PS3Upload-$v-ios-unsigned.ipa" --tag "v$v" \
+  --repo phantomptr/ps3upload --notes "$from/changes.md" --previous "$from/previous-altstore.json" --out "$to/altstore.json"
 (cd "$to" && sha256sum -- * > SHA256SUMS)
 ls -la "$to"

@@ -1,0 +1,82 @@
+# Starts a release: checks that everything is ready, writes the version, tags it, and starts the builds.
+#
+#   gh workflow run release-tag.yml -f version=0.1.0
+#
+# The commit with the version is reachable from the tag only: nothing is pushed to main, which catches up with the
+# next change (RELEASING.md, "After a release"). A pushed tag cannot be moved or deleted, so everything that can say
+# no comes first. The release starts as a pre-release; scripts/release/verify-release.sh --promote makes it the latest.
+name: release-tag
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "X.Y.Z, with its notes under '## Unreleased' in CHANGELOG.md"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-tag
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: write # pushes the tag
+      actions: write # starts publish and docker-engine: a tag pushed by a workflow starts nothing by itself
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - name: The version is new
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::'$VERSION' is not X.Y.Z"; exit 1; }
+          newest="$(git tag --list 'v*' | sed 's/^v//' | sort -V | tail -1)"
+          if [ -n "$newest" ] && { [ "$newest" = "$VERSION" ] || [ "$(printf '%s\n%s\n' "$newest" "$VERSION" | sort -V | tail -1)" != "$VERSION" ]; }; then
+            echo "::error::$VERSION is not newer than $newest"; exit 1
+          fi
+      - name: Write the version, name the notes
+        run: |
+          set -euo pipefail
+          last="$(gh release list --limit 50 --exclude-drafts --json tagName --jq '.[].tagName' | sed 's/^v//' | sort -V | tail -1)"
+          node scripts/release/changelog-release.mjs "$VERSION" --previous "$last"
+          echo "$VERSION" > VERSION
+          python3 scripts/update-version.py
+          python3 scripts/update-version.py --check
+          (cd engine && cargo metadata --locked --format-version 1 > /dev/null)
+          (cd client/src-tauri && cargo metadata --locked --format-version 1 > /dev/null)
+          git diff --stat
+      - name: ci passed on this commit
+        run: |
+          set -euo pipefail
+          for _ in $(seq 1 90); do
+            runs="$(gh run list --workflow ci.yml --commit "$GITHUB_SHA" --json status,conclusion)"
+            if jq -e 'any(.[]; .conclusion == "success")' <<<"$runs" > /dev/null; then echo passed; exit 0; fi
+            if jq -e 'length == 0 or all(.[]; .status == "completed")' <<<"$runs" > /dev/null; then
+              waited=$((${waited:-0} + 1))
+              # A run that only lacked a machine is started again by ci-runner-retry.
+              if [ "$waited" -ge 10 ]; then echo "::error::ci has not passed on $GITHUB_SHA. Nothing was tagged."; exit 1; fi
+            fi
+            sleep 30
+          done
+          echo "::error::ci takes too long. Nothing was tagged."; exit 1
+      - name: Tag it and start the builds
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git diff --quiet || git commit -qam "$VERSION"
+          git tag -a "v$VERSION" -m "PS3Upload $VERSION"
+          git push origin "refs/tags/v$VERSION"
+          gh workflow run publish.yml --ref "v$VERSION"
+          gh workflow run docker-engine.yml --ref "v$VERSION"

@@ -19,6 +19,7 @@ updates:
     directory: "/client/src-tauri"
     schedule:
       interval: "weekly"
+    rebase-strategy: "disabled" # every rebase would run all checks again
     # A new release waits a few days before it is proposed: most hijacked packages are
     # pulled within hours of publication. Security updates are not delayed.
     cooldown:
@@ -33,6 +34,7 @@ updates:
     directory: "/engine"
     schedule:
       interval: "weekly"
+    rebase-strategy: "disabled" # every rebase would run all checks again
     cooldown:
       default-days: 3
     open-pull-requests-limit: 5
@@ -45,6 +47,7 @@ updates:
     directory: "/client"
     schedule:
       interval: "weekly"
+    rebase-strategy: "disabled" # every rebase would run all checks again
     cooldown:
       default-days: 3
     open-pull-requests-limit: 5
@@ -57,6 +60,7 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    rebase-strategy: "disabled" # every rebase would run all checks again
     cooldown:
       default-days: 3
     groups:
@@ -67,6 +71,7 @@ updates:
     directory: "/engine"
     schedule:
       interval: "weekly"
+    rebase-strategy: "disabled" # every rebase would run all checks again
     cooldown:
       default-days: 3
     groups:

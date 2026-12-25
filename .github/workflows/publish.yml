@@ -8,7 +8,8 @@ name: publish
 #   - a tag vX.Y.Z (RELEASING.md): the same, then a GitHub pre-release with the notes of CHANGELOG.md
 #
 # The phone apps are no gates: when one fails, the release goes out without it. Without the ANDROID_KEYSTORE_*
-# secrets a dry run signs the Android app with a throwaway key and a release has none.
+# secrets a dry run signs the Android app with a throwaway key and a release has none. Without the MACOS_SIGNING_*
+# secrets the Mac app is signed for this one build only (RELEASING.md, "The signing keys").
 
 on:
   workflow_dispatch:
@@ -81,6 +82,7 @@ jobs:
       NAME: ${{ matrix.name }}
       # The runners have no FUSE for the AppImage tools.
       APPIMAGE_EXTRACT_AND_RUN: "1"
+      MACOS_SIGNING: ${{ startsWith(matrix.name, 'mac-') && secrets.MACOS_SIGNING_P12_BASE64 != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -97,11 +99,18 @@ jobs:
         working-directory: client/src-tauri
       - run: npm ci
         working-directory: client
+      - name: PS3Upload's own Mac certificate
+        if: env.MACOS_SIGNING == 'true'
+        env:
+          MACOS_SIGNING_P12_BASE64: ${{ secrets.MACOS_SIGNING_P12_BASE64 }}
+          MACOS_SIGNING_P12_PASSWORD: ${{ secrets.MACOS_SIGNING_P12_PASSWORD }}
+        run: scripts/release/macos-sign.sh setup
       # A try costs little once it is compiled, and bundling downloads its tools.
       - name: Build the app
         working-directory: client
         env:
           BUNDLES: ${{ matrix.bundles }}
+          APPLE_SIGNING_IDENTITY: ${{ env.MACOS_SIGNING_IDENTITY || '-' }}
         run: |
           for try in 1 2 3; do
             npx tauri build --ci --target "$TARGET" --bundles "$BUNDLES" && exit 0
@@ -110,6 +119,8 @@ jobs:
           exit 1
       - run: cargo build --locked --release -p ps3upload-engine --target "$TARGET"
         working-directory: engine
+      - if: env.MACOS_SIGNING == 'true'
+        run: scripts/release/macos-sign.sh binary "engine/target/$TARGET/release/ps3upload-engine" com.phantomptr.ps3upload.engine
       - name: Name the files
         run: |
           set -euo pipefail
@@ -143,7 +154,10 @@ jobs:
           set -euo pipefail
           hdiutil attach -nobrowse -quiet -mountpoint "$RUNNER_TEMP/seal" out/*.dmg
           codesign --verify --deep --strict "$RUNNER_TEMP/seal/PS3Upload.app"
+          if [ "$MACOS_SIGNING" = true ]; then scripts/release/macos-sign.sh check "$RUNNER_TEMP/seal/PS3Upload.app"; fi
           hdiutil detach -quiet "$RUNNER_TEMP/seal"
+      - if: always() && env.MACOS_SIGNING == 'true'
+        run: scripts/release/macos-sign.sh cleanup
       # The app without the PS3 parts would work with webMAN only, and nobody would notice before a user does.
       - name: Start it
         if: matrix.name != 'mac-x64'
