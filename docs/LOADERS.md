@@ -152,7 +152,8 @@ backed by the engine's `GET /consoles/<id>/remote-play/pairing` and
 `POST /consoles/<id>/remote-play/pair` endpoints. `scripts/pair_ps3.py` does the same from a terminal.
 **Only with the owner at the PS3**, because pairing writes to its settings and restarts it. The PS3
 keeps eight places for devices in `xRegistry.sys`. The plugin (`PAIR`) checks the whole file, copies
-it to `/dev_hdd0/tmp/ps3upload/xRegistry.<n>.sys`, and writes a locally generated address, id and key, and the
+it to `/dev_hdd0/tmp/ps3upload/xRegistry.<n>.sys`, compares the copy with the file byte for byte (the menu may have
+written a setting in that moment: then nothing is changed), and writes a locally generated address, id and key, and the
 name "PS3Upload", into the first free place. An empty place on a real PS3 can have zero-length fields, so the plugin
 grows those fields in the value table. It reads all of it again: the device must be there and every other value
 as it was, or the saved original is written back over it (the file is never emptied first). The engine sends `XPOWER restart` at once.

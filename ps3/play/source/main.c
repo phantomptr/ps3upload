@@ -38,7 +38,7 @@
 #include "jpeg.h"
 #include "menu.h"
 
-#define VERSION "0.0.16"
+#define VERSION "0.0.17"
 #define PORT 9142
 #ifndef TCP_NODELAY
 #define TCP_NODELAY 1
@@ -801,6 +801,38 @@ static int restore_settings(u32 copy)
 	return bad ? -1 : 0;
 }
 
+/* Whether the copy is the settings file, byte for byte. */
+static int same_as_copy(u32 copy)
+{
+	static u8 b[4096] __attribute__((aligned(16)));
+	char name[96];
+	sysFSStat one, two;
+	s32 settings, other;
+	u32 at, n, size;
+	int same;
+
+	snprintf(name, sizeof(name), COPIES "/xRegistry.%u.sys", copy);
+	if (sysLv2FsStat(SETTINGS, &one) != 0 || sysLv2FsStat(name, &two) != 0 || one.st_size != two.st_size || one.st_size > 0xFFFFFFFFu)
+		return 0;
+	if (sysLv2FsOpen(SETTINGS, SYS_O_RDONLY, &settings, 0, NULL, 0) != 0)
+		return 0;
+	if (sysLv2FsOpen(name, SYS_O_RDONLY, &other, 0, NULL, 0) != 0) {
+		sysLv2FsClose(settings);
+		return 0;
+	}
+	size = (u32)one.st_size;
+	for (at = 0, same = 1; same && at < size; at += n) {
+		n = size - at > sizeof(b) ? sizeof(b) : size - at;
+		same = read_at(settings, at, file.b, n) == 0 && read_at(other, at, b, n) == 0 && memcmp(file.b, b, n) == 0;
+	}
+	sysLv2FsClose(settings);
+	sysLv2FsClose(other);
+	file.have = 0;
+	memset(file.b, 0, sizeof(file.b));
+	memset(b, 0, sizeof(b));
+	return same;
+}
+
 /* `id`: the device that must be in this place; NULL: none. */
 static int is_as_expected(u32 slot, const u8 *id)
 {
@@ -817,15 +849,16 @@ static void change(s32 s, u32 slot, const u8 *id, u8 now[FIELDS][16])
 		tell(s, "ERROR no copy of the settings could be made; nothing was changed\n");
 		return;
 	}
-	/* The copy took a moment and the XMB writes this file too: look again, then write at once. */
-	if (read_settings() != 0 || !is_as_expected(slot, id)) {
+	/* The copy took a moment and the XMB writes this file too: look again, then write at once. A copy that is not
+	 * what is there now would take away what the XMB wrote, if it had to be put back. */
+	if (read_settings() != 0 || !is_as_expected(slot, id) || !same_as_copy(copy)) {
 		tell(s, "ERROR the PS3 changed its settings meanwhile; nothing was changed, try again\n");
 		return;
 	}
 	r = put_device(slot, now);
 	if (r < 0) {
 		/* Put the whole original back, not just the bytes changed here: growth moved later entries. */
-		if (restore_settings(copy) == 0 && read_settings() == 0 && is_as_expected(slot, id))
+		if (restore_settings(copy) == 0 && same_as_copy(copy))
 			r = 1;
 	}
 	if (r == 0)

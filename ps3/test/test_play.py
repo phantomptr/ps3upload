@@ -180,7 +180,7 @@ class Play(unittest.TestCase):
     def connect(self):
         s = socket.create_connection(("127.0.0.1", self.port), timeout=5)
         f = s.makefile("r")
-        self.assertEqual(f.readline(), "PS3Upload play 0.0.16\n")
+        self.assertEqual(f.readline(), "PS3Upload play 0.0.17\n")
         return s, f
 
     def said(self):
@@ -370,6 +370,22 @@ class Play(unittest.TestCase):
         self.assertIn("meanwhile;", ask(order)[0])
         self.assertEqual(self.file.read_bytes(), taken)
 
+    def test_a_copy_that_is_old_already(self):
+        """The PS3 writes a setting right after the copy: undoing with that copy would take the setting away."""
+        ask = self.asker()
+        copies = self.etc.parent.parent / "dev_hdd0/tmp/ps3upload"
+        copies.mkdir(parents=True)
+        order = f"PAIR {MAC.hex()} {ID.hex()} {KEY.hex()}"
+        before = settings([*ACCOUNTS[:9], *nobody(1), ("/setting/z", 2, b"last")])
+        after = settings([*ACCOUNTS[:9], *nobody(1), ("/setting/z", 2, b"LAST")])
+        self.file.write_bytes(before)
+        late = self.etc / "xRegistry.sys.late"
+        late.write_bytes(after)
+        self.assertIn("meanwhile;", ask(order)[0])
+        self.assertFalse(late.exists())
+        self.assertEqual((self.file.read_bytes(), (copies / "xRegistry.1.sys").read_bytes()), (after, before))
+        self.assertEqual(ask(order)[0][0], "DONE")  # the next try
+
     def test_a_file_out_of_order_is_left_alone(self):
         ask = self.asker()
         (self.etc.parent.parent / "dev_hdd0/tmp/ps3upload").mkdir(parents=True)
@@ -444,14 +460,18 @@ class Whole(unittest.TestCase):
             compile_host(name, self.root / name)
         # Five ports in a row: helper, (loader's name), plugin, Remote Play, engine. Far from those that
         # computers give out by themselves, and random: tests run side by side.
+        # Nothing here speaks UDP on the first port: holding that keeps the other tests away from all five.
         while True:
             self.helper = random.randrange(20000, 32000, 8)
+            mine = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             try:
+                mine.bind(("127.0.0.1", self.helper))
                 for n in range(5):
                     socket.create_server(("127.0.0.1", self.helper + n)).close()
                 break
             except OSError:
-                pass
+                mine.close()
+        self.addCleanup(mine.close)
         self.port = self.helper + 4
         self.lines = []
         helper = self.run_here("helper", {"FAKE_PS3": str(self.root / "ps3"), "FAKE_PORT": str(self.helper)})

@@ -12,6 +12,12 @@ const char *on_ps3(const char *path)
 		snprintf(to, sizeof(to), "%s/dev_flash2/etc/xRegistry.sys", getenv("FAKE_ROOT"));
 		snprintf(from, sizeof(from), "%s.meanwhile", to);
 		rename(from, to);
+		/* "<settings>.late": the same, when the copy has been written already. */
+		struct stat copy;
+		if (stat(here, &copy) == 0 && copy.st_size > 0) {
+			snprintf(from, sizeof(from), "%s.late", to);
+			rename(from, to);
+		}
 	}
 	return here;
 }
