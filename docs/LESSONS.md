@@ -49,3 +49,9 @@ Asked on 2026-12-24: PS4Upload, PS5Upload, NS2Upload, AVA1 and Console-TestBed.
 - The app, the loader, the helper, replacing the helper over the network, and putting a newer loader into the app: work.
 - `netAccept` fails when the other side has cut the connection already. That is no broken port: `ps3/common/accept.h`.
 - About 2 MB/s, with one connection or three: the network was the limit, not the helper.
+- Installing PS3Upload.pkg again over the network works: its files, the entry in Package Manager, "Install completed",
+  and the entry goes away by itself.
+- **Open: the XMB froze when PS3Upload was opened from the menu while the menu's picture was running** (play 0.0.9; the
+  same must be expected of every app and game). Ping and the ports still took connections, nothing answered. Not known
+  yet: reading the video memory while it goes to the app, or stopping the running loader. Find out in steps, with the
+  owner there: open it with nothing running, then with control only, then watch what the XMB says while an app starts.

@@ -30,7 +30,11 @@ build/files/USRDIR/loader.sprx: ../loader/loader.sprx
 	cp $< $@
 ../loader/loader.sprx: $(wildcard ../loader/source/*.c ../common/*)
 	$(MAKE) -C ../loader
-$(TARGET).pkg: build/files/USRDIR/loader.sprx
+# What is behind the menu while PS3Upload is chosen.
+build/files/PIC1.PNG: files/PIC1.PNG
+	@mkdir -p $(@D)
+	cp $< $@
+$(TARGET).pkg: build/files/USRDIR/loader.sprx build/files/PIC1.PNG
 clean:
 	rm -rf build $(TARGET).elf $(TARGET).self $(TARGET).fake.self $(TARGET)*.pkg
 .PHONY: all clean
