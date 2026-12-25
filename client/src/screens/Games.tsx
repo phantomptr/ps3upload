@@ -1,81 +1,110 @@
-import { Download, Gamepad2, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
-import { api, type Console, errorText, type Game } from "../api";
+import {
+  Copy,
+  Download,
+  FolderOpen,
+  FolderTree,
+  Gamepad2,
+  LayoutGrid,
+  List,
+  PackagePlus,
+  RefreshCw,
+  Search,
+  SearchX,
+  Trash2,
+} from "lucide-react";
+import { useDeferredValue, useEffect, useState } from "react";
+import { api, type Console, type Game } from "../api";
 import { FolderDialog } from "../FolderDialog";
+import { stamp } from "../format";
+import { find, type GameGroup, groupOf, useGames } from "../library";
+import { asked, go } from "../nav";
+import { notify } from "../notices";
 import { t } from "../strings";
-import { Confirm, IconButton, Notice, Page, Spinner } from "../ui";
+import { Button, Chip, Confirm, Empty, IconButton, Menu, Notice, Page, Skeletons, Spinner } from "../ui";
 
-export function Picture({ src }: { src: string }) {
-  const [gone, setGone] = useState(false);
+/** A picture out of the PS3, or an icon in its place. `cover`: it fills its frame. */
+export function Picture({ src, cover = false }: { src: string; cover?: boolean }) {
+  const [state, setState] = useState<"loading" | "there" | "gone">("loading");
+  const image = state !== "gone" && (
+    <img
+      src={src}
+      alt=""
+      loading="lazy"
+      className={`size-full object-cover transition-opacity duration-300 ${state === "there" ? "" : "opacity-0"}`}
+      onLoad={() => setState("there")}
+      onError={() => setState("gone")}
+    />
+  );
+  const icon = state === "gone" && <Gamepad2 size={cover ? 40 : 22} strokeWidth={1.5} className="text-(--muted)" aria-hidden />;
+  if (cover) return image || icon;
   return (
-    <span className="grid h-12 w-21 shrink-0 place-items-center overflow-hidden rounded-lg bg-(--hover)">
-      {gone ? (
-        <Gamepad2 size={22} className="text-(--muted)" aria-hidden />
-      ) : (
-        <img
-          src={src}
-          alt=""
-          loading="lazy"
-          className="size-full object-cover"
-          onError={() => setGone(true)}
-        />
-      )}
+    <span className="grid h-12 w-21 shrink-0 place-items-center overflow-hidden rounded-lg bg-(--color-surface-3)">
+      {image || icon}
     </span>
   );
 }
 
-export function Games({ console, onSent }: { console: Console; onSent: () => void }) {
-  const [games, setGames] = useState<Game[] | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [search, setSearch] = useState("");
+const LOOK = "ps3upload.games.look";
+type Filter = "all" | GameGroup;
+const FILTERS = [
+  ["all", "games_all"],
+  ["game", "nav_games"],
+  ["app", "games_apps"],
+  ["data", "games_extra"],
+] as const satisfies [Filter, string][];
+
+export function Games({
+  console,
+  onSent,
+  openFolder,
+}: {
+  console: Console;
+  onSent: () => void;
+  openFolder: (path: string) => void;
+}) {
+  const { games, problem, reading, load } = useGames(console.id);
+  const [search, setSearch] = useState(() => asked("q") ?? "");
+  const [filter, setFilter] = useState<Filter>("all");
+  const [grid, setGrid] = useState(() => localStorage.getItem(LOOK) !== "list");
   const [open, setOpen] = useState<{ what: "copy" | "delete"; game: Game } | null>(null);
+  // Chosen in the search window while this screen is open.
+  useEffect(() => {
+    const changed = () => {
+      const wanted = asked("q");
+      if (wanted !== null) setSearch(wanted);
+    };
+    window.addEventListener("hashchange", changed);
+    return () => window.removeEventListener("hashchange", changed);
+  }, []);
 
-  const load = useCallback(async () => {
-    try {
-      setGames(await api.games(console.id));
-      setProblem(null);
-    } catch (e) {
-      setProblem(errorText(e));
-    }
-  }, [console.id]);
-  useEffect(() => void load(), [load]);
+  const found = find(games ?? [], useDeferredValue(search));
+  const of = (f: Filter) => (f === "all" ? found : found.filter((g) => groupOf(g) === f));
+  const shown = of(filter);
+  const look = (next: boolean) => {
+    setGrid(next);
+    localStorage.setItem(LOOK, next ? "grid" : "list");
+  };
 
-  const words = search.trim().toLowerCase();
-  const found = games?.filter((g) => `${g.title} ${g.id}`.toLowerCase().includes(words)) ?? [];
-  const main = found.filter((g) => g.kind === "game" || g.kind === "app");
-  const extra = found.filter((g) => g.kind === "data" || g.kind === "other");
-
-  const list = (shown: Game[]) => (
-    <ul className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
-      {shown.map((g) => (
-        <li key={g.path} className="card flex items-center gap-3 p-3">
-          <Picture src={api.picture(console.id, g)} />
-          <div className="min-w-0 flex-1">
-            <p className="line-clamp-2 font-medium break-words" title={g.title}>
-              {g.title}
-            </p>
-            <p className="text-xs text-(--muted)">
-              {[g.id, g.version && t("games_version", { version: g.version })]
-                .filter(Boolean)
-                .join(" · ")}
-            </p>
-          </div>
-          <IconButton
-            label={t("games_back_up", { name: g.title })}
-            onClick={() => setOpen({ what: "copy", game: g })}
-          >
-            <Download size={18} />
-          </IconButton>
-          <IconButton
-            label={t("games_remove", { name: g.title })}
-            onClick={() => setOpen({ what: "delete", game: g })}
-          >
-            <Trash2 size={18} />
-          </IconButton>
-        </li>
-      ))}
-    </ul>
+  const menu = (g: Game) => (
+    <Menu
+      label={t("more_for", { name: g.title })}
+      items={[
+        { label: t("copy_here"), icon: Download, onClick: () => setOpen({ what: "copy", game: g }) },
+        { label: t("games_folder"), icon: FolderTree, onClick: () => openFolder(g.path) },
+        {
+          label: t("games_copy_id"),
+          icon: Copy,
+          onClick: () =>
+            void navigator.clipboard?.writeText(g.id).then(
+              () => notify({ tone: "info", title: t("copied", { text: g.id }) }),
+              () => undefined,
+            ),
+        },
+        { label: t("delete"), icon: Trash2, danger: true, onClick: () => setOpen({ what: "delete", game: g }) },
+      ]}
+    />
   );
+  const facts = (g: Game) => [g.id, g.version && t("games_version", { version: g.version })].filter(Boolean).join(" · ");
 
   return (
     <Page
@@ -83,42 +112,131 @@ export function Games({ console, onSent }: { console: Console; onSent: () => voi
       title={t("nav_games")}
       about={t("games_about")}
       actions={
-        !!games?.length && (
-          <input
-            type="search"
-            className="field w-56"
-            aria-label={t("games_search")}
-            placeholder={t("games_search")}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        )
+        <Button look="primary" icon={<PackagePlus size={16} />} onClick={() => go("send", { open: "package" })}>
+          {t("choose_package")}
+        </Button>
       }
     >
       {problem && (
         <div className="mb-4">
-          <Notice>{problem}</Notice>
+          <Notice action={<Button onClick={load}>{t("retry")}</Button>}>{problem}</Notice>
         </div>
       )}
+
+      {!!games?.length && (
+        <div className="mb-5 flex flex-wrap items-center gap-2">
+          <label className="relative min-w-44 flex-1 sm:max-w-72">
+            <Search size={16} aria-hidden className="absolute start-3.5 top-1/2 -translate-y-1/2 text-(--muted)" />
+            <input
+              type="search"
+              className="field rounded-full! ps-10!"
+              aria-label={t("games_search")}
+              placeholder={t("games_search")}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </label>
+          <div className="flex max-w-full gap-2 overflow-x-auto p-0.5">
+            {FILTERS.map(([f, label]) => (
+              <Chip key={f} on={filter === f} count={of(f).length} onClick={() => setFilter(f)}>
+                {t(label)}
+              </Chip>
+            ))}
+          </div>
+          <div className="ms-auto flex items-center gap-1">
+            <IconButton label={t("games_again")} disabled={reading} onClick={() => void load()}>
+              {reading ? <Spinner /> : <RefreshCw size={17} />}
+            </IconButton>
+            <IconButton label={t("look_grid")} aria-pressed={grid} onClick={() => look(true)}>
+              <LayoutGrid size={17} />
+            </IconButton>
+            <IconButton label={t("look_list")} aria-pressed={!grid} onClick={() => look(false)}>
+              <List size={17} />
+            </IconButton>
+          </div>
+        </div>
+      )}
+
       {!games && !problem && (
-        <div className="flex items-center gap-3 text-(--muted)" role="status">
-          <Spinner /> {t("games_reading")}
-        </div>
+        <>
+          <p className="sr-only" role="status">
+            {t("games_reading")}
+          </p>
+          <div className={GRID}>
+            <Skeletons count={6} className="aspect-[320/200]" />
+          </div>
+        </>
       )}
-      {games && main.length === 0 && !words && (
-        <div className="card p-10 text-center">
-          <p className="font-medium">{t("games_none")}</p>
-          <p className="mt-1 text-(--muted)">{t("games_none_body")}</p>
-        </div>
+      {games?.length === 0 && (
+        <Empty icon={Gamepad2} title={t("games_none")} body={t("games_none_body")}>
+          <Button look="primary" icon={<PackagePlus size={16} />} onClick={() => go("send", { open: "package" })}>
+            {t("choose_package")}
+          </Button>
+          <Button icon={<FolderOpen size={16} />} onClick={() => go("send", { open: "game" })}>
+            {t("game_folder_open")}
+          </Button>
+        </Empty>
       )}
-      {list(main)}
-      {extra.length > 0 && (
-        <section className="mt-8">
-          <h2 className="text-lg font-semibold">{t("games_extra")}</h2>
-          <p className="mb-3 text-(--muted)">{t("games_extra_body")}</p>
-          {list(extra)}
-        </section>
+      {!!games?.length && shown.length === 0 && (
+        <Empty icon={SearchX} title={t("games_not_found")}>
+          <Button
+            onClick={() => {
+              setSearch("");
+              setFilter("all");
+            }}
+          >
+            {t("games_show_all")}
+          </Button>
+        </Empty>
       )}
+      {filter === "data" && shown.length > 0 && <p className="mb-4 text-(--muted)">{t("games_extra_body")}</p>}
+
+      {grid ? (
+        <ul className={GRID}>
+          {shown.map((g) => (
+            <li key={g.path} className="group min-w-0">
+              <div className="cover">
+                <div>
+                  <Picture key={g.modified} cover src={api.picture(console.id, g)} />
+                  {groupOf(g) !== "game" && (
+                    <span className="cover-tag absolute start-2 top-2">
+                      {t(groupOf(g) === "app" ? "games_app" : "games_data")}
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div className="flex items-start gap-1 px-1 pt-2.5">
+                <div className="min-w-0 flex-1">
+                  <p className="line-clamp-2 font-medium break-words" title={g.title}>
+                    {g.title}
+                  </p>
+                  <p className="mt-0.5 truncate text-xs text-(--muted)">{facts(g)}</p>
+                </div>
+                {menu(g)}
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        shown.length > 0 && (
+          <ul className="card divide-y divide-(--line)">
+            {shown.map((g) => (
+              <li key={g.path} className="flex items-center gap-3 px-3 py-2 hover:bg-(--hover)">
+                <Picture key={g.modified} src={api.picture(console.id, g)} />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-medium" title={g.title}>
+                    {g.title}
+                  </p>
+                  <p className="truncate text-xs text-(--muted)">{facts(g)}</p>
+                </div>
+                <span className="hidden text-xs text-(--muted) tabular-nums lg:block">{stamp(g.modified)}</span>
+                {menu(g)}
+              </li>
+            ))}
+          </ul>
+        )
+      )}
+
       {open?.what === "copy" && (
         <FolderDialog
           onClose={() => setOpen(null)}
@@ -143,3 +261,5 @@ export function Games({ console, onSent }: { console: Console; onSent: () => voi
     </Page>
   );
 }
+
+const GRID = "grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-[repeat(auto-fill,minmax(15rem,1fr))]";

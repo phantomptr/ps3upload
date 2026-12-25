@@ -59,10 +59,13 @@ export class Player {
   private video: VideoDecoder | null = null;
   private audio: AudioDecoder | null = null;
   private sound: AudioContext | null = null;
+  private volume: GainNode | null = null;
   private soundAt = 0;
   private stopped = false;
   private menu: Menu | null = null;
   private drawing = false;
+  /** Pictures shown so far. */
+  shown = 0;
 
   static works(): boolean {
     return typeof VideoDecoder !== "undefined";
@@ -73,7 +76,16 @@ export class Player {
     private readonly onFirst: () => void,
   ) {
     // Made while the click that started it still counts, or the browser keeps it silent.
-    if (typeof AudioDecoder !== "undefined") this.sound = new AudioContext({ sampleRate: 48000 });
+    if (typeof AudioDecoder !== "undefined") {
+      this.sound = new AudioContext({ sampleRate: 48000 });
+      this.volume = this.sound.createGain();
+      this.volume.connect(this.sound.destination);
+    }
+  }
+
+  /** 0 to 1. The ear hears the square of it as even steps. */
+  setVolume(to: number) {
+    if (this.volume) this.volume.gain.value = to * to;
   }
 
   take(p: Packet) {
@@ -103,6 +115,7 @@ export class Player {
         for (let y = 0; 2 * y + first < height; y++) {
           g?.drawImage(picture, 0, y, width, 1, 0, 2 * y + first, width, 1);
         }
+        this.shown += 1;
         this.onFirst();
       }
       picture?.close();
@@ -138,6 +151,7 @@ export class Player {
           }
           g?.drawImage(frame, 0, 0);
           frame.close();
+          this.shown += 1;
           this.onFirst();
         },
         // Damaged data: it goes on with the next whole picture.
@@ -178,7 +192,7 @@ export class Player {
       }
       const source = to.createBufferSource();
       source.buffer = buffer;
-      source.connect(to.destination);
+      source.connect(this.volume!);
       const now = to.currentTime;
       // Behind: start again a little ahead. Far ahead (the computer slept): leave this one out.
       if (this.soundAt < now) this.soundAt = now + 0.06;

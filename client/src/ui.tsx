@@ -1,4 +1,4 @@
-import { LoaderCircle, type LucideIcon, TriangleAlert } from "lucide-react";
+import { Ellipsis, LoaderCircle, type LucideIcon, TriangleAlert } from "lucide-react";
 import {
   type ButtonHTMLAttributes,
   type ReactNode,
@@ -51,7 +51,7 @@ export function IconButton({
       aria-label={label}
       title={label}
       {...rest}
-      className={`grid size-9 shrink-0 place-items-center rounded-full transition hover:bg-(--pill) disabled:opacity-40 ${danger ? "text-(--bad)" : "text-(--muted) hover:text-(--text)"}`}
+      className={`grid size-9 shrink-0 place-items-center rounded-full transition hover:bg-(--pill) disabled:opacity-40 ${danger ? "text-(--bad)" : "text-(--muted) hover:text-(--text) aria-pressed:bg-(--pill) aria-pressed:text-(--text)"}`}
     >
       {children}
     </button>
@@ -78,8 +78,10 @@ export function Dialog({
   onClose,
   children,
   footer,
+  wide = false,
 }: {
   title: string;
+  wide?: boolean;
   onClose: () => void;
   children: ReactNode;
   footer: ReactNode;
@@ -94,7 +96,7 @@ export function Dialog({
   return (
     <dialog
       ref={ref}
-      className="sheet"
+      className={wide ? "sheet wide" : "sheet"}
       aria-labelledby={id}
       onCancel={(e) => {
         e.preventDefault();
@@ -204,6 +206,7 @@ export function Field({
   );
 }
 
+/** A switch: on or off, at once. */
 export function Check({
   label,
   checked,
@@ -214,10 +217,11 @@ export function Check({
   onChange: (on: boolean) => void;
 }) {
   return (
-    <label className="flex min-h-8 items-center gap-2">
+    <label className="flex min-h-10 cursor-pointer items-center gap-3">
       <input
         type="checkbox"
-        className="size-4 accent-(--color-accent-solid)"
+        role="switch"
+        className="switch"
         checked={checked}
         onChange={(e) => onChange(e.target.checked)}
       />
@@ -318,5 +322,157 @@ export function Metric({ label, value, tone }: { label: string; value: ReactNode
       <span className="text-(--muted)">{label}</span>
       <span className={`min-w-0 truncate text-end font-medium ${tone ? TONE[tone] : ""}`}>{value}</span>
     </div>
+  );
+}
+
+/** Holds the place of a list that is still being read. */
+export function Skeletons({ count, className }: { count: number; className: string }) {
+  return Array.from({ length: count }, (_, i) => (
+    <div key={i} aria-hidden className={`skeleton ${className}`} style={{ animationDelay: `${i * 90}ms` }} />
+  ));
+}
+
+/** Nothing here yet, and what to do about it. */
+export function Empty({
+  icon: Icon,
+  title,
+  body,
+  children,
+}: {
+  icon: LucideIcon;
+  title: string;
+  body?: string;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="card flex flex-col items-center px-6 py-14 text-center">
+      <span className="mb-4 grid size-14 place-items-center rounded-2xl bg-(--color-accent-soft) text-(--accent)">
+        <Icon size={26} aria-hidden />
+      </span>
+      <p className="text-base font-semibold">{title}</p>
+      {body && <p className="mt-1 max-w-md text-(--muted)">{body}</p>}
+      {children && <div className="mt-5 flex flex-wrap justify-center gap-2">{children}</div>}
+    </div>
+  );
+}
+
+/** One of a row of choices: filters, or how a list is shown. */
+export function Chip({
+  on,
+  onClick,
+  icon,
+  count,
+  children,
+}: {
+  on: boolean;
+  onClick: () => void;
+  icon?: ReactNode;
+  count?: number;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      onClick={onClick}
+      className="chip min-h-9 shrink-0 gap-2 px-4 text-sm font-medium"
+    >
+      {icon}
+      {children}
+      {count !== undefined && <span className="text-(--muted) tabular-nums">{count}</span>}
+    </button>
+  );
+}
+
+export interface MenuItem {
+  label: string;
+  icon: LucideIcon;
+  danger?: boolean;
+  onClick: () => void;
+}
+
+/** The "..." of a thing: what can be done with it. Arrow keys, Home, End and Esc work. */
+export function Menu({ label, items }: { label: string; items: MenuItem[] }) {
+  const id = useId();
+  const button = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+
+  const place = () => {
+    const [b, l] = [button.current, list.current];
+    if (!b || !l) return;
+    const at = b.getBoundingClientRect();
+    const below = at.bottom + 4;
+    l.style.left = `${Math.max(8, Math.min(at.right - l.offsetWidth, innerWidth - l.offsetWidth - 8))}px`;
+    l.style.top = `${below + l.offsetHeight > innerHeight - 8 ? Math.max(8, at.top - l.offsetHeight - 4) : below}px`;
+  };
+  const move = (e: React.KeyboardEvent) => {
+    const all = [...list.current!.querySelectorAll<HTMLButtonElement>("button")];
+    const at = all.indexOf(document.activeElement as HTMLButtonElement);
+    const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: -1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    all.at(to % all.length)?.focus();
+  };
+  // It is placed once: it must not stay behind when the page moves under it.
+  useEffect(() => {
+    if (!open) return;
+    const close = () => list.current?.hidePopover();
+    window.addEventListener("resize", close);
+    window.addEventListener("scroll", close, true);
+    return () => {
+      window.removeEventListener("resize", close);
+      window.removeEventListener("scroll", close, true);
+    };
+  }, [open]);
+
+  return (
+    <>
+      <button
+        ref={button}
+        type="button"
+        aria-label={label}
+        title={label}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        popoverTarget={id}
+        className="grid size-9 shrink-0 place-items-center rounded-full text-(--muted) hover:bg-(--pill) hover:text-(--text) aria-expanded:bg-(--pill)"
+      >
+        <Ellipsis size={18} aria-hidden />
+      </button>
+      <div
+        ref={list}
+        id={id}
+        popover="auto"
+        role="menu"
+        aria-label={label}
+        className="menu glass-float"
+        onKeyDown={move}
+        onToggle={(e) => {
+          const now = e.newState === "open";
+          setOpen(now);
+          if (!now) return;
+          place();
+          list.current?.querySelector("button")?.focus({ preventScroll: true });
+        }}
+      >
+        {items.map(({ label, icon: Icon, danger, onClick }) => (
+          <button
+            key={label}
+            type="button"
+            role="menuitem"
+            tabIndex={-1}
+            className={danger ? "text-(--bad)" : undefined}
+            onClick={() => {
+              list.current?.hidePopover();
+              onClick();
+            }}
+          >
+            <Icon size={16} aria-hidden className={danger ? "" : "text-(--muted)"} />
+            {label}
+          </button>
+        ))}
+      </div>
+    </>
   );
 }

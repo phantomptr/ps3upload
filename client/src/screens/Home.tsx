@@ -1,6 +1,7 @@
 import {
   ArrowRight,
   Boxes,
+  Gamepad2,
   Cable,
   ChevronRight,
   Cpu,
@@ -9,7 +10,9 @@ import {
   type LucideIcon,
   MonitorPlay,
   PackagePlus,
+  Play as PlayIcon,
   RefreshCw,
+  Save,
   Usb,
   WifiOff,
 } from "lucide-react";
@@ -61,30 +64,33 @@ export function Home({
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_21rem]">
         <div className="min-w-0 space-y-6">
-          <section className="card p-5">
-            <div className="flex items-start gap-4">
-              <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-(--color-accent-soft) text-(--accent)">
+          <section className="card waves relative overflow-hidden p-6 text-white">
+            <div className="relative z-10 flex items-start gap-4">
+              <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-white/15">
                 <MonitorPlay size={22} aria-hidden />
               </span>
               <div className="min-w-0">
                 <h2 className="text-lg font-semibold tracking-[-0.01em]">{t("nav_play")}</h2>
-                <p className="mt-0.5 text-(--muted)">{t("play_body")}</p>
+                <p className="mt-0.5 max-w-xl text-white/80">{t("home_play_body", { name: console.name })}</p>
               </div>
             </div>
             <a
               href={href("play")}
-              className="mt-4 inline-flex min-h-9 items-center gap-2 rounded-full bg-(--color-accent-solid) px-4 text-sm font-medium text-white hover:brightness-110"
+              className="relative z-10 mt-5 inline-flex min-h-11 items-center gap-2 rounded-full bg-white px-6 text-sm font-semibold text-[#0d2f66] hover:bg-white/90"
             >
-              {t("home_open_play")}
+              <PlayIcon size={16} aria-hidden fill="currentColor" />
+              {t("nav_play")}
             </a>
           </section>
 
           <section
             aria-label={t("home_actions")}
-            className="grid grid-cols-2 gap-3 lg:grid-cols-4"
+            className="grid grid-cols-2 gap-3 lg:grid-cols-3"
           >
             <Tile to="send" icon={PackagePlus} label={t("nav_install")} blocked={off} />
+            <Tile to="games" icon={Gamepad2} label={t("nav_games")} blocked={off} />
             <Tile to="files" icon={FolderTree} label={t("nav_files")} blocked={off} />
+            <Tile to="saves" icon={Save} label={t("nav_saves")} blocked={off} />
             <Tile to="console" icon={Cpu} label={t("nav_console")} blocked={off} />
             <Tile to="payloads" icon={Boxes} label={t("nav_payloads")} blocked={needsHelper} />
           </section>
@@ -200,21 +206,19 @@ function Sensor(p: { label: string; value: number | null; unit: string; hot?: nu
 /** An action as an even tile: "Ready", or why it is off, in words. */
 function Tile(p: { to: Screen; icon: LucideIcon; label: string; blocked: string | null }) {
   const inside = (
-    <span className="action-tile-inner">
+    <span className="flex h-full flex-col items-start justify-between gap-4">
       <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-(--color-accent-soft) text-(--accent)">
         <p.icon size={18} aria-hidden />
       </span>
-      <span className="min-w-0 max-w-full flex-1">
-        <span className="line-clamp-2 block text-[0.9375rem] leading-tight font-medium tracking-[-0.01em]">
+      <span className="min-w-0 max-w-full">
+        <span className="flex items-center gap-1 text-[0.9375rem] leading-tight font-medium tracking-[-0.01em]">
           {p.label}
+          {!p.blocked && <ChevronRight size={15} aria-hidden className="shrink-0 text-(--muted)" />}
         </span>
         <span className="mt-0.5 block truncate text-[0.6875rem] text-(--muted)">
           {p.blocked ?? t("ready")}
         </span>
       </span>
-      {!p.blocked && (
-        <ChevronRight size={16} aria-hidden className="action-tile-chevron shrink-0 text-(--muted)" />
-      )}
     </span>
   );
   return p.blocked ? (

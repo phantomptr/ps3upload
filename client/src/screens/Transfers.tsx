@@ -1,8 +1,19 @@
-import { Activity, ArrowDownToLine, ArrowUpFromLine, Pause, Play, X } from "lucide-react";
+import {
+  Activity,
+  ArrowDownToLine,
+  ArrowUpFromLine,
+  CircleAlert,
+  CircleCheck,
+  Pause,
+  Play,
+  Send,
+  X,
+} from "lucide-react";
 import { api, type Console, type Transfer } from "../api";
 import { baseName, duration, size } from "../format";
 import { t } from "../strings";
-import { ActionError, Button, IconButton, Page, useAction } from "../ui";
+import { ActionError, Button, Empty, IconButton, Page, Spinner, useAction } from "../ui";
+import { go } from "../nav";
 
 const isOver = (j: Transfer) => ["done", "failed", "cancelled"].includes(j.status);
 /** The engine wants a failed one cancelled first when it left something on the PS3. */
@@ -23,11 +34,13 @@ export function Transfers({
 }) {
   const clear = useAction();
   const done = transfers.filter((j) => j.status === "done" || j.status === "cancelled");
-  // What runs and waits, in order; then what is over, newest first.
-  const shown = [
-    ...transfers.filter((j) => !isOver(j)),
-    ...transfers.filter(isOver).toReversed(),
-  ];
+  const now = transfers.filter((j) => j.status === "running");
+  const groups = [
+    [t("group_now"), now],
+    [t("group_stopped"), transfers.filter((j) => j.status === "failed" || j.status === "paused")],
+    [t("group_next"), transfers.filter((j) => j.status === "queued")],
+    [t("group_over"), done.toReversed()],
+  ] as const;
   return (
     <Page
       icon={Activity}
@@ -50,22 +63,36 @@ export function Transfers({
       }
     >
       <ActionError text={clear.error} />
-      {shown.length === 0 && (
-        <div className="card p-10 text-center">
-          <p className="font-medium">{t("none_yet")}</p>
-          <p className="mt-1 text-(--muted)">{t("none_yet_body")}</p>
-        </div>
+      {transfers.length === 0 && (
+        <Empty icon={Activity} title={t("none_yet")} body={t("none_yet_body")}>
+          <Button look="primary" icon={<Send size={16} />} onClick={() => go("send")}>
+            {t("nav_install")}
+          </Button>
+        </Empty>
       )}
-      <ul className="flex flex-col gap-3">
-        {shown.map((j) => (
-          <Item
-            key={j.id}
-            job={j}
-            console={consoles.length > 1 ? consoles.find((c) => c.id === j.console) : undefined}
-            onChange={onChange}
-          />
-        ))}
-      </ul>
+      <div className="space-y-7">
+        {groups.map(
+          ([title, jobs]) =>
+            jobs.length > 0 && (
+              <section key={title}>
+                <h2 className="mb-2.5 flex items-center gap-2 px-1 text-[0.6875rem] font-medium tracking-[0.08em] text-(--muted) uppercase">
+                  {title}
+                  <span className="rounded-full bg-(--color-surface-3) px-2 leading-5 tabular-nums">{jobs.length}</span>
+                </h2>
+                <ul className="flex flex-col gap-3">
+                  {jobs.map((j) => (
+                    <Item
+                      key={j.id}
+                      job={j}
+                      console={consoles.length > 1 ? consoles.find((c) => c.id === j.console) : undefined}
+                      onChange={onChange}
+                    />
+                  ))}
+                </ul>
+              </section>
+            ),
+        )}
+      </div>
     </Page>
   );
 }
@@ -92,6 +119,7 @@ function Item({
       await onChange();
     });
   const Icon = job.kind === "upload" ? ArrowUpFromLine : ArrowDownToLine;
+  const running = job.status === "running";
   const name = baseName(job.source);
   const planned = job.files_total > 0;
   const left = job.bytes_per_second
@@ -109,9 +137,23 @@ function Item({
     job.links > 0 && t("links", { count: job.links }),
   ].filter(Boolean);
   return (
-    <li className="card p-4">
+    <li className={`card p-4 ${running ? "border-(--color-accent)/50!" : ""}`}>
       <div className="flex items-center gap-3">
-        <Icon size={18} className="shrink-0 text-(--muted)" aria-hidden />
+        <span
+          className={`grid size-10 shrink-0 place-items-center rounded-full ${
+            running ? "bg-(--color-accent-soft) text-(--accent)" : `bg-(--color-surface-3) ${COLOR[job.status] ?? "text-(--muted)"}`
+          }`}
+        >
+          {running ? (
+            <Spinner />
+          ) : job.status === "done" ? (
+            <CircleCheck size={18} aria-hidden />
+          ) : job.status === "failed" ? (
+            <CircleAlert size={18} aria-hidden />
+          ) : (
+            <Icon size={18} aria-hidden />
+          )}
+        </span>
         <div className="min-w-0 flex-1">
           <div className="truncate font-medium" title={job.source}>
             {name}
@@ -121,8 +163,10 @@ function Item({
             {console && ` · ${console.name}`}
           </div>
         </div>
-        <span role="status" className={COLOR[job.status] ?? "text-(--muted)"}>
-          {t(`st_${job.status}`)}
+        <span role="status" className={`text-sm tabular-nums ${COLOR[job.status] ?? "text-(--muted)"}`}>
+          {running && planned
+            ? `${Math.floor((job.bytes_done / Math.max(1, job.bytes_total)) * 100)}%`
+            : t(`st_${job.status}`)}
         </span>
         {(job.status === "running" || job.status === "queued") && (
           <IconButton

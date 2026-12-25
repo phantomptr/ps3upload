@@ -26,6 +26,10 @@ want PS3Upload to rely on them.
   Phones run the whole engine (`client/src-tauri/src/lib.rs`, `scripts/release/android*`); who may use an engine
   on a server: `access.rs`. `gh workflow run publish.yml` builds all and publishes nothing; only a tag releases.
 - First test on a real PS3, with its owner: `scripts/first_test.py`.
+- Pages tell what happened through `client/src/notices.ts` (messages and the bell). Dropped files: `drop.tsx`; the desktop
+  shell hands it their paths.
+- Phones start the engine with a key (`start_private`, `access.rs`): every request needs its cookie, also Android's service.
+- Game folders: `ps3upload-core/src/disc.rs`, `engine/.../builds.rs`, `docs/GAME_FOLDERS.md`.
 - After changing `ps3/`, raise the `VERSION` in that program: only a newer one replaces what runs.
 - `tests/pretend_ps3.py`: the real engine against console-testbed's pretend PS3 (another project's, made
   from webMAN's source on its own). Run it after changing transfers; about 45 s.

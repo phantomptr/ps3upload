@@ -1,6 +1,7 @@
+import { File, Folder } from "lucide-react";
 import { useState } from "react";
 import { api, type LocalEntry } from "./api";
-import { isPackage } from "./format";
+import { isPackage, size } from "./format";
 import { LocalPicker } from "./LocalPicker";
 import { t } from "./strings";
 import { ActionError, Button, Check, Dialog, useAction } from "./ui";
@@ -11,6 +12,7 @@ export function SendDialog({
   into,
   packages = false,
   canInstall = true,
+  start,
   onClose,
   onSent,
 }: {
@@ -19,10 +21,12 @@ export function SendDialog({
   /** Only packages, installed when they arrive. */
   packages?: boolean;
   canInstall?: boolean;
+  /** Dropped on the window: chosen already. */
+  start?: LocalEntry[];
   onClose: () => void;
   onSent: () => void;
 }) {
-  const [chosen, setChosen] = useState<LocalEntry[]>([]);
+  const [chosen, setChosen] = useState<LocalEntry[]>(start ?? []);
   const [skip, setSkip] = useState(false);
   const [verify, setVerify] = useState(false);
   const [install, setInstall] = useState(packages && canInstall);
@@ -73,6 +77,23 @@ export function SendDialog({
       }
     >
       <p className="mb-3 truncate text-(--muted)">{t("choose_send_to", { path: into })}</p>
+      {start ? (
+        <ul className="max-h-72 divide-y divide-(--line) overflow-y-auto rounded-lg border border-(--line)">
+          {start.map((entry) => (
+            <li key={entry.path} className="flex min-h-10 items-center gap-2.5 px-3">
+              {entry.dir ? (
+                <Folder size={16} className="shrink-0 text-(--accent)" aria-hidden />
+              ) : (
+                <File size={16} className="shrink-0 text-(--muted)" aria-hidden />
+              )}
+              <span className="min-w-0 flex-1 truncate" title={entry.path}>
+                {entry.name}
+              </span>
+              {!entry.dir && <span className="text-xs text-(--muted)">{size(entry.size)}</span>}
+            </li>
+          ))}
+        </ul>
+      ) : (
       <LocalPicker
         chosen={chosen}
         onChosen={(next) => {
@@ -81,6 +102,7 @@ export function SendDialog({
         }}
         filter={packages ? (e) => isPackage(e.name) : undefined}
       />
+      )}
       <fieldset className="mt-3">
         <legend className="sr-only">{t("options")}</legend>
         {!packages && <Check label={t("opt_skip")} checked={skip} onChange={setSkip} />}

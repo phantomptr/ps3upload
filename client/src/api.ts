@@ -78,6 +78,83 @@ export interface LocalFolder {
   entries: LocalEntry[];
 }
 
+export interface GameExtra {
+  path: string;
+  rel: string;
+  title: string;
+  package_title: string | null;
+  content_id: string | null;
+  version: string | null;
+  kind: "update" | "dlc" | "game" | "package";
+  bytes: number;
+  readable: boolean;
+  has_eboot: boolean;
+  home_ready_eboot: boolean;
+}
+
+export interface GameOmitted {
+  name: string;
+  kind: "firmware_update" | "bonus_videos";
+  bytes: number;
+}
+
+export interface GameFolder {
+  root: string;
+  game_dir: string;
+  title: string;
+  title_id: string;
+  version: string | null;
+  category: string;
+  content_id: string;
+  bytes: number;
+  files: number;
+  dirs: number;
+  links: number;
+  eboot: "sce" | "elf" | "unknown";
+  eboot_flags: number | null;
+  eboot_app_type: number | null;
+  eboot_home_ready: boolean;
+  extras: GameExtra[];
+  omitted: GameOmitted[];
+  warnings: ("needs_home_executable" | "links_ignored")[];
+}
+
+export interface BuiltPackage {
+  path: string;
+  bytes: number;
+  content_id: string;
+  title: string;
+  title_id: string;
+  files: number;
+}
+
+export interface PackageBuild {
+  state: "running" | "done" | "failed" | "stopped";
+  title: string;
+  bytes_done: number;
+  bytes_total: number;
+  package: BuiltPackage | null;
+  error: string | null;
+}
+
+export interface RemotePairSlot {
+  slot: number;
+  state: "used" | "free" | "missing";
+}
+
+export interface RemotePairing {
+  slots: RemotePairSlot[];
+  paired: number;
+  free: number;
+  missing: number;
+}
+
+export interface RemotePairResult {
+  paired: boolean;
+  restarted: boolean;
+  pairing: RemotePairing;
+}
+
 export interface Options {
   existing: "replace" | "skip_same_size";
   verify: boolean;
@@ -106,6 +183,16 @@ export interface Transfer {
 /** The engine itself did not answer (not: the PS3 did not). */
 export class EngineGone extends Error {}
 
+/** The engine said no. 409: something is there already. */
+export class Refused extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   let response: Response;
   try {
@@ -118,14 +205,25 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
     throw new EngineGone();
   }
   const answer = (await response.json().catch(() => null)) as { error?: string } | null;
-  if (!response.ok) throw new Error(answer?.error ?? `${response.status}`);
+  if (!response.ok) throw new Refused(response.status, answer?.error ?? `${response.status}`);
   return answer as T;
 }
 
 const at = (id: string) => `/consoles/${encodeURIComponent(id)}`;
 
+/** A picture of the Play screen into the Downloads folder of the engine's computer. */
+async function capture(png: Blob): Promise<{ path: string }> {
+  const response = await fetch("/api/captures", { method: "POST", body: png }).catch(() => {
+    throw new EngineGone();
+  });
+  const answer = (await response.json().catch(() => null)) as { path: string; error?: string } | null;
+  if (!response.ok || !answer) throw new Refused(response.status, answer?.error ?? `${response.status}`);
+  return answer;
+}
+
 export const api = {
-  version: () => call<{ version: string }>("GET", "/version"),
+  capture,
+  version: () => call<{ version: string; private: boolean }>("GET", "/version"),
   /** Saves the bug report into the Downloads folder. */
   report: () => call<{ path: string }>("POST", "/report"),
   consoles: () => call<Console[]>("GET", "/consoles"),
@@ -159,10 +257,27 @@ export const api = {
   /** Where the Play screen connects to (engine: play.rs). */
   playUrl: (id: string, want: "control" | "menu" | "remote") =>
     `${location.origin.replace(/^http/, "ws")}/api${at(id)}/play?picture=${want === "remote"}&menu=${want === "menu"}`,
+  remotePairing: (id: string) => call<RemotePairing>("GET", `${at(id)}/remote-play/pairing`),
+  pairRemotePlay: (id: string) =>
+    call<RemotePairResult>("POST", `${at(id)}/remote-play/pair`, { confirm: true }),
   power: (id: string, action: "shutdown" | "restart") =>
     call<object>("POST", `${at(id)}/power`, { action }),
   local: (path: string | null) =>
     call<LocalFolder>("GET", `/local?path=${encodeURIComponent(path ?? "")}`),
+  inspectGameFolder: (path: string) =>
+    call<GameFolder>("POST", "/game-folders/inspect", { path }),
+  /** Starts it; one at a time. */
+  buildPackage: (path: string) => call<PackageBuild>("POST", "/game-folders/package", { path }),
+  packageBuild: () => call<PackageBuild | null>("GET", "/game-folders/package"),
+  /** Stops the one that runs, or forgets the one that ended. */
+  endPackageBuild: () => call<object>("DELETE", "/game-folders/package"),
+  importGame: (
+    console: string,
+    path: string,
+    extras: string[],
+    options: Options,
+    replace: boolean,
+  ) => call<Transfer[]>("POST", "/game-folders/import", { console, path, extras, options, replace }),
   transfers: () => call<Transfer[]>("GET", "/transfers"),
   send: (console: string, source: string, into: string, options: Options) =>
     call<Transfer>("POST", "/transfers", { kind: "upload", console, source, into, options }),

@@ -41,6 +41,21 @@ fn open_outside(app: &tauri::AppHandle, to: &Url) {
     }
 }
 
+/// Files over the window: the page has no other way to learn where they are (client/src/drop.tsx).
+#[cfg(desktop)]
+fn dropped(event: &tauri::DragDropEvent) -> Option<String> {
+    let what = match event {
+        tauri::DragDropEvent::Enter { .. } => "\"over\"".into(),
+        tauri::DragDropEvent::Drop { paths, .. } => {
+            let paths: Vec<_> = paths.iter().map(|p| p.to_string_lossy()).collect();
+            serde_json::to_string(&paths).unwrap_or_else(|_| "[]".into())
+        }
+        tauri::DragDropEvent::Leave => "\"gone\"".into(),
+        _ => return None, // every move of the mouse
+    };
+    Some(format!("window.ps3uploadDrop?.({what})"))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -48,14 +63,21 @@ pub fn run() {
         .setup(|app| {
             #[cfg(mobile)]
             folders(app)?;
-            let port = tauri::async_runtime::block_on(ps3upload_engine::start_or_join())?;
-            let url: Url = format!("http://127.0.0.1:{port}/").parse()?;
+            #[cfg(desktop)]
+            let url = {
+                let port = tauri::async_runtime::block_on(ps3upload_engine::start_or_join())?;
+                format!("http://127.0.0.1:{port}/")
+            };
+            #[cfg(mobile)]
+            let url = tauri::async_runtime::block_on(ps3upload_engine::start_private())?;
+            let url: Url = url.parse()?;
+            let port = url.port();
             let (link, window) = (app.handle().clone(), app.handle().clone());
             let page = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
                 // This window is for the app's page only. On a phone a link that asks for a new
                 // window comes here too.
                 .on_navigation(move |to| {
-                    let own = to.host_str() == Some("127.0.0.1") && to.port() == Some(port);
+                    let own = to.host_str() == Some("127.0.0.1") && to.port() == port;
                     if !own {
                         open_outside(&link, to);
                     }
@@ -71,7 +93,18 @@ pub fn run() {
                 .inner_size(1180.0, 780.0)
                 .min_inner_size(380.0, 520.0)
                 .center();
-            page.build()?;
+            let page = page.build()?;
+            #[cfg(desktop)]
+            page.clone().on_window_event(move |event| {
+                let tauri::WindowEvent::DragDrop(event) = event else {
+                    return;
+                };
+                if let Some(script) = dropped(event) {
+                    let _ = page.eval(script);
+                }
+            });
+            #[cfg(mobile)]
+            let _ = page;
             Ok(())
         })
         .run(tauri::generate_context!())

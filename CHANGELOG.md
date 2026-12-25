@@ -13,11 +13,19 @@ yet, and nothing is on PS3HEN.**
 
 - Send files and folders to a jailbroken PS3 over the network, pause them and go on later, and copy files back.
 - Install packages from the computer: the game is unpacked while it is sent.
+- Copy the folder of a disc game into the PS3's Game menu, or save it on the computer as a `.pkg`. You see how far it
+  is and can stop it, and PS3Upload asks before it replaces a game that is there. Updates and add-ons in the folder can
+  be chosen along with it. A game whose program only starts from a disc needs a package that replaces the program.
 - See the games and saves on the PS3; back saves up and put them back. The save that was there is kept.
 - Browse the PS3's drives, see temperatures and free space, restart the PS3 or turn it off.
 - Let the fan keep the PS3 below 60, 65, 70 or 75 degrees (custom firmware with a recent Cobra).
-- Control the PS3 from the computer and see its menu here, or use the PS3's own Remote Play with a device you paired
-  before.
+- Control the PS3 from the computer and see its menu here.
+- Or play through the PS3's own Remote Play, with sound: pair this computer once on the Play page (the PS3 restarts),
+  then one press opens Remote Play on the PS3, and Stop closes it. Volume, full screen and saving a picture are on the
+  picture. Tried in the PS3's menu only, not in games.
+- Drop packages, files or a game folder on the window to send them.
+- Search with ⌘K or Ctrl K, a bell that keeps what was done or went wrong, and your games with large pictures.
 - PS3Upload can start with the PS3, and turns that off by itself when a start goes wrong.
 - Runs on Windows, macOS, Linux (also on ARM), Android, iPhone and iPad, and in a browser from a home server (Docker).
+- On a phone, other apps cannot reach your PS3 through PS3Upload.
 - Works with custom firmware (Cobra) and PS3HEN. webMAN MOD is not needed.

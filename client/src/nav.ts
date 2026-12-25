@@ -51,14 +51,17 @@ export const SECTIONS: { title: Key; screens: Screen[] }[] = [
 export const PHONE: Screen[] = ["home", "send", "play", "files", "more"];
 
 function current(): Screen {
-  const name = location.hash.replace(/^#\/?/, "");
+  const name = location.hash.replace(/^#\/?/, "").split("?")[0]!;
   return Object.hasOwn(SCREENS, name) ? (name as Screen) : "home";
 }
 
 export const href = (screen: Screen) => `#/${screen}`;
-export const go = (screen: Screen) => {
-  location.hash = href(screen);
+/** `ask` goes into the address: what the screen opens with. */
+export const go = (screen: Screen, ask?: Record<string, string>) => {
+  location.hash = ask ? `${href(screen)}?${new URLSearchParams(ask)}` : href(screen);
 };
+/** What this screen was opened with. */
+export const asked = (name: string) => new URLSearchParams(location.hash.split("?")[1]).get(name);
 
 /** The open screen; the window's back and forward work. */
 export function useScreen(): Screen {

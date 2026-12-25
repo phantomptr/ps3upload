@@ -1089,6 +1089,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "fs4"
+version = "1.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "77ef21c1191fc66f6f0b6d38ce4b22d589e42980abb4e27bb6c94e4ff4076d5a"
+dependencies = [
+ "rustix",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
 name = "futures-channel"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2616,6 +2626,7 @@ name = "ps3upload-desktop"
 version = "0.0.1"
 dependencies = [
  "ps3upload-engine",
+ "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-opener",
@@ -2627,6 +2638,8 @@ version = "0.0.1"
 dependencies = [
  "axum",
  "dirs",
+ "fs4",
+ "getrandom 0.3.4",
  "ps3upload-core",
  "rust-embed",
  "serde",

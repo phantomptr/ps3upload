@@ -1,8 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, type Console, EngineGone, type Transfer } from "./api";
+import { api, type Console, EngineGone, type GameFolder, type LocalEntry, type Transfer } from "./api";
 import { android } from "./device";
+import { DropHere } from "./drop";
+import { isPackage } from "./format";
+import { GameFolderDialog } from "./GameFolderDialog";
 import { Shell } from "./layout/Shell";
+import { Toasts } from "./layout/Toasts";
 import { go, useScreen } from "./nav";
+import { useTransferNotices } from "./notices";
 import { ConsoleForm } from "./screens/ConsoleForm";
 import { ConsoleScreen } from "./screens/ConsoleScreen";
 import { Connection } from "./screens/Connection";
@@ -12,9 +17,10 @@ import { Home } from "./screens/Home";
 import { Payloads } from "./screens/Payloads";
 import { Play } from "./screens/Play";
 import { Saves } from "./screens/Saves";
-import { Send } from "./screens/Send";
+import { PACKAGES, Send } from "./screens/Send";
 import { BugReport, Help, Mcp, More, Settings } from "./screens/Small";
 import { Transfers } from "./screens/Transfers";
+import { SendDialog } from "./SendDialog";
 import { useStatus } from "./status";
 import { t } from "./strings";
 import { useTheme } from "./theme";
@@ -23,6 +29,7 @@ import { dailyCheck } from "./update";
 
 const CHOSEN = "ps3upload.console";
 const START = "/dev_hdd0";
+const NONE: Console[] = [];
 
 export function App() {
   const screen = useScreen();
@@ -30,9 +37,10 @@ export function App() {
   const [consoles, setConsoles] = useState<Console[] | null>(null);
   const [chosen, setChosen] = useState(() => localStorage.getItem(CHOSEN));
   const [path, setPath] = useState(START);
-  const [transfers, setTransfers] = useState<Transfer[]>([]);
+  const [transfers, setTransfers] = useState<Transfer[] | null>(null);
   const [gone, setGone] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [dropped, setDropped] = useState<LocalEntry[] | GameFolder | null>(null);
   const [version, setVersion] = useState<string | null>(null);
   const [newer, setNewer] = useState<string | null>(null);
 
@@ -48,7 +56,10 @@ export function App() {
     setConsoles(await api.consoles().catch(() => null));
   }, []);
 
-  const active = transfers.filter((j) => j.status === "running" || j.status === "queued").length;
+  const all = transfers ?? [];
+  const running = all.find((j) => j.status === "running");
+  const active = all.filter((j) => j.status === "running" || j.status === "queued").length;
+  useTransferNotices(transfers, consoles ?? NONE, screen === "activity");
   useEffect(() => {
     void refresh();
     const timer = setInterval(refresh, active > 0 ? 1000 : 4000);
@@ -85,8 +96,20 @@ export function App() {
     void loadConsoles();
   };
   const sent = () => {
+    setDropped(null);
     go("activity");
     void refresh();
+  };
+
+  const drop = (entries: LocalEntry[]) => {
+    const [first] = entries;
+    if (entries.length > 1 || !first?.dir) return setDropped(entries);
+    // One folder: a game, or just a folder.
+    void api.inspectGameFolder(first.path).then(setDropped, () => setDropped(entries));
+  };
+  const openFolder = (folder: string) => {
+    setPath(folder);
+    go("files");
   };
 
   const inside = () => {
@@ -106,7 +129,7 @@ export function App() {
       return <div className="grid h-full place-items-center">{!gone && <Spinner />}</div>;
     }
     if (screen === "activity") {
-      return <Transfers transfers={transfers} consoles={consoles} onChange={refresh} />;
+      return <Transfers transfers={all} consoles={consoles} onChange={refresh} />;
     }
     if (!console) {
       return (
@@ -128,7 +151,7 @@ export function App() {
       case "play":
         return <Play key={console.id} console={console} />;
       case "games":
-        return <Games key={console.id} console={console} onSent={sent} />;
+        return <Games key={console.id} console={console} onSent={sent} openFolder={openFolder} />;
       case "saves":
         return <Saves key={console.id} console={console} onSent={sent} />;
       case "send":
@@ -156,10 +179,7 @@ export function App() {
             console={console}
             live={live}
             engineUp={!gone}
-            openDrive={(drive) => {
-              setPath(drive);
-              go("files");
-            }}
+            openDrive={openFolder}
           />
         );
     }
@@ -176,6 +196,7 @@ export function App() {
         console={console}
         live={live}
         active={active}
+        running={running}
         dark={dark}
         onChoose={choose}
         onAdd={() => setAdding(true)}
@@ -188,6 +209,28 @@ export function App() {
         )}
         {inside()}
       </Shell>
+      <Toasts />
+      <DropHere to={console?.name ?? null} onDrop={drop} />
+      {console && Array.isArray(dropped) && (
+        <SendDialog
+          console={console.id}
+          start={dropped}
+          packages={dropped.every((e) => isPackage(e.name))}
+          into={dropped.every((e) => isPackage(e.name)) ? PACKAGES : path === "/" ? START : path}
+          canInstall={live.status?.can_install !== false}
+          onClose={() => setDropped(null)}
+          onSent={sent}
+        />
+      )}
+      {console && dropped && !Array.isArray(dropped) && (
+        <GameFolderDialog
+          console={console.id}
+          start={dropped}
+          canCopy={!!live.status?.helper}
+          onClose={() => setDropped(null)}
+          onSent={sent}
+        />
+      )}
       {adding && (
         <Dialog title={t("add_ps3")} onClose={() => setAdding(false)} footer={null}>
           <ConsoleForm onSaved={added} onCancel={() => setAdding(false)} />

@@ -1,5 +1,5 @@
 import { Bug, CircleHelp, Palette, Plug, RefreshCw, Settings as Gear } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../api";
 import { FIXED, href, SCREENS, SECTIONS } from "../nav";
 import { t } from "../strings";
@@ -62,13 +62,17 @@ export function Settings({ theme, onTheme }: { theme: Theme; onTheme: (theme: Th
 }
 
 export function Mcp() {
+  const [closed, setClosed] = useState(false);
+  useEffect(() => void api.version().then((v) => setClosed(v.private), () => undefined), []);
   return (
     <Page icon={Plug} title={t("nav_mcp")} about={t("mcp_about")}>
       <Card icon={Plug} title={t("mcp_title")}>
-        <p className="mb-3 max-w-3xl text-(--muted)">{t("mcp_body")}</p>
-        <code className="block rounded-(--radius-field) bg-(--hover) px-3 py-2 font-mono select-all">
-          {location.origin}/mcp
-        </code>
+        <p className="max-w-3xl text-(--muted)">{t(closed ? "mcp_phone" : "mcp_body")}</p>
+        {!closed && (
+          <code className="mt-3 block rounded-(--radius-field) bg-(--hover) px-3 py-2 font-mono select-all">
+            {location.origin}/mcp
+          </code>
+        )}
       </Card>
     </Page>
   );
