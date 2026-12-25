@@ -32,6 +32,6 @@ for (const [name, html] of Object.entries(pages)) {
 test("FAQ.md cannot bring its own HTML or scripts", async () => {
   const { renderFaq } = await import("./site-faq.mjs");
   const html = renderFaq("# F\n\n## A <b>?\n\n<script>x</script> [a](javascript:x) [b](https://example.com)\n");
-  assert.ok(!/<script|javascript:|<b>/.test(html), html);
+  assert.ok(!/<script|javascript:|<b>/i.test(html), html);
   assert.ok(html.includes('<a href="https://example.com">b</a>'));
 });

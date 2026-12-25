@@ -102,9 +102,11 @@ test("no .ipa and nothing usable to carry forward writes nothing and does not fa
 test("older versions stay listed behind the new one, without repeats and without growing forever", () => {
   withDir((dir) => {
     const previous = join(dir, "previous.json");
+    let before;
     for (const version of ["0.0.1", "0.0.2", "0.0.3", "0.0.4", "0.0.5", "0.0.6", "0.0.6"]) {
-      const out = generate(dir, makeIpa(dir, version), version, existsSync(previous) ? previous : undefined);
+      const out = generate(dir, makeIpa(dir, version), version, before);
       writeFileSync(previous, readFileSync(out));
+      before = previous;
     }
     const versions = readJson(previous).apps[0].versions.map((v) => v.version);
     assert.deepEqual(versions, ["0.0.6", "0.0.5", "0.0.4", "0.0.3", "0.0.2"]);
