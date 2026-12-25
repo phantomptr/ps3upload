@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering::SeqCst;
 use std::sync::Arc;
 use std::time::Duration;
 
-use ps3upload_engine::jobs::{Existing, Kind, Options, Queue, Status, View};
+use ps3upload_engine::jobs::{Existing, Kind, Options, Queue, Restore, Status, View};
 use ps3upload_engine::store::{Console, Consoles};
 use ps3upload_fake::FakePs3;
 use tokio::task::JoinHandle;
@@ -225,6 +225,13 @@ async fn notices_a_cut_off_file() {
     let view = rig.over(&id).await;
     assert_eq!(view.status, Status::Failed);
     assert_eq!(rig.on_ps3(PKG), b"the old one");
+    // It is not taken off the list while something of it is on the PS3.
+    assert_eq!(rig.temporary(DIR).len(), 2);
+    assert!(rig.queue.remove(&id).is_err());
+    rig.queue.cancel(&id).unwrap();
+    rig.until(&id, |v| v.status == Status::Cancelled).await;
+    assert!(rig.temporary(DIR).is_empty());
+    rig.queue.remove(&id).unwrap();
 }
 
 #[tokio::test]
@@ -276,14 +283,104 @@ async fn downloads_a_folder() {
     std::fs::write(rig.ps3.local(save).join("PARAM.SFO"), b"sfo").unwrap();
     let to = rig.dir.path().join("out/SAVE1");
     // An unfinished one that belongs to nothing: its content must not end up in the file.
-    std::fs::create_dir_all(to.join("sub")).unwrap();
-    std::fs::write(to.join("sub/DATA.ps3part"), b"rubbish").unwrap();
+    let work = rig.dir.path().join("out/SAVE1.ps3part");
+    std::fs::create_dir_all(work.join("sub")).unwrap();
+    std::fs::write(work.join("sub/DATA.ps3part"), b"rubbish").unwrap();
     let to_text = to.to_str().unwrap().to_string();
     let id = rig.queue.add(Kind::Download, "c".into(), save.into(), to_text, Options::default()).id;
     let view = rig.over(&id).await;
     assert_eq!((view.status, view.message), (Status::Done, None));
     assert_eq!(std::fs::read(to.join("sub/DATA")).unwrap(), data);
     assert_eq!(std::fs::read(to.join("PARAM.SFO")).unwrap(), b"sfo");
+    assert!(!work.exists());
+}
+
+/// The game saved again while its backup was paused: nothing of the old save is left in it.
+#[tokio::test]
+async fn a_backup_is_of_one_moment() {
+    let mut rig = Rig::new().await;
+    let save = rig.ps3.local("/dev_hdd0/home/00000001/savedata/SAVE1");
+    std::fs::create_dir_all(&save).unwrap();
+    let put = |name: &str, content: &[u8], day: u64| {
+        std::fs::write(save.join(name), content).unwrap();
+        let when = std::time::UNIX_EPOCH + Duration::from_secs(1_700_000_000 + day * 86400);
+        let file = std::fs::File::options().write(true).open(save.join(name)).unwrap();
+        file.set_modified(when).unwrap();
+    };
+    let (old, new) = (bytes(60_000_000), bytes(60_000_000).into_iter().rev().collect::<Vec<_>>());
+    put("a", b"old", 0);
+    put("b", b"same", 0);
+    put("c", b"gone soon", 0);
+    put("z", &old, 0);
+    let to = rig.dir.path().join("SAVE1");
+    let from = "/dev_hdd0/home/00000001/savedata/SAVE1".to_string();
+    let dest = to.to_str().unwrap().to_string();
+    let id = rig.queue.add(Kind::Download, "c".into(), from, dest, Options::default()).id;
+    rig.until(&id, |v| v.files_done == 3 && v.bytes_done > 100_000).await;
+    rig.queue.pause(&id).unwrap();
+    rig.until(&id, |v| v.status == Status::Paused).await;
+    assert!(!to.exists(), "it has its own name only when it is complete");
+    put("a", b"new", 1);
+    put("d", b"added", 1);
+    put("z", &new, 1);
+    std::fs::remove_file(save.join("c")).unwrap();
+    rig.restart().await;
+    rig.queue.resume(&id).unwrap();
+    let view = rig.over(&id).await;
+    assert_eq!((view.status, view.message, view.files_done), (Status::Done, None, 4));
+    let mut names: Vec<_> =
+        std::fs::read_dir(&to).unwrap().map(|e| e.unwrap().file_name()).collect();
+    names.sort();
+    assert_eq!(names, ["a", "b", "d", "z"]);
+    for (name, content) in [("a", b"new".as_slice()), ("b", b"same"), ("d", b"added"), ("z", &new)]
+    {
+        assert!(std::fs::read(to.join(name)).unwrap() == content, "{name}");
+    }
+
+    // Cancelled half way: what arrived stays, and its name says that it is not everything.
+    let to = rig.dir.path().join("SAVE2");
+    let from = "/dev_hdd0/home/00000001/savedata/SAVE1".to_string();
+    let dest = to.to_str().unwrap().to_string();
+    let id = rig.queue.add(Kind::Download, "c".into(), from, dest, Options::default()).id;
+    rig.until(&id, |v| v.files_done == 3).await;
+    rig.queue.cancel(&id).unwrap();
+    let view = rig.over(&id).await;
+    assert_eq!(view.status, Status::Cancelled);
+    assert!(view.message.unwrap().contains("SAVE2.ps3part"));
+    assert!(!to.exists() && rig.dir.path().join("SAVE2.ps3part/a").exists());
+}
+
+/// A backup takes the place of the save when all of it has arrived, not before.
+#[tokio::test]
+async fn a_save_stays_until_the_backup_is_there() {
+    let rig = Rig::new().await;
+    let home = "/dev_hdd0/home/00000001/savedata";
+    std::fs::create_dir_all(rig.ps3.local(home).join("SAVE1")).unwrap();
+    std::fs::write(rig.ps3.local(home).join("SAVE1/DATA"), b"now").unwrap();
+    rig.file("backup/DATA", &bytes(8_000_000));
+    let start = || {
+        let source = rig.dir.path().join("src/backup").to_str().unwrap().to_string();
+        let restore = Restore { user: "00000001".into(), name: "SAVE1".into(), aside: None };
+        let dest = |_: &[String]| format!("{home}/SAVE1");
+        let options = Options::default();
+        rig.queue.add_as(Kind::Upload, "c".into(), source, options, Some(restore), dest).id
+    };
+    rig.ps3.state.faults.upload_delay_ms.store(5, SeqCst);
+    let id = start();
+    rig.until(&id, |v| v.bytes_done > 1_000_000).await;
+    assert_eq!(rig.on_ps3(&format!("{home}/SAVE1/DATA")), b"now");
+    rig.queue.cancel(&id).unwrap();
+    assert_eq!(rig.over(&id).await.status, Status::Cancelled);
+    assert_eq!(rig.on_ps3(&format!("{home}/SAVE1/DATA")), b"now");
+    let left = std::fs::read_dir(rig.ps3.local("/dev_hdd0/tmp/ps3upload/restore")).unwrap();
+    assert_eq!(left.count(), 0);
+
+    rig.ps3.state.faults.upload_delay_ms.store(0, SeqCst);
+    let view = rig.over(&start()).await;
+    assert_eq!(view.status, Status::Done, "{view:?}");
+    assert_eq!(rig.on_ps3(&format!("{home}/SAVE1/DATA")), bytes(8_000_000));
+    let kept = view.message.unwrap();
+    assert_eq!(rig.on_ps3(&format!("{}/DATA", kept.rsplit(' ').next().unwrap())), b"now");
 }
 
 /// Finished files that were deleted or changed since are sent again.
@@ -359,4 +456,35 @@ async fn survives_being_closed_at_any_moment() {
         assert!(rig.on_ps3(&format!("/dev_hdd0/set/{name}")) == *content, "{name}");
     }
     assert_eq!(rig.temporary("/dev_hdd0/set"), Vec::<String>::new());
+}
+
+/// A package was being unpacked by our helper, and now only webMAN answers: that is not the end of the install.
+#[tokio::test]
+async fn an_install_waits_for_our_helper() {
+    use ps3upload_core::pkg::Cipher;
+    use ps3upload_engine::install::{PackagePlan, Route};
+    use ps3upload_engine::walk::{Plan, PlanFile};
+    let rig = Rig::new().await;
+    let from = rig.file("Game.pkg", &bytes(1000));
+    let id = rig.upload(&from, PKG, Options { install: true, ..Options::default() });
+    let route = Route::New { from: "/dev_hdd0/tmp/ps3upload/install/X".into(), to: "/x".into() };
+    let package = PackagePlan {
+        cipher: Cipher { debug: true, seed: [0; 16] },
+        data_at: 0,
+        content_id: "X".into(),
+        content_type: 5,
+        title: "X".into(),
+        sfo: None,
+        icon: None,
+        route,
+    };
+    let file = PlanFile { rel: "a".into(), size: 5, inside: Some(0), ..PlanFile::default() };
+    let plan = Plan { files: vec![file], package: Some(package), ..Plan::default() };
+    rig.queue.get(&id).unwrap().set_plan(plan);
+    let waits = |v: &View| v.message.as_ref().is_some_and(|m| m.contains("Open PS3Upload there"));
+    let view = rig.until(&id, waits).await;
+    assert_eq!(view.status, Status::Running, "{view:?}");
+    assert!(!rig.ps3.log().iter().any(|l| l.starts_with("STOR")));
+    rig.queue.cancel(&id).unwrap();
+    assert_eq!(rig.over(&id).await.status, Status::Cancelled);
 }

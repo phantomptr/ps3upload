@@ -7,12 +7,16 @@ use ps3upload_core::paths;
 use ps3upload_core::pkg::sfo_text;
 use serde::Serialize;
 
+use crate::walk::UNFINISHED;
+
 pub const GAMES: &str = "/dev_hdd0/game";
 const HOME: &str = "/dev_hdd0/home";
 const SFO: u64 = 64 * 1024;
 const PICTURE: u64 = 4 << 20;
 /// Where a save goes that a backup takes the place of.
 const ASIDE: &str = "/dev_hdd0/tmp/ps3upload/saves";
+/// Where a backup is collected before it takes the place of the save.
+pub const RESTORING: &str = "/dev_hdd0/tmp/ps3upload/restore";
 
 #[derive(Debug, Serialize)]
 pub struct Game {
@@ -138,6 +142,9 @@ pub fn has_picture(folder: &str) -> bool {
 /// The name of the save that this folder here holds a backup of.
 pub fn backup_name(folder: &Path) -> Result<String, String> {
     let wrong = "This folder is not a backup of a save";
+    if folder.to_string_lossy().ends_with(UNFINISHED) {
+        return Err("This backup is not complete".into());
+    }
     let sfo = std::fs::read(folder.join("PARAM.SFO")).map_err(|_| wrong.to_string())?;
     if sfo_text(&sfo, "CATEGORY").as_deref() != Some("SD") {
         return Err(wrong.into());
@@ -151,32 +158,23 @@ pub fn backup_name(folder: &Path) -> Result<String, String> {
     name.ok_or_else(|| wrong.into())
 }
 
-/// Makes room for a backup: the save that is there now is moved aside, not deleted. Answers where the backup
-/// goes, and where the old one is.
-pub async fn make_room(
-    ftp: &mut Ftp,
-    user: &str,
-    name: &str,
-    now: u64,
-) -> Result<(String, Option<String>), String> {
+/// The place of a save, when the PS3 has that user.
+pub async fn place(ftp: &mut Ftp, user: &str, name: &str) -> Result<Option<String>, FtpError> {
     let folder = saves_of(user);
-    if !is_user(user) || !ftp.is_dir(&folder).await.map_err(|e| e.to_string())? {
-        return Err("There is no such user on the PS3".into());
-    }
-    let to = paths::join(&folder, name);
-    if !ftp.is_dir(&to).await.map_err(|e| e.to_string())? {
-        return Ok((to, None));
-    }
-    let aside = format!("{ASIDE}/{user}-{now}-{name}");
+    let there = is_user(user) && ftp.is_dir(&folder).await?;
+    Ok(there.then(|| paths::join(&folder, name)))
+}
+
+/// Where the save that is there now goes; it is moved, not deleted. Makes the folder for it.
+pub async fn aside(ftp: &mut Ftp, user: &str, name: &str, now: u64) -> Result<String, FtpError> {
     let mut part = String::new();
     for name in ASIDE[1..].split('/') {
         part = format!("{part}/{name}");
         if part != "/dev_hdd0" {
-            ftp.make_dir(&part).await.map_err(|e| e.to_string())?;
+            ftp.make_dir(&part).await?;
         }
     }
-    ftp.rename(&to, &aside).await.map_err(|e| e.to_string())?;
-    Ok((to, Some(aside)))
+    Ok(format!("{ASIDE}/{user}-{now}-{name}"))
 }
 
 #[cfg(test)]

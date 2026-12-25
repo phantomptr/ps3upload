@@ -552,6 +552,13 @@ class Installs(Helper):
         self.assertEqual(self.hdd("game/TEST00001/USRDIR/b").read_bytes(), b"stays")
         self.assertEqual(self.tasks(), ["80000002", "80000003"])
 
+    def test_an_update_replaces_what_has_the_same_size(self):
+        self.install(package(self.ID, 5, {"PARAM.SFO": sfo("G"), "USRDIR/a": b"old"}))
+        (self.t / "x.pkg").write_bytes(package(self.ID, 4, {"PARAM.SFO": sfo("G"), "USRDIR/a": b"new"}))
+        id = self.ask("POST", "/transfers", {"kind": "upload", "console": self.c, "source": str(self.t / "x.pkg"), "into": "/dev_hdd0/packages", "options": {"install": True, "existing": "skip_same_size"}})["id"]
+        self.assertEqual(self.until(id)["status"], "done")
+        self.assertEqual(self.hdd("game/TEST00001/USRDIR/a").read_bytes(), b"new")
+
     def test_a_theme_goes_whole(self):
         raw = package(self.ID, 9, {"theme.p3t": os.urandom(400000)})
         j = self.install(raw)

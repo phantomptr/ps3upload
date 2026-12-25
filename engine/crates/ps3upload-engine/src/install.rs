@@ -15,7 +15,7 @@ use ps3upload_core::paths;
 use ps3upload_core::pkg::{self, Package};
 use serde::{Deserialize, Serialize};
 
-use crate::jobs::{Handle, Options};
+use crate::jobs::{Existing, Handle, Options};
 use crate::log;
 use crate::transfer::{failed, send_tree, Step};
 use crate::walk::{modified_ms, Plan, PlanFile};
@@ -114,14 +114,25 @@ fn plan(source: &Path, package: Package, there: bool, task: String) -> io::Resul
 }
 
 /// A folder for a new install task: numbers that are taken belong to packages that still wait.
-async fn free_task(ftp: &mut Ftp) -> Step<String> {
+async fn new_task(ftp: &mut Ftp) -> Step<String> {
     let taken = ftp.list(pkg::TASKS).await?.map(|l| l.entries).unwrap_or_default();
     let free = (pkg::FIRST_TASK..).find(|n| !taken.iter().any(|e| e.name == n.to_string()));
-    Ok(paths::join(pkg::TASKS, &free.unwrap_or(pkg::FIRST_TASK).to_string()))
+    let folder = paths::join(pkg::TASKS, &free.unwrap_or(pkg::FIRST_TASK).to_string());
+    ftp.make_dir(pkg::TASKS).await?;
+    ftp.make_dir(&folder).await?;
+    Ok(folder)
 }
 
 /// Sends and installs; answers what the person still has to do on the PS3.
-pub async fn run(handle: &Handle, ftp: &mut Ftp, source: &Path, options: Options) -> Step<String> {
+pub async fn run(
+    handle: &Handle,
+    ftp: &mut Ftp,
+    source: &Path,
+    mut options: Options,
+) -> Step<String> {
+    // What is there is of another version, also where the size is the same.
+    options.existing = Existing::Replace;
+    handle.edit(|j| j.options = options);
     if handle.edit(|j| j.plan.is_none()) {
         let path = source.to_path_buf();
         let read =
@@ -131,7 +142,11 @@ pub async fn run(handle: &Handle, ftp: &mut Ftp, source: &Path, options: Options
             .map_err(|e| failed(e.to_string()))?
             .map_err(|e| failed(e.to_string()))?;
         let there = ftp.is_dir(&paths::join(GAMES, &package.folder)).await?;
-        let task = free_task(ftp).await?;
+        // Made at once: the number is this one's from now on.
+        let task = match package.only_by_ps3 {
+            Some(_) => new_task(ftp).await?,
+            None => String::new(),
+        };
         let plan = plan(source, package, there, task).map_err(|e| failed(e.to_string()))?;
         handle.set_plan(plan);
     }
@@ -180,9 +195,7 @@ pub async fn run(handle: &Handle, ftp: &mut Ftp, source: &Path, options: Options
     if std::env::var_os(BY_ITSELF).is_some() && by_itself(ftp, &package.content_id, &small).await? {
         return Ok("Its files are in place, and the PS3 adds it to its menu now".into());
     }
-    let folder = free_task(ftp).await?;
-    ftp.make_dir(pkg::TASKS).await?;
-    ftp.make_dir(&folder).await?;
+    let folder = new_task(ftp).await?;
     put(ftp, &paths::join(&folder, &format!("{}.pkg", package.content_id)), &small).await?;
     describe_task(ftp, &folder, &package, small.len() as u64).await?;
     Ok(format!(

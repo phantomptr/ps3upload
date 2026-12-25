@@ -161,11 +161,10 @@ const en = {
   saves_restore: "Restore…",
   saves_restore_pick: "Choose the backup's folder",
   saves_restore_body:
-    "Open the backup's folder, the one with PARAM.SFO in it. The save on the PS3 now is moved aside first, not deleted.",
+    "Open the backup's folder, the one with PARAM.SFO in it. The save on the PS3 now is moved aside when the backup is there, not deleted.",
   saves_restore_user: "For this user of the PS3",
   saves_restore_close: "Close the game on the PS3 before you go on.",
   saves_restore_yes: "Restore this folder",
-  saves_kept: "The save from before is on the PS3 in {path}.",
   saves_untested: "Not tested on a real PS3 yet: keep your backups.",
   fan_target: "Keep it below",
   fan_auto: "The PS3 decides",

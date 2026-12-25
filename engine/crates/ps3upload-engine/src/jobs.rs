@@ -6,13 +6,14 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use ps3upload_core::paths;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{watch, Notify};
 
 use crate::store::{self, Consoles};
 use crate::transfer;
 use crate::walk::Plan;
-use crate::{inbox, log};
+use crate::{inbox, library, log};
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -79,6 +80,16 @@ impl Part {
     }
 }
 
+/// The upload puts a save back: it is collected in a folder of its own and takes the save's place at the end.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Restore {
+    pub user: String,
+    pub name: String,
+    /// Where the save from before was moved to.
+    #[serde(default)]
+    pub aside: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Job {
     pub id: String,
@@ -90,6 +101,8 @@ pub struct Job {
     pub dest: String,
     #[serde(default)]
     pub options: Options,
+    #[serde(default)]
+    pub restore: Option<Restore>,
     pub status: Status,
     /// Why it failed or is paused, or what it is waiting for.
     #[serde(default)]
@@ -121,6 +134,15 @@ pub struct Job {
 impl Job {
     pub fn total(&self) -> u64 {
         self.plan.as_ref().map_or(0, |p| p.files.iter().map(|f| f.size).sum())
+    }
+
+    /// The folder on the PS3 that is only there for this transfer, until it is done.
+    pub fn own_folder(&self) -> Option<String> {
+        let plan = self.plan.as_ref()?;
+        match &plan.package {
+            Some(package) => package.route.own_folder(),
+            None => self.restore.as_ref().map(|_| paths::join(library::RESTORING, &self.id)),
+        }
     }
 }
 
@@ -349,7 +371,25 @@ impl Queue {
         dest: String,
         options: Options,
     ) -> View {
+        self.add_as(kind, console, source, options, None, |_| dest)
+    }
+
+    /// `dest` gets the places that downloads which are not over will still make.
+    pub fn add_as(
+        &self,
+        kind: Kind,
+        console: String,
+        source: String,
+        options: Options,
+        restore: Option<Restore>,
+        dest: impl FnOnce(&[String]) -> String,
+    ) -> View {
         let mut jobs = self.jobs.lock().unwrap();
+        let coming = |job: &mut Job| {
+            (job.kind == Kind::Download && needs_source(job.status)).then(|| job.dest.clone())
+        };
+        let promised: Vec<String> = jobs.values().filter_map(|h| h.edit(coming)).collect();
+        let dest = dest(&promised);
         // Ids sort in the order the transfers were added.
         let mut stamp = now_ms();
         while jobs.contains_key(&format!("{stamp:013}")) {
@@ -362,6 +402,7 @@ impl Queue {
             source,
             dest,
             options,
+            restore,
             status: Status::Queued,
             message: None,
             created: stamp,
@@ -429,8 +470,9 @@ impl Queue {
             }
             h.signal.send_replace(Signal::Cancel);
             if job.status != Status::Running {
-                let installs = job.plan.as_ref().is_some_and(|p| p.package.is_some());
-                let clean = job.part.is_none() && job.leftovers.is_empty() && !installs;
+                let arrived = job.kind == Kind::Download && job.next > 0;
+                let nothing = job.part.is_none() && job.leftovers.is_empty();
+                let clean = nothing && job.own_folder().is_none() && !arrived;
                 job.status = if clean { Status::Cancelled } else { Status::Queued };
                 job.message = None;
                 job.finished = Some(now_ms());
@@ -444,8 +486,8 @@ impl Queue {
         let mut jobs = self.jobs.lock().unwrap();
         let handle = jobs.get(id).ok_or(Refused::NoSuchJob)?;
         let (over, unfinished) = handle.edit(|j| {
-            let installs = j.plan.as_ref().is_some_and(|p| p.package.is_some());
-            (j.status.is_over(), j.status == Status::Failed && (j.part.is_some() || installs))
+            let nothing = j.part.is_none() && j.leftovers.is_empty() && j.own_folder().is_none();
+            (j.status.is_over(), j.status == Status::Failed && !nothing)
         });
         // A failed one with a partial file must be cancelled first, which cleans up the PS3.
         if !over || unfinished {

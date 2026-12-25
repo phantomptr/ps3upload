@@ -13,7 +13,6 @@ export function Saves({ console, onSent }: { console: Console; onSent: () => voi
   /** What to back up, or "restore". */
   const [open, setOpen] = useState<Save[] | "restore" | null>(null);
   const [user, setUser] = useState("");
-  const [kept, setKept] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -55,7 +54,6 @@ export function Saves({ console, onSent }: { console: Console; onSent: () => voi
     >
       <div className="mb-4 flex flex-col gap-3">
         {problem && <Notice>{problem}</Notice>}
-        {kept && <Notice>{t("saves_kept", { path: kept })}</Notice>}
         <p className="text-xs text-(--muted)">{t("saves_untested")}</p>
       </div>
       {!found && !problem && (
@@ -108,10 +106,9 @@ export function Saves({ console, onSent }: { console: Console; onSent: () => voi
           yes={t("saves_restore_yes")}
           onClose={() => setOpen(null)}
           onFolder={async (folder) => {
-            const done = await api.restore(console.id, folder, user);
+            await api.restore(console.id, folder, user);
             setOpen(null);
-            if (done.kept) setKept(done.kept);
-            else onSent();
+            onSent();
           }}
         >
           <p className="mb-2 text-(--muted)">{t("saves_restore_body")}</p>

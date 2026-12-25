@@ -23,10 +23,11 @@ use tokio::net::lookup_host;
 
 use crate::helper;
 use crate::install;
-use crate::jobs::{Existing, Handle, Kind, Options, Part, Signal, Status};
+use crate::jobs::{now_ms, Existing, Handle, Kind, Options, Part, Restore, Signal, Status};
+use crate::library;
 use crate::source::Source;
 use crate::store::{Console, Consoles};
-use crate::walk::{self, PlanFile, WalkError};
+use crate::walk::{self, Plan, PlanFile, WalkError};
 
 const BLOCK: usize = 256 * 1024;
 /// How much of an unfinished file is compared before going on with it. After a break more: FTP has
@@ -190,21 +191,30 @@ async fn clean_up(handle: &Handle, console: &Console) -> Option<String> {
         handle.edit(|j| (j.kind, j.part.take(), std::mem::take(&mut j.leftovers)));
     let mut unfinished: Vec<String> = part.map(|p| p.path).into_iter().chain(leftovers).collect();
     // An install that did not get to its end: nobody knows of what is in that folder.
-    let folder = handle.edit(|j| j.plan.as_ref()?.package.as_ref()?.route.own_folder());
+    let folder = handle.edit(|j| j.own_folder());
     unfinished.extend(folder.clone());
-    if unfinished.is_empty() {
-        return None;
-    }
     if kind == Kind::Download {
         for path in unfinished {
             let _ = std::fs::remove_file(path);
         }
+        let work = walk::unfinished(Path::new(&handle.edit(|j| j.dest.clone())));
+        // What did arrive may be wanted; its name says that it is not everything.
+        return work.is_dir().then(|| format!("What had arrived is in {}", work.display()));
+    }
+    if unfinished.is_empty() {
         return None;
     }
     let Ok(mut ftp) = connect(console).await else {
         let names = unfinished.join(", ");
         return Some(format!("The PS3 does not answer, so this may still be on it: {names}"));
     };
+    // Between the old save and the new one: the old one goes back.
+    let (dest, restore) = handle.edit(|j| (j.dest.clone(), j.restore.clone()));
+    if let Some(old) = restore.and_then(|r| r.aside) {
+        if ftp.is_dir(&dest).await.is_ok_and(|there| !there) {
+            let _ = ftp.rename(&old, &dest).await;
+        }
+    }
     for path in unfinished {
         let _ = if Some(&path) == folder.as_ref() {
             ftp.delete_dir(&path).await
@@ -241,13 +251,20 @@ async fn upload(handle: &Handle, ftp: &mut Ftp, console: &Console) -> Step<Optio
     if options.install && ftp.helper().is_some() && started != Some(false) {
         return install::run(handle, ftp, &source, options).await.map(Some);
     }
-    if handle.edit(|j| j.plan.is_none()) {
+    if started == Some(true) {
+        // webMAN answers, but only our helper can go on with a package that is being unpacked.
+        return Err(FtpError::NotRunning.into());
+    }
+    if started.is_none() {
         let from = source.clone();
         let plan = tokio::task::spawn_blocking(move || walk::local(&from))
             .await
             .map_err(|e| failed(e.to_string()))?
             .map_err(|e| failed(format!("{}: {e}", source.display())))?;
         handle.set_plan(plan);
+    }
+    if let Some(restore) = handle.edit(|j| j.restore.clone()) {
+        return put_back(handle, ftp, &source, &dest, restore).await;
     }
     let is_file = send_tree(handle, ftp, &source, &dest, options).await?;
     if options.install && is_file {
@@ -263,6 +280,39 @@ async fn upload(handle: &Handle, ftp: &mut Ftp, console: &Console) -> Step<Optio
             })?;
     }
     Ok(None)
+}
+
+/// A save's backup: all of it goes into a folder of its own, then the save that is there is moved aside and the
+/// new one takes its place. Until then the PS3 keeps the save it has.
+async fn put_back(
+    handle: &Handle,
+    ftp: &mut Ftp,
+    source: &Path,
+    dest: &str,
+    mut restore: Restore,
+) -> Step<Option<String>> {
+    let (from, all_sent) = handle.edit(|j| {
+        (j.own_folder().unwrap_or_default(), j.next >= j.plan.as_ref().map_or(0, |p| p.files.len()))
+    });
+    // The move may have been the last thing before a break.
+    let moved = all_sent && !ftp.is_dir(&from).await? && ftp.is_dir(dest).await?;
+    if !moved {
+        send_tree(handle, ftp, source, &from, Options::default()).await?;
+        if ftp.is_dir(dest).await? {
+            let aside = library::aside(ftp, &restore.user, &restore.name, now_ms()).await?;
+            restore.aside = Some(aside.clone());
+            handle.edit(|j| j.restore = Some(restore.clone()));
+            handle.save();
+            ftp.rename(dest, &aside).await?;
+        }
+        if let Err(e) = ftp.rename(&from, dest).await {
+            if let Some(aside) = restore.aside.as_ref().filter(|_| !e.is_connection()) {
+                let _ = ftp.rename(aside, dest).await;
+            }
+            return Err(e.into());
+        }
+    }
+    Ok(restore.aside.map(|old| format!("The save from before is on the PS3 in {old}")))
 }
 
 /// Sends the files of the job's plan to `dest`. True when that is one single file.
@@ -659,19 +709,112 @@ async fn send_bytes(
 
 // ---- download ----------------------------------------------------------------------------------
 
+/// A folder is collected under another name and gets its own when it is complete.
 async fn download(handle: &Handle, ftp: &mut Ftp) -> Step<()> {
     let (source, dest) = handle.edit(|j| (j.source.clone(), PathBuf::from(&j.dest)));
-    if handle.edit(|j| j.plan.is_none()) {
-        let plan = walk::remote(ftp, &source).await.map_err(|e| match e {
-            WalkError::Ftp(e) => e.into(),
-            other => failed(other.to_string()),
-        })?;
-        handle.set_plan(plan);
+    let work = walk::unfinished(&dest);
+    let old = handle.edit(|j| j.plan.clone().map(|p| (j.next >= p.files.len(), is_file(&p))));
+    if old == Some((true, false)) && !work.exists() && dest.is_dir() {
+        return Ok(()); // it got its name just before a break
     }
+    let now = list_remote(ftp, &source).await?;
+    if old.is_none() {
+        handle.set_plan(now);
+    } else {
+        follow(handle, &dest, now)?;
+    }
+    // A game can write while its save is copied: files of two moments do not belong together.
+    for _ in 0..4 {
+        fetch_all(handle, ftp, &source, &dest).await?;
+        if handle.edit(|j| j.plan.as_ref().is_some_and(|p| is_file(p))) {
+            return Ok(());
+        }
+        let now = list_remote(ftp, &source).await?;
+        if !follow(handle, &dest, now)? {
+            let named = tokio::fs::rename(&work, &dest).await;
+            return named.map_err(|e| failed(format!("{}: {e}", dest.display())));
+        }
+    }
+    Err(failed(format!("{source} keeps changing on the PS3. Close the game there, then go on")))
+}
+
+fn is_file(plan: &Plan) -> bool {
+    plan.files.len() == 1 && plan.files[0].rel.is_empty()
+}
+
+/// Where the files of a download go while it runs.
+fn work_place(dest: &Path, plan: &Plan) -> PathBuf {
+    if is_file(plan) {
+        dest.to_path_buf()
+    } else {
+        walk::unfinished(dest)
+    }
+}
+
+async fn list_remote(ftp: &mut Ftp, source: &str) -> Step<Plan> {
+    walk::remote(ftp, source).await.map_err(|e| match e {
+        WalkError::Ftp(e) => e.into(),
+        other => failed(other.to_string()),
+    })
+}
+
+/// Goes on with what is on the PS3 now: files that changed there since are fetched again, and those that are
+/// gone go here too. True when there was anything like that.
+fn follow(handle: &Handle, dest: &Path, now: Plan) -> Step<bool> {
+    let (old, next, part) =
+        handle.edit(|j| (j.plan.clone().unwrap_or_default(), j.next, j.part.clone()));
+    let key = |f: &PlanFile| (f.rel.clone(), f.size, f.modified);
+    let there: HashSet<_> = now.files.iter().map(key).collect();
+    let known: HashSet<_> = old.files.iter().map(key).collect();
+    if there == known && old.dirs == now.dirs {
+        return Ok(false);
+    }
+    if is_file(&old) != is_file(&now) {
+        return Err(failed("It changed on the PS3 since this transfer was started"));
+    }
+    let work = work_place(dest, &old);
+    let (done, stale): (Vec<_>, Vec<_>) =
+        old.files[..next.min(old.files.len())].iter().partition(|f| there.contains(&key(f)));
+    for file in stale {
+        let _ = std::fs::remove_file(local_path(&work, &file.rel));
+    }
+    for dir in old.dirs.iter().rev().filter(|d| !now.dirs.contains(d)) {
+        let _ = std::fs::remove_dir(local_path(&work, dir));
+    }
+    let have: HashSet<_> = done.iter().map(|f| key(f)).collect();
+    let rest = now.files.iter().filter(|f| !have.contains(&key(f)));
+    let files: Vec<PlanFile> = done.iter().copied().chain(rest).cloned().collect();
+    let part = part.and_then(|mut p| {
+        let same = old.files.get(p.file).map(key);
+        match files.iter().position(|f| Some(key(f)) == same) {
+            Some(at) => {
+                p.file = at;
+                Some(p)
+            }
+            None => {
+                let _ = std::fs::remove_file(&p.path);
+                None
+            }
+        }
+    });
+    let (count, bytes) = (done.len(), done.iter().map(|f| f.size).sum());
+    handle.set_plan(Plan { files, ..now });
+    handle.edit(|j| {
+        (j.next, j.bytes_done, j.part) = (count, bytes, part);
+        let mut live = handle.live.lock().unwrap();
+        (live.base, live.file_bytes) = (bytes, 0);
+    });
+    handle.save();
+    Ok(true)
+}
+
+/// Fetches the files of the job's plan that are not here yet.
+async fn fetch_all(handle: &Handle, ftp: &mut Ftp, source: &str, dest: &Path) -> Step<()> {
     let (plan, first) = handle.edit(|j| (j.plan.clone().unwrap_or_default(), j.next));
     let io = |p: &Path, e: std::io::Error| failed(format!("{}: {e}", p.display()));
-    let is_file = plan.files.len() == 1 && plan.files[0].rel.is_empty();
-    let base = if is_file { dest.parent().unwrap_or(&dest).to_path_buf() } else { dest.clone() };
+    let dest = work_place(dest, &plan);
+    let base =
+        if is_file(&plan) { dest.parent().unwrap_or(&dest).to_path_buf() } else { dest.clone() };
     for dir in std::iter::once(base).chain(plan.dirs.iter().map(|d| local_path(&dest, d))) {
         tokio::fs::create_dir_all(&dir).await.map_err(|e| io(&dir, e))?;
     }
@@ -684,10 +827,8 @@ async fn download(handle: &Handle, ftp: &mut Ftp) -> Step<()> {
             continue;
         }
         debug_assert!(to.components().all(|c| c != Component::ParentDir));
-        let from = target(&source, &file.rel);
-        let mut part = to.clone().into_os_string();
-        part.push(".ps3part");
-        let part = PathBuf::from(part);
+        let from = target(source, &file.rel);
+        let part = walk::unfinished(&to);
         handle.live.lock().unwrap().current = Some(paths::name(&from).to_string());
         let resumes = handle.edit(|j| {
             let same = j.part.as_ref().is_some_and(|p| p.file == index);

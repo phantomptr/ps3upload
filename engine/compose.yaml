@@ -23,7 +23,9 @@ services:
       PS3UPLOAD_ALLOW_IP: "192.168.1.0/24"
       # Another port (19510):
       # PS3UPLOAD_PORT: "19510"
-      # Behind a reverse proxy with a name of your own (commas; *.example.com is every name below it):
+      # Behind a reverse proxy with a name of your own (commas; *.example.com is every name below it). A proxy on
+      # this same machine reaches PS3Upload for everyone who reaches the proxy: PS3UPLOAD_ALLOW_IP does not see who
+      # they are. Let the proxy ask for a password, or let only your home network in there.
       # PS3UPLOAD_ALLOW_HOST: "ps3.example.com"
     # Files copied from the PS3 are written as this user. The owner of your folder: `ls -ln` shows it.
     # user: "1000:1000"

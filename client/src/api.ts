@@ -150,7 +150,7 @@ export const api = {
   games: (id: string) => call<Game[]>("GET", `${at(id)}/games`),
   saves: (id: string) => call<{ users: string[]; saves: Save[] }>("GET", `${at(id)}/saves`),
   restore: (id: string, source: string, user: string) =>
-    call<{ kept: string | null }>("POST", `${at(id)}/saves/restore`, { source, user }),
+    call<object>("POST", `${at(id)}/saves/restore`, { source, user }),
   /** The picture of a game or save, for an <img>. `modified` makes a new one of it when it changed. */
   picture: (id: string, item: { path: string; modified: string }) =>
     `/api${at(id)}/picture?path=${encodeURIComponent(item.path)}&at=${item.modified}`,

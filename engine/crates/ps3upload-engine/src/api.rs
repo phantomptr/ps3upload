@@ -22,7 +22,7 @@ use serde_json::{json, Value};
 
 use crate::access::Access;
 use crate::helper;
-use crate::jobs::{now_ms, Kind, Options, Queue, Refused, View};
+use crate::jobs::{now_ms, Kind, Options, Queue, Refused, Restore, View};
 use crate::play;
 use crate::store::{ftp_port, helper_port, http_port, loader_port, Console, Consoles};
 use crate::transfer::{address, connect};
@@ -809,7 +809,7 @@ struct RestoreInput {
     user: String,
 }
 
-/// Puts a backup back. The save that is there now is moved aside on the PS3 first.
+/// Puts a backup back. When all of it is on the PS3, the save that is there then is moved aside.
 async fn save_restore(
     State(app): State<App>,
     Path(id): Path<String>,
@@ -822,11 +822,15 @@ async fn save_restore(
     }
     let name = library::backup_name(&source).map_err(bad)?;
     let mut ftp = connect(&c).await?;
-    let room = library::make_room(&mut ftp, &input.user, &name, now_ms()).await;
-    let (dest, kept) = room.map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e))?;
+    let dest = library::place(&mut ftp, &input.user, &name).await?;
+    let dest = dest.ok_or_else(|| {
+        ApiError(StatusCode::BAD_GATEWAY, "There is no such user on the PS3".into())
+    })?;
     ftp.quit().await;
-    let job = app.queue.add(Kind::Upload, id, input.source, dest, Options::default());
-    Ok(Json(json!({ "transfer": job, "kept": kept })))
+    let restore = Some(Restore { user: input.user, name, aside: None });
+    let options = Options::default();
+    let job = app.queue.add_as(Kind::Upload, id, input.source, options, restore, |_| dest);
+    Ok(Json(json!({ "transfer": job })))
 }
 
 // ---- files here --------------------------------------------------------------------------------
@@ -941,8 +945,10 @@ async fn transfer_add(State(app): State<App>, Json(input): Json<TransferInput>) 
                 .chars()
                 .map(|c| if "<>:\"|?*".contains(c) { '_' } else { c })
                 .collect();
-            let dest = walk::free_name(&into, &name);
-            (from, dest.to_string_lossy().into_owned())
+            let dest = |promised: &[String]| {
+                walk::free_name(&into, &name, promised).to_string_lossy().into_owned()
+            };
+            return Ok(Json(app.queue.add_as(kind, console, from, options, None, dest)));
         }
     };
     Ok(Json(app.queue.add(kind, console, source, dest, options)))

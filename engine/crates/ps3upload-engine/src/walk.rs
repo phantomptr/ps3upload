@@ -15,7 +15,7 @@ pub struct PlanFile {
     /// Path below the source, with `/`. Empty when the source is one file.
     pub rel: String,
     pub size: u64,
-    /// Milliseconds since 1970 (uploads only).
+    /// Uploads: milliseconds since 1970. Downloads: the PS3's own clock, `YYYYMMDDHHMMSS`.
     #[serde(default)]
     pub modified: u64,
     /// It is inside a package, this far into its data.
@@ -130,7 +130,13 @@ pub async fn remote(ftp: &mut Ftp, source: &str) -> Result<Plan, WalkError> {
             let rel =
                 if prefix.is_empty() { entry.name } else { format!("{prefix}/{}", entry.name) };
             if !entry.dir {
-                plan.files.push(PlanFile { rel, size: entry.size, ..PlanFile::default() });
+                let modified = entry.modified.parse().unwrap_or(0);
+                plan.files.push(PlanFile {
+                    rel,
+                    size: entry.size,
+                    modified,
+                    ..PlanFile::default()
+                });
             } else if depth < MAX_DEPTH {
                 plan.dirs.push(rel.clone());
                 todo.push((paths::join(source, &rel), rel, depth + 1));
@@ -152,17 +158,31 @@ pub enum WalkError {
     Name(String),
 }
 
-/// `dir/name`, or `dir/name (2)` and so on when that is taken.
-pub fn free_name(dir: &Path, name: &str) -> PathBuf {
+/// The name of a file or folder from the PS3 while it is not complete.
+pub const UNFINISHED: &str = ".ps3part";
+
+pub fn unfinished(path: &Path) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(UNFINISHED);
+    name.into()
+}
+
+/// `dir/name`, or `dir/name (2)` and so on when that is taken: by something there, or by a transfer that
+/// has not made it yet (`promised`).
+pub fn free_name(dir: &Path, name: &str, promised: &[String]) -> PathBuf {
+    let same = |p: &Path, q: &String| p.to_string_lossy().to_lowercase() == q.to_lowercase();
+    let free = |p: &PathBuf| {
+        !p.exists() && !unfinished(p).exists() && !promised.iter().any(|q| same(p, q))
+    };
     let first = dir.join(name);
-    if !first.exists() {
+    if free(&first) {
         return first;
     }
     let (stem, ext) = match name.rsplit_once('.') {
         Some((s, e)) if !s.is_empty() => (s, format!(".{e}")),
         _ => (name, String::new()),
     };
-    (2..).map(|n| dir.join(format!("{stem} ({n}){ext}"))).find(|p| !p.exists()).unwrap()
+    (2..).map(|n| dir.join(format!("{stem} ({n}){ext}"))).find(free).unwrap()
 }
 
 #[cfg(test)]
@@ -191,7 +211,11 @@ mod tests {
     fn finds_a_free_name() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("a.pkg"), "").unwrap();
-        assert_eq!(free_name(dir.path(), "a.pkg"), dir.path().join("a (2).pkg"));
-        assert_eq!(free_name(dir.path(), "b.pkg"), dir.path().join("b.pkg"));
+        std::fs::create_dir(dir.path().join("c.ps3part")).unwrap();
+        let promised = [dir.path().join("A (2).pkg").to_string_lossy().into_owned()];
+        assert_eq!(free_name(dir.path(), "a.pkg", &[]), dir.path().join("a (2).pkg"));
+        assert_eq!(free_name(dir.path(), "a.pkg", &promised), dir.path().join("a (3).pkg"));
+        assert_eq!(free_name(dir.path(), "b.pkg", &promised), dir.path().join("b.pkg"));
+        assert_eq!(free_name(dir.path(), "c", &[]), dir.path().join("c (2)"));
     }
 }

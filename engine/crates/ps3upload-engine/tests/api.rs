@@ -378,15 +378,56 @@ async fn games_and_saves() {
     }
     let (code, text) = restore("00000001").await;
     assert_eq!(code, 200, "{text}");
-    let kept = serde_json::from_str::<Value>(&text).unwrap()["kept"].as_str().unwrap().to_string();
+    let mut said = String::new();
     for _ in 0..200 {
-        if json(at, "GET /api/transfers", None).await[0]["status"] == "done" {
+        let job = json(at, "GET /api/transfers", None).await[0].clone();
+        if job["status"] == "done" {
+            said = job["message"].as_str().unwrap().to_string();
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
+    let kept = said.rsplit(' ').next().unwrap();
     let read =
         |path: &str| std::fs::read_to_string(dir.path().join("ps3").join(&path[1..])).unwrap();
     assert_eq!(read("/dev_hdd0/home/00000001/savedata/BLUS30000-1/DATA"), "before");
     assert_eq!(read(&format!("{kept}/DATA")), "now");
+
+    // A backup that was stopped half way is none.
+    let half = dir.path().join("BLUS30000-1.ps3part");
+    std::fs::rename(&backup, &half).unwrap();
+    let body = json!({ "source": half, "user": "00000001" });
+    let (code, why) = ask(at, &format!("POST {base}/saves/restore"), "", Some(body)).await;
+    assert!(code == 400 && why.contains("not complete"), "{why}");
+}
+
+/// Two users of the PS3 have a save of the same name: "Back up all" keeps both.
+#[tokio::test]
+async fn backups_of_the_same_name() {
+    let (dir, ps3, at) = start().await;
+    let input =
+        json!({ "host": "127.0.0.1", "ftp_port": ps3.ftp.port(), "http_port": ps3.http.port() });
+    let id = json(at, "POST /api/consoles", Some(input)).await["id"].clone();
+    for user in ["00000001", "00000002"] {
+        let save = ps3.local(&format!("/dev_hdd0/home/{user}/savedata/GAME"));
+        std::fs::create_dir_all(&save).unwrap();
+        std::fs::write(save.join("DATA"), user).unwrap();
+    }
+    let into = dir.path().join("backups");
+    std::fs::create_dir(&into).unwrap();
+    for user in ["00000001", "00000002"] {
+        let from = format!("/dev_hdd0/home/{user}/savedata/GAME");
+        let get = json!({ "kind": "download", "console": id, "source": from, "into": into });
+        json(at, "POST /api/transfers", Some(get)).await;
+    }
+    for _ in 0..200 {
+        let all = json(at, "GET /api/transfers", None).await;
+        if all.as_array().unwrap().iter().all(|j| j["status"] == "done") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let read = |name: &str| std::fs::read_to_string(into.join(name).join("DATA")).unwrap();
+    assert_eq!((read("GAME").as_str(), read("GAME (2)").as_str()), ("00000001", "00000002"));
+    assert_eq!(std::fs::read_dir(&into).unwrap().count(), 2);
 }
