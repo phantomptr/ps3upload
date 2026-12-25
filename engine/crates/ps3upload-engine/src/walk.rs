@@ -37,13 +37,6 @@ pub struct Plan {
     pub package: Option<PackagePlan>,
 }
 
-/// Files a computer leaves behind that a PS3 has no use for.
-fn is_clutter(name: &str) -> bool {
-    name.starts_with("._")
-        || [".DS_Store", "Thumbs.db", "desktop.ini", ".Spotlight-V100", ".Trashes", ".fseventsd"]
-            .contains(&name)
-}
-
 pub fn modified_ms(meta: &std::fs::Metadata) -> u64 {
     let since = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok());
     since.map_or(0, |d| d.as_millis() as u64)
@@ -68,7 +61,7 @@ pub fn local(source: &Path) -> io::Result<Plan> {
             let name = entry.file_name().into_string().map_err(|name| {
                 io::Error::other(format!("This name cannot be read: {}", name.to_string_lossy()))
             })?;
-            if is_clutter(&name) {
+            if ps3upload_core::disc::is_clutter(&name) {
                 continue;
             }
             let rel = if prefix.is_empty() { name } else { format!("{prefix}/{name}") };

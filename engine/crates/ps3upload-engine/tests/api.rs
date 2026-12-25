@@ -82,6 +82,224 @@ async fn the_app() {
 }
 
 #[tokio::test]
+async fn a_game_folder_can_be_inspected_and_converted() {
+    let (dir, _ps3, at) = start().await;
+    let root = dir.path().join("Game Disc");
+    let game = root.join("PS3_GAME");
+    std::fs::create_dir_all(game.join("USRDIR/data")).unwrap();
+    let sfo = sfo(&[
+        ("CATEGORY", "DG"),
+        ("TITLE", "My Disc Game"),
+        ("TITLE_ID", "TEST00001"),
+        ("VERSION", "01.02"),
+    ]);
+    std::fs::write(game.join("PARAM.SFO"), &sfo).unwrap();
+    std::fs::write(game.join("USRDIR/EBOOT.BIN"), sce(8, 0x8000)).unwrap();
+    std::fs::write(game.join("USRDIR/data/a.bin"), b"asset").unwrap();
+    std::fs::create_dir_all(root.join("PS3_UPDATE/PS3")).unwrap();
+    std::fs::write(root.join("PS3_UPDATE/PS3/PS3UPDAT.PUP"), b"firmware").unwrap();
+    std::fs::create_dir_all(root.join("PS3_CONTENT/VIDEODIR")).unwrap();
+    std::fs::write(root.join("PS3_CONTENT/VIDEODIR/a.mp4"), b"video").unwrap();
+    let extra = root.join("PS3_EXTRA/D001");
+    std::fs::create_dir_all(&extra).unwrap();
+    std::fs::write(
+        extra.join("PARAM.SFX"),
+        b"<paramsfo><param key=\"TITLE\">All DLC Pack</param></paramsfo>",
+    )
+    .unwrap();
+    std::fs::write(
+        extra.join("DATA000.PKG"),
+        ps3upload_core::pkg::write(
+            "UP0001-TEST00001_00-0000000000000000",
+            4,
+            &[("PARAM.SFO", &sfo)],
+        ),
+    )
+    .unwrap();
+
+    let found = json(at, "POST /api/game-folders/inspect", Some(json!({"path": root}))).await;
+    assert_eq!(found["title_id"], "TEST00001");
+    assert_eq!(found["title"], "My Disc Game");
+    assert_eq!(found["files"], 3);
+    assert_eq!(found["eboot_home_ready"], true);
+    assert_eq!(found["extras"][0]["kind"], "dlc");
+    assert_eq!(found["extras"][0]["title"], "All DLC Pack");
+    assert_eq!(found["omitted"].as_array().unwrap().len(), 2);
+
+    assert_eq!(json(at, "GET /api/game-folders/package", None).await, Value::Null);
+    json(at, "POST /api/game-folders/package", Some(json!({"path": game, "out_dir": dir.path()})))
+        .await;
+    let built = loop {
+        let now = json(at, "GET /api/game-folders/package", None).await;
+        if now["state"] != "running" {
+            assert_eq!(now["state"], "done", "{now}");
+            break now["package"].clone();
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    };
+    json(at, "DELETE /api/game-folders/package", None).await;
+    assert_eq!(json(at, "GET /api/game-folders/package", None).await, Value::Null);
+    let path = std::path::PathBuf::from(built["path"].as_str().unwrap());
+    assert!(path.is_file());
+    assert_eq!(built["title_id"], "TEST00001");
+    let package =
+        ps3upload_core::pkg::Package::read(&mut std::fs::File::open(&path).unwrap()).unwrap();
+    assert_eq!((package.folder.as_str(), package.content_type), ("TEST00001", 5));
+    assert_eq!(
+        package.sfo.as_deref().and_then(|s| ps3upload_core::pkg::sfo_text(s, "CATEGORY")),
+        Some("HG".into())
+    );
+    assert_eq!(
+        ps3upload_core::pkg::sfo_text(&std::fs::read(game.join("PARAM.SFO")).unwrap(), "CATEGORY"),
+        Some("DG".into())
+    );
+}
+
+#[tokio::test]
+async fn a_disc_only_executable_needs_a_patch_package_before_import() {
+    let (dir, ps3, at) = start().await;
+    let console = json(
+        at,
+        "POST /api/consoles",
+        Some(json!({
+            "host": "127.0.0.1",
+            "ftp_port": ps3.ftp.port(),
+            "http_port": ps3.http.port(),
+            "helper_port": 9140
+        })),
+    )
+    .await["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let root = dir.path().join("Disc Only");
+    let game = root.join("PS3_GAME");
+    std::fs::create_dir_all(game.join("USRDIR")).unwrap();
+    let sfo = sfo(&[
+        ("CATEGORY", "DG"),
+        ("TITLE", "Disc Only"),
+        ("TITLE_ID", "TEST00002"),
+        ("VERSION", "01.00"),
+    ]);
+    std::fs::write(game.join("PARAM.SFO"), &sfo).unwrap();
+    std::fs::write(game.join("USRDIR/EBOOT.BIN"), sce(4, 0x1c)).unwrap();
+    let patch = root.join("PS3_EXTRA/D004");
+    std::fs::create_dir_all(&patch).unwrap();
+    std::fs::write(
+        patch.join("PARAM.SFX"),
+        b"<paramsfo><param key=\"TITLE\">Executable for CFW</param></paramsfo>",
+    )
+    .unwrap();
+    std::fs::write(
+        patch.join("DATA000.pkg"),
+        ps3upload_core::pkg::write(
+            "CUSTOM-INSTALLER_00-0000000000000000",
+            9,
+            &[("../../dev_hdd0/game/TEST00002/USRDIR/EBOOT.BIN", &sce(8, 0x8000))],
+        ),
+    )
+    .unwrap();
+
+    let found = json(at, "POST /api/game-folders/inspect", Some(json!({"path": root}))).await;
+    assert_eq!(found["eboot_home_ready"], false);
+    assert_eq!(found["extras"][0]["has_eboot"], true);
+    assert_eq!(found["extras"][0]["home_ready_eboot"], true);
+    assert_eq!(
+        ask(
+            at,
+            "POST /api/game-folders/package",
+            "",
+            Some(json!({"path": root, "out_dir": dir.path()}))
+        )
+        .await
+        .0,
+        400
+    );
+    assert_eq!(
+        ask(
+            at,
+            "POST /api/game-folders/import",
+            "",
+            Some(json!({"console": console, "path": root}))
+        )
+        .await
+        .0,
+        400
+    );
+    assert!(json(at, "GET /api/transfers", None).await.as_array().unwrap().is_empty());
+    // A game that is there is only replaced when the person says so.
+    let mut order =
+        json!({"console": console, "path": root, "extras": ["PS3_EXTRA/D004/DATA000.pkg"]});
+    std::fs::create_dir_all(ps3.local("/dev_hdd0/game/TEST00002")).unwrap();
+    let (code, why) = ask(at, "POST /api/game-folders/import", "", Some(order.clone())).await;
+    assert_eq!(code, 409, "{why}");
+    assert!(why.contains("on this PS3 already"), "{why}");
+    assert!(json(at, "GET /api/transfers", None).await.as_array().unwrap().is_empty());
+    order["replace"] = json!(true);
+    let imported = json(at, "POST /api/game-folders/import", Some(order)).await;
+    assert_eq!(imported.as_array().unwrap().len(), 2);
+    assert_eq!(imported[0]["options"]["install"], true);
+    assert!(imported[0]["source"].as_str().unwrap().ends_with("PS3_GAME"));
+    assert!(imported[1]["source"].as_str().unwrap().ends_with("DATA000.pkg"));
+    // The add-on waits for the game, which this pretend PS3 does not take, and is cancelled with it.
+    let game = imported[0]["id"].as_str().unwrap();
+    let state = |all: &Value| (all[0]["status"].clone(), all[1]["status"].clone());
+    let all = loop {
+        let all = json(at, "GET /api/transfers", None).await;
+        if all[0]["status"] == "failed" && all[1]["status"] != "queued" {
+            break all;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    };
+    assert_eq!(state(&all), (json!("failed"), json!("paused")), "{all}");
+    assert_eq!(all[1]["message"], "Starts when the game itself is there");
+    // Going on with the add-on goes on with its game first, which fails again.
+    let extra = all[1]["id"].as_str().unwrap();
+    json(at, &format!("POST /api/transfers/{extra}/resume"), None).await;
+    assert_ne!(json(at, "GET /api/transfers", None).await[0]["finished"], all[0]["finished"]);
+    for _ in 0..100 {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        let all = json(at, "GET /api/transfers", None).await;
+        assert!(!["running", "done"].contains(&all[1]["status"].as_str().unwrap()), "{all}");
+        if all[0]["status"] == "failed" && all[1]["status"] == "paused" {
+            break;
+        }
+    }
+    json(at, &format!("POST /api/transfers/{game}/cancel"), None).await;
+    let all = json(at, "GET /api/transfers", None).await;
+    assert_eq!(state(&all), (json!("cancelled"), json!("cancelled")), "{all}");
+}
+
+#[tokio::test]
+async fn only_pictures_are_saved_as_pictures() {
+    let (_dir, _ps3, at) = start().await;
+    // More than the usual 2 MB is read, and then it is no picture. A real one would go into Downloads.
+    let (code, why) = ask(at, "POST /api/captures", "", Some(json!("x".repeat(3 << 20)))).await;
+    assert_eq!((code, why.contains("not a PNG")), (400, true), "{why}");
+}
+
+/// As on a phone, where other apps reach this address too.
+#[tokio::test]
+async fn an_engine_with_a_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let at = listener.local_addr().unwrap();
+    let state = dir.path().join("state");
+    let access = ps3upload_engine::access::Access::with_key("k3y".into());
+    tokio::spawn(async move { ps3upload_engine::serve(listener, &state, access).await });
+    for path in ["/", "/icon.svg", "/api/version", "/api/local", "/api/transfers", "/?key=wrong"] {
+        let (code, text) = ask(at, &format!("GET {path}"), "", None).await;
+        assert_eq!(code, 403, "{path}: {text}");
+    }
+    assert_eq!(ask(at, "POST /mcp", "", Some(json!({}))).await.0, 403);
+    assert_eq!(ask(at, "GET /?key=k3y", "", None).await.0, 303);
+    let cookie = "Cookie: ps3upload-key=k3y\r\n";
+    let (code, text) = ask(at, "GET /api/version", cookie, None).await;
+    assert_eq!(code, 200);
+    assert!(text.contains("\"private\":true"), "{text}");
+}
+
+#[tokio::test]
 async fn other_web_pages_are_refused() {
     let (_dir, _ps3, at) = start().await;
     for extra in [
@@ -278,6 +496,17 @@ async fn handed_over_and_forgotten() {
     std::fs::write(&own, "3").unwrap();
     inbox::forget(&queue.inbox(), own.to_str().unwrap());
     assert!(own.exists());
+}
+
+fn sce(app_type: u32, flags: u16) -> Vec<u8> {
+    let mut out = vec![0u8; 0x90];
+    out[..4].copy_from_slice(b"SCE\0");
+    out[4..8].copy_from_slice(&2u32.to_be_bytes());
+    out[8..10].copy_from_slice(&flags.to_be_bytes());
+    out[10..12].copy_from_slice(&1u16.to_be_bytes());
+    out[40..48].copy_from_slice(&0x70u64.to_be_bytes());
+    out[0x70 + 12..0x70 + 16].copy_from_slice(&app_type.to_be_bytes());
+    out
 }
 
 /// A PARAM.SFO with these texts.

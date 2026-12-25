@@ -16,6 +16,7 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.error
 import urllib.request
 
 from PIL import Image  # python3-pil
@@ -31,19 +32,31 @@ def settings(entries):
             values += b"\x6a\0" + len(names).to_bytes(2, "big") + b"\0\0" + len(value).to_bytes(2, "big") + bytes([kind]) + value + b"\0"
         names += b"\x25\xa0" + len(name).to_bytes(2, "big") + b"\0" + name.encode() + b"\0"
     end = b"\xaa\xbb\xcc\xdd\xee"
-    return (b"\xbc\xad\xad\xbc".ljust(16, b"\0") + names + end).ljust(0xFFF0, b"\0") + (b"\x4d\x26" + values + end).ljust(0x10010, b"\0")
+    # The 16 bytes at 0xFFF0 are the key-table footer: a fixed record then the value table at 0x10000.
+    footer = bytes.fromhex("4d26007a4d2600620004000000000000")
+    return (b"\xbc\xad\xad\xbc".ljust(16, b"\0") + names + end).ljust(0xFFF0, b"\0") + (footer + values + end).ljust(0x10010, b"\0")
 
 
 MAC, ID, KEY = b"\2\0\0\1\2\3", bytes(range(16)), bytes(range(100, 116))
 
 
-def device(slot, kind=0, mac=MAC, id=ID, key=KEY):
+def device(slot, kind=0, mac=MAC, id=ID, key=KEY, name=b"PSP\0"):
     base = f"/setting/premo/psp0{slot}/"
-    return [(base + "nickname", 2, b"PSP\0"), (base + "macAddress", 2, mac), (base + "id", 2, id), (base + "keyType", 1, bytes([0, 0, 0, kind])), (base + "key", 2, key)]
+    return [(base + "nickname", 2, name), (base + "macAddress", 2, mac), (base + "id", 2, id), (base + "keyType", 1, bytes([0, 0, 0, kind])), (base + "key", 2, key)]
 
 
-def nobody(slot):
-    return device(slot, 0, bytes(6), bytes(16), bytes(16))
+OURS = b"PS3Upload\0"
+
+
+def nobody(slot, name=bytes(10)):
+    return device(slot, 0, bytes(6), bytes(16), bytes(16), name)
+
+
+def empty(slot):
+    """A slot as a PS3 makes it before its first pairing: the fields exist, with zero-length bytes."""
+    base = f"/setting/premo/psp0{slot}/"
+    return [(base + "nickname", 2, b""), (base + "macAddress", 2, b""), (base + "id", 2, b""),
+            (base + "keyType", 1, bytes([0, 0, 0, 0])), (base + "key", 2, b"")]
 
 
 ACCOUNTS = [(f"/setting/user/{i:08}/npaccount/password", 2, b"a secret\0") for i in range(900)]
@@ -152,7 +165,7 @@ class Play(unittest.TestCase):
     def setUp(self):
         t = tempfile.TemporaryDirectory()
         self.addCleanup(t.cleanup)
-        subprocess.run([os.environ.get("CC", "cc"), "-g", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", f"-I{HERE}/shim", f"-I{HERE}/../common",
+        subprocess.run([os.environ.get("CC", "cc"), "-g", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", "-DBREAKING_WRITES", f"-I{HERE}/shim", f"-I{HERE}/../common",
                         str(HERE / "../play/source/main.c"), str(HERE / "play_host.c"), "-o", f"{t.name}/play", "-lpthread"], check=True)
         self.etc = pathlib.Path(t.name) / "dev_flash2/etc"
         self.etc.mkdir(parents=True)
@@ -167,7 +180,7 @@ class Play(unittest.TestCase):
     def connect(self):
         s = socket.create_connection(("127.0.0.1", self.port), timeout=5)
         f = s.makefile("r")
-        self.assertEqual(f.readline(), "PS3Upload play 0.0.10\n")
+        self.assertEqual(f.readline(), "PS3Upload play 0.0.16\n")
         return s, f
 
     def said(self):
@@ -195,6 +208,28 @@ class Play(unittest.TestCase):
         # Nothing stays pressed, and the controller is gone.
         self.assertEqual(self.said(), "pad 3: 0 0 0 0 80 80 80 80 0 0 0 0 0 0 0 0 0 0 0 0 200 200 200 200")
         self.assertEqual(self.said(), "gone 3")
+
+    def test_opens_and_closes_remote_play(self):
+        s, f = self.connect()
+        self.addCleanup(s.close)
+        self.addCleanup(f.close)
+        root = self.etc.parent.parent
+
+        def ask(what):
+            s.sendall(f"REMOTE {what}\n".encode())
+            return f.readline().strip()
+        self.assertEqual([ask(x) for x in ("ask", "close", "open", "ask", "open")], ["REMOTE closed", "REMOTE closed", "REMOTE open", "REMOTE open", "REMOTE open"])
+        self.assertEqual([ask(x) for x in ("close", "ask")], ["REMOTE closed", "REMOTE closed"])
+        # A game starts: the menu is left alone.
+        (root / "game_plugin").touch()
+        self.assertIn("not in its home menu", ask("open"))
+        (root / "game_plugin").unlink()
+        # The menu comes back a little later.
+        (root / "taken").touch()
+        threading.Timer(0.5, (root / "taken").unlink).start()
+        self.assertEqual([ask(x) for x in ("open", "close")], ["REMOTE open", "REMOTE closed"])
+        (root / "no_premo").touch()
+        self.assertIn("did not open", ask("open"))
 
     def asker(self):
         s, f = self.connect()
@@ -240,7 +275,7 @@ class Play(unittest.TestCase):
         self.assertEqual(ask(order), [["DONE", "4", "/dev_hdd0/tmp/ps3upload/xRegistry.1.sys"]])
         self.assertEqual((copies / "xRegistry.1.sys").read_bytes(), before)
         after = self.file.read_bytes()
-        self.assertEqual(after, settings([*ACCOUNTS, *device(1), *[(n, k, None) for n, k, _ in device(2)], *odd, *device(4, 0, mac, id, key), *nobody(5), ("/setting/z", 2, b"last")]))
+        self.assertEqual(after, settings([*ACCOUNTS, *device(1), *[(n, k, None) for n, k, _ in device(2)], *odd, *device(4, 0, mac, id, key, OURS), *nobody(5), ("/setting/z", 2, b"last")]))
         self.assertIn(["DEVICE", "4", "0", mac.hex(), id.hex(), key.hex()], ask("PAIRED"))
         self.assertEqual(ask(f"UNPAIR 4 {id.hex()}"), [["DONE", "4", "/dev_hdd0/tmp/ps3upload/xRegistry.2.sys"]])
         self.assertEqual(self.file.read_bytes(), before)
@@ -254,6 +289,66 @@ class Play(unittest.TestCase):
         self.assertIn("copy", ask(order)[0])
         self.assertEqual(self.file.read_bytes(), before)
 
+    def test_pair_grows_an_empty_place(self):
+        ask = self.asker()
+        copies = self.etc.parent.parent / "dev_hdd0/tmp/ps3upload"
+        copies.mkdir(parents=True)
+        before = settings([*ACCOUNTS[:20], *empty(1), ("/setting/z", 2, b"last")])
+        self.file.write_bytes(before)
+        self.assertEqual(ask("SLOTS")[:-1], [["SLOT", "1", "free"], *[["SLOT", str(i), "missing"] for i in range(2, 9)]])
+        mac, id, key = b"\2" + os.urandom(5), os.urandom(16), os.urandom(16)
+        self.assertEqual(ask(f"PAIR {mac.hex()} {id.hex()} {key.hex()}")[0][0], "DONE")
+        self.assertEqual(self.file.read_bytes(), settings([*ACCOUNTS[:20], *device(1, 0, mac, id, key, OURS), ("/setting/z", 2, b"last")]))
+        self.assertEqual(ask("PAIRED")[:-1], [["DEVICE", "1", "0", mac.hex(), id.hex(), key.hex()]])
+        self.assertEqual(ask(f"UNPAIR 1 {id.hex()}")[0][0], "DONE")
+        self.assertEqual(ask("SLOTS")[:-1], [["SLOT", "1", "free"], *[["SLOT", str(i), "missing"] for i in range(2, 9)]])
+        self.assertEqual(self.file.read_bytes(), settings([*ACCOUNTS[:20], *nobody(1), ("/setting/z", 2, b"last")]))
+
+    def test_a_write_that_breaks_off_is_undone(self):
+        ask = self.asker()
+        copies = self.etc.parent.parent / "dev_hdd0/tmp/ps3upload"
+        copies.mkdir(parents=True)
+        before = settings([*ACCOUNTS[:300], *empty(1), *empty(2), *ACCOUNTS[300:], ("/setting/z", 2, b"last")])
+        fails, order = self.etc / "xRegistry.sys.fails", f"PAIR {MAC.hex()} {ID.hex()} {KEY.hex()}"
+        broke = 0
+        for n in range(1, 60):
+            self.file.write_bytes(before)
+            for f in copies.iterdir():
+                f.unlink()
+            fails.write_text(str(n))
+            said = ask(order)[0]
+            if fails.exists():  # there are no more writes than that
+                fails.unlink()
+                self.assertEqual(said[0], "DONE")
+                break
+            self.assertIn("before", said, n)
+            self.assertEqual(self.file.read_bytes(), before, n)
+            broke += 1
+        self.assertGreaterEqual(broke, 5)
+
+    def test_names_and_room(self):
+        ask = self.asker()
+        (self.etc.parent.parent / "dev_hdd0/tmp/ps3upload").mkdir(parents=True)
+        order = f"PAIR {MAC.hex()} {ID.hex()} {KEY.hex()}"
+        # An old name that is longer than ours: nothing after it moves.
+        self.file.write_bytes(settings([*nobody(1, b"somebody's old phone\0"), ("/setting/z", 2, b"last")]))
+        self.assertEqual(ask(order)[0][0], "DONE")
+        self.assertEqual(self.file.read_bytes(), settings([*device(1, name=OURS.ljust(21, b"\0")), ("/setting/z", 2, b"last")]))
+        # The values must stay in their part of the file, also where the file goes on: ours needs 48 bytes more.
+        def full(left):
+            used = len(settings(empty(1)).rstrip(b"\0")) + 10
+            names = [(f"/setting/full/{i}", 2, b"x" * 60000 if i == 0 else b"") for i in range(2)]
+            more = 0x20000 - left - used - 60000 - 10
+            names[1] = (names[1][0], 2, b"y" * more)
+            made = settings([*empty(1), *names])
+            self.assertEqual(len(made.rstrip(b"\0")), 0x20000 - left)
+            return made.ljust(0x40000, b"\0")
+        self.file.write_bytes(full(47))
+        self.assertIn("before", ask(order)[0])
+        self.assertEqual(self.file.read_bytes(), full(47))
+        self.file.write_bytes(full(48))
+        self.assertEqual(ask(order)[0][0], "DONE")
+
     def test_the_ps3_writes_its_settings_meanwhile(self):
         ask = self.asker()
         (self.etc.parent.parent / "dev_hdd0/tmp/ps3upload").mkdir(parents=True)
@@ -265,7 +360,7 @@ class Play(unittest.TestCase):
         order = f"PAIR {MAC.hex()} {ID.hex()} {KEY.hex()}"
         self.assertEqual(ask(order)[0][0], "DONE")
         self.assertFalse(meanwhile.exists())
-        self.assertEqual(self.file.read_bytes(), settings([*ACCOUNTS[:10], *device(1)]))
+        self.assertEqual(self.file.read_bytes(), settings([*ACCOUNTS[:10], *device(1, name=OURS)]))
         # The place is taken by somebody else in that moment.
         for f in (self.etc.parent.parent / "dev_hdd0/tmp/ps3upload").iterdir():
             f.unlink()
@@ -466,7 +561,7 @@ class Whole(unittest.TestCase):
         self.assertIn("Restarting the PS3: 221", said)
         self.assertEqual((copies / "xRegistry.1.sys").read_bytes(), before)
         after = etc.read_bytes()
-        self.assertEqual((len(after), 30 < sum(a != b for a, b in zip(before, after)) <= 38), (len(before), True))
+        self.assertEqual((len(after), 30 < sum(a != b for a, b in zip(before, after)) <= 47), (len(before), True))
         # The Play page finds the device by itself.
         page = self.page(True)
         self.assertIn("Start it there", page.next()["why"])
@@ -476,6 +571,46 @@ class Whole(unittest.TestCase):
         self.assertIn("Nothing was changed", said)
         code, said = script("--unpair", "1")
         self.assertEqual((code, etc.read_bytes()), (0, before), said)
+
+    def test_pairing_api(self):
+        etc, copies = self.root / "ps3/dev_flash2/etc/xRegistry.sys", self.root / "ps3/dev_hdd0/tmp/ps3upload"
+        before = settings([*ACCOUNTS, *nobody(1), *nobody(2)])
+        etc.write_bytes(before)
+
+        def call(method, path, body=None):
+            request = urllib.request.Request(
+                f"http://127.0.0.1:{self.port}/api/consoles/{self.id}{path}",
+                method=method,
+                data=None if body is None else json.dumps(body).encode(),
+                headers={"content-type": "application/json"},
+            )
+            try:
+                with urllib.request.urlopen(request, timeout=30) as answer:
+                    return answer.status, json.load(answer)
+            except urllib.error.HTTPError as error:
+                code, said = error.code, json.load(error)
+                error.close()
+                return code, said
+
+        code, found = call("GET", "/remote-play/pairing")
+        self.assertEqual(code, 200, found)
+        self.assertEqual((found["paired"], found["free"], found["missing"]), (0, 2, 6))
+        self.assertEqual([x["state"] for x in found["slots"]], ["free", "free", "missing", "missing", "missing", "missing", "missing", "missing"])
+        self.assertNotIn(MAC.hex(), json.dumps(found))
+
+        code, _ = call("POST", "/remote-play/pair", {"confirm": False})
+        self.assertEqual((code, etc.read_bytes()), (400, before))
+
+        code, result = call("POST", "/remote-play/pair", {"confirm": True})
+        self.assertEqual(code, 200, result)
+        self.assertEqual((result["paired"], result["restarted"], result["pairing"]["paired"], result["pairing"]["free"]), (True, True, 1, 1))
+        self.assertNotIn(ID.hex(), json.dumps(result))
+        self.assertNotIn(KEY.hex(), json.dumps(result))
+        self.assertEqual((copies / "xRegistry.1.sys").read_bytes(), before)
+        after = etc.read_bytes()
+        self.assertEqual((len(after), 30 < sum(a != b for a, b in zip(before, after)) <= 47), (len(before), True))
+        code, found = call("GET", "/remote-play/pairing")
+        self.assertEqual((code, found["paired"], found["free"], found["missing"]), (200, 1, 1, 6))
 
     def test_picture(self):
         (self.root / "ps3/dev_flash2/etc/xRegistry.sys").write_bytes(settings(device(1)))

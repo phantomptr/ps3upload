@@ -11,7 +11,7 @@ use crate::walk::UNFINISHED;
 
 pub const GAMES: &str = "/dev_hdd0/game";
 const HOME: &str = "/dev_hdd0/home";
-const SFO: u64 = 64 * 1024;
+pub const SFO: u64 = 64 * 1024;
 const PICTURE: u64 = 4 << 20;
 /// Where a save goes that a backup takes the place of.
 const ASIDE: &str = "/dev_hdd0/tmp/ps3upload/saves";
@@ -41,7 +41,7 @@ pub struct Save {
 }
 
 /// A whole file that should be small; `None` when it is not there or not small.
-async fn small(ftp: &mut Ftp, path: &str, most: u64) -> Result<Option<Vec<u8>>, FtpError> {
+pub async fn small(ftp: &mut Ftp, path: &str, most: u64) -> Result<Option<Vec<u8>>, FtpError> {
     let Some(size) = ftp.size(path).await?.filter(|s| (1..=most).contains(s)) else {
         return Ok(None);
     };

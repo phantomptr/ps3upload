@@ -620,6 +620,78 @@ class Installs(Helper):
         self.install(package(self.ID, 5, {"../../evil": b"x", "PARAM.SFO": sfo("G")}))
         self.assertEqual([p for p in self.root.rglob("evil")], [])
 
+    def test_a_disc_game_folder(self):
+        def game_sfo(category):
+            values = [("CATEGORY", category), ("TITLE", "My Disc Game"), ("TITLE_ID", "TEST00001"), ("VERSION", "01.02")]
+            rows, keys, data = b"", b"", b""
+            for key, value in values:
+                encoded = value.encode() + b"\0"
+                rows += struct.pack("<HBBIII", len(keys), 4, 2, len(encoded), len(encoded), len(data))
+                keys += key.encode() + b"\0"
+                data += encoded
+            keys_at = 20 + len(rows)
+            return b"\0PSF\1\1\0\0" + struct.pack("<III", keys_at, keys_at + len(keys), len(values)) + rows + keys + data
+
+        root = self.t / "Game Disc"
+        game = root / "PS3_GAME"
+        (game / "USRDIR/data").mkdir(parents=True)
+        (game / "PARAM.SFO").write_bytes(game_sfo("DG"))
+        (game / "ICON0.PNG").write_bytes(b"\x89PNG\r\n\x1a\n" + b"icon")
+        eboot = bytearray(0x90 + len(b"fake executable") * 100)
+        eboot[:4] = b"SCE\0"
+        eboot[8:10] = struct.pack(">H", 0x8000)
+        eboot[40:48] = struct.pack(">Q", 0x70)
+        eboot[0x70 + 12:0x70 + 16] = struct.pack(">I", 8)
+        eboot[0x90:] = b"fake executable" * 100
+        eboot = bytes(eboot)
+        (game / "USRDIR/EBOOT.BIN").write_bytes(eboot)
+        (game / "USRDIR/data/a.bin").write_bytes(b"asset")
+        (root / "PS3_UPDATE").mkdir()
+        (root / "PS3_UPDATE/PS3UPDAT.PUP").write_bytes(b"firmware")
+        (root / "PS3_CONTENT").mkdir()
+        (root / "PS3_CONTENT/bonus.mp4").write_bytes(b"video")
+        extra = root / "PS3_EXTRA/D001"
+        extra.mkdir(parents=True)
+        (extra / "PARAM.SFX").write_text('<paramsfo><param key="TITLE">All DLC Pack</param></paramsfo>')
+        (extra / "DATA000.PKG").write_bytes(package(self.ID, 4, {"PARAM.SFO": game_sfo("GD")}))
+
+        found = self.ask("POST", "/game-folders/inspect", {"path": str(root)})
+        self.assertEqual((found["title_id"], found["files"], found["extras"][0]["kind"], found["eboot_home_ready"]), ("TEST00001", 4, "dlc", True))
+        self.assertEqual([x["name"] for x in found["omitted"]], ["PS3_UPDATE", "PS3_CONTENT"])
+
+        self.ask("POST", "/game-folders/package", {"path": str(root), "out_dir": str(self.t)})
+        for _ in range(100):
+            now = self.ask("GET", "/game-folders/package")
+            if now["state"] != "running":
+                break
+            time.sleep(0.05)
+        self.assertEqual(now["state"], "done", now)
+        built = now["package"]
+        built_path = pathlib.Path(built["path"])
+        self.assertTrue(built_path.is_file())
+        built_raw = built_path.read_bytes()
+        self.assertEqual(len(built_raw), 0x1A0 + int.from_bytes(built_raw[0x28:0x30], "big"))
+        self.assertEqual(built_raw[-12:], bytes(12))
+        self.assertEqual((built["title_id"], built["bytes"] > 0), ("TEST00001", True))
+        self.assertEqual((game / "PARAM.SFO").read_bytes(), game_sfo("DG"))
+
+        order = {"console": self.c, "path": str(root), "extras": ["PS3_EXTRA/D001/DATA000.PKG"], "options": {"verify": True}}
+        game_job, extra_job = self.ask("POST", "/game-folders/import", order)
+        self.assertEqual(extra_job["message"], "Starts when the game itself is there")
+        j = self.until(game_job["id"])
+        self.assertEqual((j["status"], j["dest"]), ("done", "/dev_hdd0/game/TEST00001"), j)
+        self.assertEqual((self.hdd("game/TEST00001/USRDIR/EBOOT.BIN")).read_bytes(), eboot)
+        self.assertEqual((self.hdd("game/TEST00001/USRDIR/data/a.bin")).read_bytes(), b"asset")
+        self.assertEqual(self.until(extra_job["id"])["status"], "done")
+        # Also after the add-on, whose own PARAM.SFO says that it is data.
+        self.assertEqual(self.hdd("game/TEST00001/PARAM.SFO").read_bytes(), game_sfo("HG"))
+        self.assertEqual(self.tasks(), ["80000002", "80000003"])
+        with self.assertRaises(Exception) as there:
+            self.ask("POST", "/game-folders/import", order)
+        self.assertIn("409", str(there.exception))
+        self.assertTrue((self.hdd("vsh/game_pkg/80000002/ICON_FILE")).read_bytes().startswith(b"\x89PNG"))
+        self.assertFalse(self.hdd(f"tmp/ps3upload/install/{self.ID}").exists())
+
     def test_our_own_package(self):
         built, inside = HERE / "../dist/PS3Upload.pkg", HERE / "../setup/build/pkg"
         if not inside.exists():

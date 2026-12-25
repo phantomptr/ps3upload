@@ -90,6 +90,34 @@ class Play(test_play.Whole):
         self.until(lambda: self.said("error"))
         self.assertIn("Start it there", self.said("error")[0]["text"])
 
+    def test_opens_it_on_the_ps3(self):
+        ps3 = self.root / "ps3"
+        (ps3 / "dev_flash2/etc/xRegistry.sys").write_bytes(settings_file([ME]))
+        self.rp = RemotePlay([ME], self.helper + 3, masks=MASKS)
+        self.addCleanup(lambda: self.rp.stop() if hasattr(self.rp, "tcp") else None)
+
+        def menu():  # its Remote Play answers a little after the page is there
+            while not (ps3 / "premo_plugin").exists():
+                time.sleep(0.05)
+            time.sleep(1)
+            ready = time.monotonic() + 1.5
+
+            class Deaf(dict):  # seen on a real PS3: at first it takes connections but hears no search
+                def __setitem__(self, who, at):
+                    if at > ready:
+                        super().__setitem__(who, at)
+            self.rp.searched = Deaf()
+            self.rp.start()
+        threading.Thread(target=menu, daemon=True).start()
+        page = self.page(True)
+        self.assertEqual(page.next(), {"type": "ready", "picture": True, "why": None})
+        self.assertTrue([x for x in self.rp.log if "80029841" in x], self.rp.log)
+        page.close()
+        end = time.monotonic() + 15
+        while (ps3 / "premo_plugin").exists():  # and closed again
+            self.assertLess(time.monotonic(), end)
+            time.sleep(0.05)
+
     def test_ps_button(self):
         page = self.play()
         self.until(lambda: self.rp.pads)

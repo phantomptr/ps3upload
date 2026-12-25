@@ -8,6 +8,8 @@ version.workspace = true
 [dependencies]
 axum.workspace = true
 dirs.workspace = true
+fs4.workspace = true
+getrandom.workspace = true
 ps3upload-core.workspace = true
 rust-embed.workspace = true
 serde.workspace = true

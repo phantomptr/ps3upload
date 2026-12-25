@@ -21,6 +21,7 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
+import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -132,7 +133,10 @@ class WorkService : Service() {
     while (alive && silent < 5) {
       hold()
       val left = try {
-        val c = URL("http://127.0.0.1:$port/api/transfers").openConnection() as HttpURLConnection
+        val at = "http://127.0.0.1:$port"
+        val c = URL("$at/api/transfers").openConnection() as HttpURLConnection
+        // The engine answers our own page only, which has a key in a cookie (engine: access.rs).
+        c.setRequestProperty("Cookie", CookieManager.getInstance().getCookie(at) ?: "")
         c.connectTimeout = 3000
         c.readTimeout = 3000
         try { c.inputStream.bufferedReader().readText() } finally { c.disconnect() }

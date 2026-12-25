@@ -108,6 +108,9 @@ pub struct Job {
     #[serde(default)]
     pub message: Option<String>,
     pub created: u64,
+    /// Waits until this other one is done: an add-on is of no use without its game.
+    #[serde(default)]
+    pub after: Option<String>,
     #[serde(default)]
     pub finished: Option<u64>,
     /// In a file of its own: it can be large, and the rest is saved after every file.
@@ -282,6 +285,13 @@ impl Handle {
     }
 }
 
+/// What an upload belongs to.
+#[derive(Default)]
+struct Ties {
+    restore: Option<Restore>,
+    after: Option<String>,
+}
+
 pub struct Queue {
     dir: PathBuf,
     jobs: Mutex<BTreeMap<String, Arc<Handle>>>,
@@ -384,6 +394,31 @@ impl Queue {
         restore: Option<Restore>,
         dest: impl FnOnce(&[String]) -> String,
     ) -> View {
+        self.insert(kind, console, source, options, Ties { restore, after: None }, dest)
+    }
+
+    /// An upload that starts only once `after` is done, and is cancelled with it.
+    pub fn add_after(
+        &self,
+        after: &str,
+        console: String,
+        source: String,
+        dest: String,
+        options: Options,
+    ) -> View {
+        let ties = Ties { restore: None, after: Some(after.into()) };
+        self.insert(Kind::Upload, console, source, options, ties, |_| dest)
+    }
+
+    fn insert(
+        &self,
+        kind: Kind,
+        console: String,
+        source: String,
+        options: Options,
+        Ties { restore, after }: Ties,
+        dest: impl FnOnce(&[String]) -> String,
+    ) -> View {
         let mut jobs = self.jobs.lock().unwrap();
         let coming = |job: &mut Job| {
             (job.kind == Kind::Download && needs_source(job.status)).then(|| job.dest.clone())
@@ -404,8 +439,9 @@ impl Queue {
             options,
             restore,
             status: Status::Queued,
-            message: None,
+            message: after.is_some().then(|| "Starts when the game itself is there".into()),
             created: stamp,
+            after,
             finished: None,
             plan: None,
             next: 0,
@@ -438,6 +474,12 @@ impl Queue {
     }
 
     pub fn pause(&self, id: &str) -> Result<View, Refused> {
+        let view = self.pause_one(id)?;
+        self.with_waiting(id, Self::pause_one);
+        Ok(view)
+    }
+
+    fn pause_one(&self, id: &str) -> Result<View, Refused> {
         self.change(id, |h, job| match job.status {
             Status::Queued => {
                 job.status = Status::Paused;
@@ -448,8 +490,18 @@ impl Queue {
         })
     }
 
-    /// Goes on with a paused or failed transfer.
+    /// Goes on with a paused or failed transfer, and with the one it waits for.
     pub fn resume(&self, id: &str) -> Result<View, Refused> {
+        let first = self.get(id).and_then(|h| h.edit(|j| j.after.clone()));
+        if let Some(first) = first {
+            let _ = self.resume_one(&first);
+        }
+        let view = self.resume_one(id)?;
+        self.with_waiting(id, Self::resume_one);
+        Ok(view)
+    }
+
+    fn resume_one(&self, id: &str) -> Result<View, Refused> {
         self.change(id, |h, job| {
             let can = matches!(job.status, Status::Paused | Status::Failed);
             if can {
@@ -463,7 +515,29 @@ impl Queue {
     }
 
     /// Stops it for good. The runner then removes the unfinished file from the PS3.
+    /// The ones that wait for this one and are not over.
+    fn waiting_for(&self, id: &str) -> Vec<String> {
+        let jobs: Vec<_> = self.jobs.lock().unwrap().values().cloned().collect();
+        let waits = |j: &mut Job| {
+            (j.after.as_deref() == Some(id) && needs_source(j.status)).then(|| j.id.clone())
+        };
+        jobs.iter().filter_map(|h| h.edit(waits)).collect()
+    }
+
+    /// Cancels, pauses or resumes what waits for this one too.
+    fn with_waiting(&self, id: &str, what: impl Fn(&Self, &str) -> Result<View, Refused>) {
+        for id in self.waiting_for(id) {
+            let _ = what(self, &id); // one that cannot stays as it is
+        }
+    }
+
     pub fn cancel(&self, id: &str) -> Result<View, Refused> {
+        let view = self.cancel_one(id)?;
+        self.with_waiting(id, Self::cancel_one);
+        Ok(view)
+    }
+
+    fn cancel_one(&self, id: &str) -> Result<View, Refused> {
         self.change(id, |h, job| {
             if job.status.is_over() && job.status != Status::Failed {
                 return false;
@@ -502,12 +576,17 @@ impl Queue {
 
     fn next(&self) -> Option<Arc<Handle>> {
         let jobs = self.jobs.lock().unwrap();
+        // One that is off the list was done or cancelled.
+        let over = |id: String| jobs.get(&id).is_none_or(|h| h.edit(|j| j.status == Status::Done));
         jobs.values()
             .find(|h| {
+                let ready = h.edit(|j| j.after.clone()).is_none_or(over);
+                let ready = ready || *h.signal.borrow() == Signal::Cancel;
                 h.edit(|job| {
-                    let start = job.status == Status::Queued;
+                    let start = ready && job.status == Status::Queued;
                     if start {
                         job.status = Status::Running;
+                        job.message = None;
                     }
                     start
                 })
@@ -538,6 +617,9 @@ impl Queue {
                 job.finished = status.is_over().then(now_ms);
             });
             handle.save();
+            if matches!(status, Status::Failed | Status::Paused) {
+                self.with_waiting(&handle.edit(|j| j.id.clone()), Self::pause_one);
+            }
             if !needs_source(status) {
                 self.let_go(&handle.job.lock().unwrap());
             }

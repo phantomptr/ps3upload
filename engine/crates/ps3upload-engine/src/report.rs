@@ -14,7 +14,7 @@ use tokio::time::timeout;
 use crate::jobs::{now_ms, Queue};
 use crate::store::{Console, Consoles};
 use crate::transfer::address;
-use crate::{helper, log};
+use crate::{helper, log, walk};
 
 const WAIT: Duration = Duration::from_secs(3);
 const LOG: usize = 200 * 1024;
@@ -142,11 +142,16 @@ pub async fn text(consoles: &Consoles, queue: &Queue) -> String {
 
 /// Into the Downloads folder: works the same in a browser and in the app's window.
 pub fn save(text: &str) -> std::io::Result<PathBuf> {
+    put("bug-report", "txt", text.as_bytes())
+}
+
+/// Into the Downloads folder, under a name with the time in it that nothing has yet.
+pub fn put(what: &str, ending: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
     let dir = std::env::var_os("PS3UPLOAD_REPORT_DIR").map(PathBuf::from);
     let dir = dir.or_else(dirs::download_dir).or_else(dirs::home_dir);
     let dir = dir.ok_or_else(|| std::io::Error::other("there is no Downloads folder"))?;
     let stamp: String = log::time(now_ms()).chars().take(19).filter(char::is_ascii_digit).collect();
-    let path = dir.join(format!("PS3Upload-bug-report-{stamp}.txt"));
-    std::fs::write(&path, text)?;
+    let path = walk::free_name(&dir, &format!("PS3Upload-{what}-{stamp}.{ending}"), &[]);
+    std::fs::write(&path, bytes)?;
     Ok(path)
 }

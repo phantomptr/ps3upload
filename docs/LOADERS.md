@@ -147,16 +147,40 @@ Built, tested on the computer from the page to the plugin's own source, **not on
   faster; a whole 640x360 takes 143 ms to read and 17 ms to make a JPEG of. So only fewer points make it faster, or
   the graphics chip copying the picture into main memory by itself. Not tried in other video modes.
 
-**Pairing this computer without such a device**: `scripts/pair_ps3.py`, **only with the owner at the PS3**, because
-it writes to the system settings. The PS3 keeps eight places for devices in `xRegistry.sys`. The plugin (`PAIR`)
-checks the whole file, copies it to `/dev_hdd0/tmp/ps3upload/xRegistry.<n>.sys`, and writes a made-up address, id and
-key over the zeros of the first free place: 42 bytes, nothing moves. It reads all of it again, and puts the old bytes
-back when something is wrong. Then the PS3 is restarted at once, past the XMB. `UNPAIR` takes it away again.
+**Pairing this computer without such a device**: the Play page has a **Pair this computer** action,
+backed by the engine's `GET /consoles/<id>/remote-play/pairing` and
+`POST /consoles/<id>/remote-play/pair` endpoints. `scripts/pair_ps3.py` does the same from a terminal.
+**Only with the owner at the PS3**, because pairing writes to its settings and restarts it. The PS3
+keeps eight places for devices in `xRegistry.sys`. The plugin (`PAIR`) checks the whole file, copies
+it to `/dev_hdd0/tmp/ps3upload/xRegistry.<n>.sys`, and writes a locally generated address, id and key, and the
+name "PS3Upload", into the first free place. An empty place on a real PS3 can have zero-length fields, so the plugin
+grows those fields in the value table. It reads all of it again: the device must be there and every other value
+as it was, or the saved original is written back over it (the file is never emptied first). The engine sends `XPOWER restart` at once.
+`UNPAIR` takes it away again.
+- PS4Upload and PS5Upload use Sony's Remote Play registration protocols, where the console can
+  produce a pairing code over the network. A PS3 does not have that service: its Remote Play
+  credentials live in `xRegistry.sys`. PS3Upload's engine therefore generates fresh device
+  credentials and the console plugin writes them on the PS3. The engine keeps no copy of them on the
+  computer. After the restart, the owner opens PS3Upload on the PS3 again if it does not start with
+  the PS3, then opens **Network > Remote Play** before choosing **Use Remote Play** in the app.
 - Others did this by hand on a PS3 with custom firmware, and then had picture, sound and controls
-  (https://github.com/jamiejones85/ps3-remote-play, 2026-12). They wrote the whole file, with a name for the device;
-  ours leaves the name as it is. **Our way was never tried on a PS3.**
-- `SLOTS` only looks. `missing`: this PS3 has no entries there; nothing can be written then.
-- The app does not offer it before it worked on a real PS3.
+  (https://github.com/jamiejones85/ps3-remote-play, 2026-12). They wrote the whole file, with a name for the device, and `keyType` 0; ours writes the same values. The read path, including the real console's zero-length empty fields,
+  was tested on the owner's CECH-2501A; the plugin writes were tested on this computer against its real
+  C source and the engine. **Seen on that PS3 (2026-12-25)**: paired, restarted by itself, still
+  paired after; Remote Play then connected in half a second, 480x272, 30 pictures a second with sound, and a button
+  shows in the picture after about 0.1 s. Without a new session every 19 s its picture was damaged after about 30 s;
+  the change takes up to 0.8 s. A connection to port 9293 that hangs up at once ends Remote Play there with error
+  80010235: never only look whether that port is open. Games in Remote Play were not tried.
+- PS3Upload opens **Network > Remote Play** itself (plugin: `REMOTE open|close|ask`): it tells the menu's
+  explore_plugin to go to `seg_premo` and open it, only in a quiet menu, and closes it with Circle when it was the one
+  that opened it. Seen on that PS3: open in 1.4 s, closed in 1.5 s, a picture 5 s after the press on **Use Remote
+  Play** (13 s right after a close: the menu needs its time). Just opened, the PS3 refuses with 80029841 until it
+  hears searches; the engine tries again.
+- `SLOTS` only looks. `free` includes the zero-length fields real consoles use for unused places.
+  `missing` means the PS3 has not created the entries at all; PS3Upload will not invent those because
+  the registry also holds accounts and network settings. Pair a PSP or PS Vita once in
+  **Settings > Remote Play Settings > Register Device**, then return to the Play page.
+- The app asks for explicit confirmation before pairing because the PS3 will restart at once.
 - Way back when the PS3 does not start: recovery menu, Restore Default Settings (games and saves stay).
 
 The PS3's own menu (Register Device) can also pair a phone or PC, over a Wi-Fi network the PS3 makes. How its

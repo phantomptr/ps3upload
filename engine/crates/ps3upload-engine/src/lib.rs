@@ -3,6 +3,7 @@
 
 pub mod access;
 pub mod api;
+pub mod builds;
 pub mod helper;
 pub mod inbox;
 pub mod install;
@@ -53,6 +54,28 @@ pub async fn start_or_join() -> std::io::Result<u16> {
         }
     });
     Ok(port)
+}
+
+/// For the phone app: an engine of its own, which only answers to the page opened at this address. One that
+/// is there already is never used: any app could have put it there.
+pub async fn start_private() -> std::io::Result<String> {
+    let mut random = [0; 16];
+    getrandom::fill(&mut random).map_err(|e| std::io::Error::other(e.to_string()))?;
+    let key: String = random.iter().map(|b| format!("{b:02x}")).collect();
+    let local = std::net::Ipv4Addr::LOCALHOST;
+    // The same port when it is free: the page's settings belong to its address.
+    let listener = match tokio::net::TcpListener::bind((local, PORT)).await {
+        Ok(listener) => listener,
+        Err(_) => tokio::net::TcpListener::bind((local, 0)).await?,
+    };
+    let url = format!("http://127.0.0.1:{}/?key={key}", listener.local_addr()?.port());
+    tokio::spawn(async move {
+        if let Err(e) = serve(listener, &store::default_dir(), access::Access::with_key(key)).await
+        {
+            eprintln!("The engine stopped: {e}");
+        }
+    });
+    Ok(url)
 }
 
 /// Whether PS3Upload answers there.

@@ -10,12 +10,14 @@
 //! width and height of the menu's picture (2 bytes each; 0: a game has the screen), 0 or 1 (it has the even or
 //! the odd lines of it), and these lines as a JPEG of half that height.
 
+use std::collections::VecDeque;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::ws::{Message, WebSocket};
 use ps3upload_core::premo::{self, Packet, PadState, Paired, PremoError, Session, PAD_AT_REST};
+use serde::Serialize;
 use serde_json::json;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
@@ -33,6 +35,18 @@ const FILE: &str = "/dev_hdd0/tmp/ps3upload/play.sprx";
 /// The plugin is two above the helper: 9142.
 const PLUGIN_ABOVE_HELPER: u16 = 2;
 const WAIT: Duration = Duration::from_secs(3);
+/// Pairing copies the PS3's settings file, writes and reads it again. An answer that came too late would leave
+/// the PS3 without the restart it needs.
+const PAIRS: Duration = Duration::from_secs(45);
+/// Leading the PS3's menu to Remote Play, and until the page there is open.
+const OPENS: Duration = Duration::from_secs(25);
+/// Open, it still needs a moment before it takes a connection.
+const ANSWERS: u32 = 12;
+/// It refuses who did not search for it first; just opened, it takes connections before it hears searches.
+const NO_SEARCH_YET: &str = "80029841";
+const ANSWERS_EVERY: Duration = Duration::from_millis(500);
+/// The plugin talks to one computer at a time. A short question about pairing must not make Play fail.
+static QUESTION: Mutex<()> = Mutex::const_new(());
 /// The plugin hangs up after a minute without a word.
 const STILL_HERE: Duration = Duration::from_secs(10);
 /// How often the PS3's Remote Play wants to hear from the controller.
@@ -77,8 +91,12 @@ impl Plugin {
     }
 
     async fn line(&mut self) -> Result<String, String> {
+        self.line_within(WAIT).await
+    }
+
+    async fn line_within(&mut self, wait: Duration) -> Result<String, String> {
         let mut line = String::new();
-        match timeout(WAIT, self.from.read_line(&mut line)).await {
+        match timeout(wait, self.from.read_line(&mut line)).await {
             Ok(Ok(n)) if n > 0 => Ok(line.trim().to_string()),
             _ => Err("The PS3 stopped answering".into()),
         }
@@ -142,6 +160,138 @@ impl Plugin {
             all.extend(Paired::parse(&line));
         }
     }
+
+    /// Opens or closes Network > Remote Play on the PS3.
+    async fn remote(&mut self, what: &str) -> Result<(), String> {
+        self.send(&format!("REMOTE {what}")).await.map_err(|e| e.to_string())?;
+        let answer = self.line_within(OPENS).await?;
+        match answer.strip_prefix("ERROR ") {
+            Some(why) => Err(why.to_string()),
+            None => Ok(()),
+        }
+    }
+
+    async fn many(&mut self, command: &str) -> Result<Vec<String>, String> {
+        self.send(command).await.map_err(|e| e.to_string())?;
+        let mut lines = Vec::new();
+        loop {
+            let line = self.line().await?;
+            if line == "END" {
+                return Ok(lines);
+            }
+            if let Some(why) = line.strip_prefix("ERROR ") {
+                return Err(format!("The PS3 says: {why}"));
+            }
+            lines.push(line);
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct PairSlot {
+    pub slot: u8,
+    pub state: &'static str,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct PairingView {
+    pub slots: Vec<PairSlot>,
+    pub paired: usize,
+    pub free: usize,
+    pub missing: usize,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct PairResult {
+    pub paired: bool,
+    pub restarted: bool,
+    pub pairing: PairingView,
+}
+
+fn parse_slots(lines: &[String]) -> Result<PairingView, String> {
+    let mut slots = Vec::new();
+    for line in lines {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let ["SLOT", number, state] = words.as_slice() else {
+            return Err("The PS3 sent an unexpected Remote Play slot".into());
+        };
+        let slot =
+            number.parse::<u8>().map_err(|_| "The PS3 sent an odd slot number".to_string())?;
+        let state: &'static str = match *state {
+            "used" => "used",
+            "free" => "free",
+            "missing" => "missing",
+            _ => return Err("The PS3 sent an unknown Remote Play slot state".into()),
+        };
+        slots.push(PairSlot { slot, state });
+    }
+    if slots.len() != 8 {
+        return Err("The PS3 did not send all eight Remote Play slots".into());
+    }
+    slots.sort_by_key(|slot| slot.slot);
+    Ok(PairingView {
+        paired: slots.iter().filter(|slot| slot.state == "used").count(),
+        free: slots.iter().filter(|slot| slot.state == "free").count(),
+        missing: slots.iter().filter(|slot| slot.state == "missing").count(),
+        slots,
+    })
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+async fn restart(c: &Console) -> Result<(), String> {
+    let mut ftp = connect(c).await.map_err(|e| e.to_string())?;
+    if ftp.helper().is_none() {
+        return Err("PS3Upload's helper is not open on the PS3".into());
+    }
+    ftp.ask("XPOWER restart").await.map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// How the eight Remote Play device places look on the PS3. No device keys leave the PS3.
+pub async fn pairing_status(c: &Console) -> Result<PairingView, String> {
+    let _alone = QUESTION.lock().await;
+    let mut plugin = plugin(c).await?;
+    parse_slots(&plugin.many("SLOTS").await?)
+}
+
+/// Write one new Remote Play device through our plugin, then restart at once as the PS3 requires.
+/// The caller must already have confirmed that the owner is at the PS3: this changes its settings.
+pub async fn pair_remote(c: &Console) -> Result<PairResult, String> {
+    let _alone = QUESTION.lock().await;
+    let mut plugin = plugin(c).await?;
+    let before = parse_slots(&plugin.many("SLOTS").await?)?;
+    if before.free == 0 {
+        return Err("All eight Remote Play places are in use; nothing was changed".into());
+    }
+    let mut random = [0u8; 38];
+    getrandom::fill(&mut random).map_err(|e| format!("No secure random data: {e}"))?;
+    random[0] = (random[0] & 0xFC) | 0x02; // a locally administered, unicast address
+    let command =
+        format!("PAIR {} {} {}", hex(&random[..6]), hex(&random[6..22]), hex(&random[22..]));
+    plugin.send(&command).await.map_err(|e| e.to_string())?;
+    let answer = plugin.line_within(PAIRS).await?;
+    if !answer.starts_with("DONE ") {
+        return Err(format!("The PS3 did not pair the device: {answer}"));
+    }
+    drop(plugin);
+    let restarted = match restart(c).await {
+        Ok(()) => true,
+        Err(e) => {
+            log::note(&format!("Remote Play pairing was written, but restart failed: {e}"));
+            false
+        }
+    };
+    log::note("Remote Play pairing: wrote one free device and asked the PS3 to restart");
+    let mut after = before;
+    if let Some(slot) = after.slots.iter_mut().find(|slot| slot.state == "free") {
+        slot.state = "used";
+        after.paired += 1;
+        after.free -= 1;
+    }
+    Ok(PairResult { paired: true, restarted, pairing: after })
 }
 
 async fn send_pad(to: &Mutex<OwnedWriteHalf>, s: &PadState) -> std::io::Result<()> {
@@ -220,12 +370,36 @@ impl Live {
     }
 }
 
-async fn live(c: &Console, plugin: &mut Plugin) -> Result<(SocketAddr, Paired, Live), String> {
+/// `opened`: Remote Play was not open on the PS3, and we opened it.
+async fn live(
+    c: &Console,
+    plugin: &mut Plugin,
+    opened: &mut bool,
+) -> Result<(SocketAddr, Paired, Live), String> {
     let devices = plugin.paired().await?;
     let mut last = "No device is paired with this PS3 for Remote Play yet, so it does not show its picture here. The controller works".to_string();
     let at = address(&c.host, premo_port(c)).await?;
     for device in devices {
-        match Live::open(at, &device).await {
+        let mut try_it = Live::open(at, &device).await;
+        if let (Err(PremoError::NotRunning(_)), false) = (&try_it, *opened) {
+            if let Err(why) = plugin.remote("open").await {
+                log::note(&format!("Remote Play was not opened on the PS3: {why}"));
+                return Err(format!(
+                    "PS3Upload could not open Remote Play on the PS3: {why}. You can open it there: Network > Remote Play"
+                ));
+            }
+            *opened = true;
+            for _ in 0..ANSWERS {
+                sleep(ANSWERS_EVERY).await;
+                try_it = Live::open(at, &device).await;
+                match &try_it {
+                    Err(PremoError::NotRunning(_)) => {}
+                    Err(PremoError::Refused(why)) if why.contains(NO_SEARCH_YET) => {}
+                    _ => break,
+                }
+            }
+        }
+        match try_it {
             Ok(live) => return Ok((at, device, live)),
             Err(e @ (PremoError::NotRunning(_) | PremoError::Busy)) => return Err(e.to_string()),
             Err(e) => last = e.to_string(),
@@ -321,12 +495,54 @@ async fn pump(mut stream: premo::Stream, to: mpsc::Sender<Out>) -> String {
     }
 }
 
-async fn premo_pad(mut pad: premo::Pad, state: watch::Receiver<PadState>) -> String {
+/// The buttons in the order they were pressed and let go. Each state lasts a moment on the PS3, or a quick press
+/// would begin and end between two packets.
+#[derive(Default)]
+struct Buttons {
+    now: [u8; 3],
+    next: VecDeque<[u8; 3]>,
+    /// How many packets `now` was in.
+    sent: u32,
+}
+
+impl Buttons {
+    const LASTS: u32 = 3; // packets: 48 ms
+    const MOST: usize = 32;
+
+    fn change(&mut self, pad: &PadState) {
+        let new = [pad[0], pad[1], pad[2]];
+        if *self.next.back().unwrap_or(&self.now) != new {
+            if self.next.len() >= Self::MOST {
+                self.next.clear();
+            }
+            self.next.push_back(new);
+        }
+    }
+
+    fn for_packet(&mut self) -> [u8; 3] {
+        if self.sent >= Self::LASTS {
+            if let Some(next) = self.next.pop_front() {
+                (self.now, self.sent) = (next, 0);
+            }
+        }
+        self.sent = self.sent.saturating_add(1);
+        self.now
+    }
+}
+
+type Pressed = Arc<std::sync::Mutex<Buttons>>;
+
+async fn premo_pad(
+    mut pad: premo::Pad,
+    state: watch::Receiver<PadState>,
+    pressed: Pressed,
+) -> String {
     let mut every = interval(PAD_EVERY);
     every.set_missed_tick_behavior(MissedTickBehavior::Delay);
     loop {
         every.tick().await;
-        let now = *state.borrow();
+        let mut now = *state.borrow();
+        now[..3].copy_from_slice(&pressed.lock().unwrap().for_packet());
         if let Err(e) = pad.send(&now).await {
             return e.to_string();
         }
@@ -339,6 +555,7 @@ async fn keep_playing(
     device: Paired,
     mut now: Live,
     state: watch::Receiver<PadState>,
+    pressed: Pressed,
     to: mpsc::Sender<Out>,
 ) {
     let mut page = state.clone();
@@ -350,7 +567,7 @@ async fn keep_playing(
         let mut work = JoinSet::new();
         work.spawn(pump(now.video, to.clone()));
         work.spawn(pump(now.audio, to.clone()));
-        work.spawn(premo_pad(now.pad, state.clone()));
+        work.spawn(premo_pad(now.pad, state.clone(), pressed.clone()));
         let mut why = tokio::select! {
             () = &mut gone => None,
             () = sleep_until(start + RENEW) => Some(String::new()),
@@ -393,12 +610,16 @@ async fn keep_playing(
 /// Plays until the page goes away or the PS3 does.
 pub async fn run(mut page: WebSocket, c: Console, picture: bool, menu: bool) {
     let over = |why: String| message(Out::Over(why)).unwrap();
-    let mut plugin = match plugin(&c).await {
+    let alone = QUESTION.lock().await;
+    let reached = plugin(&c).await;
+    drop(alone);
+    let mut plugin = match reached {
         Ok(plugin) => plugin,
         Err(why) => return drop(page.send(over(why)).await),
     };
+    let mut opened = false;
     let (live, why) = match picture {
-        true => match live(&c, &mut plugin).await {
+        true => match live(&c, &mut plugin, &mut opened).await {
             Ok(live) => (Some(live), None),
             Err(why) => (None, Some(why)),
         },
@@ -408,8 +629,9 @@ pub async fn run(mut page: WebSocket, c: Console, picture: bool, menu: bool) {
     let (out, mut from_ps3) = mpsc::channel(if menu && live.is_none() { 1 } else { 64 });
     let (state, watched) = watch::channel(PAD_AT_REST);
     let own_pad = live.is_none();
+    let pressed = Pressed::default();
     let playing = live.map(|(at, device, live)| {
-        tokio::spawn(keep_playing(at, device, live, watched, out.clone()))
+        tokio::spawn(keep_playing(at, device, live, watched, pressed.clone(), out.clone()))
     });
     // While the PS3 sends its picture it takes the controller from there.
     let menu = menu && own_pad;
@@ -432,7 +654,10 @@ pub async fn run(mut page: WebSocket, c: Console, picture: bool, menu: bool) {
             let changed = tokio::select! {
                 got = page.recv() => match got {
                     Some(Ok(Message::Binary(b))) => match PadState::try_from(&b[..]) {
-                        Ok(new) => state.send_replace(new) != new,
+                        Ok(new) => {
+                            pressed.lock().unwrap().change(&new);
+                            state.send_replace(new) != new
+                        }
                         Err(_) => false,
                     },
                     Some(Ok(Message::Close(_)) | Err(_)) | None => break,
@@ -461,11 +686,55 @@ pub async fn run(mut page: WebSocket, c: Console, picture: bool, menu: bool) {
     }
     // The plugin lets go of every button when we hang up.
     drop((state, from_ps3));
-    if let Err(menu) = plugin {
-        menu.abort();
-        let _ = menu.await;
+    match plugin {
+        Ok(plugin) => drop(plugin),
+        Err(menu) => {
+            menu.abort();
+            let _ = menu.await;
+        }
     }
+    drop(to_plugin); // the last of this connection: the plugin talks to one at a time
     if let Some(playing) = playing {
         let _ = playing.await;
+    }
+    if opened {
+        close_remote(&c).await;
+    }
+}
+
+/// As it was before. A new connection: the plugin hangs up when it hears nothing for a minute.
+async fn close_remote(c: &Console) {
+    let _alone = QUESTION.lock().await;
+    let closed = match self::plugin(c).await {
+        Ok(mut plugin) => plugin.remote("close").await,
+        Err(why) => Err(why),
+    };
+    if let Err(why) = closed {
+        log::note(&format!("Remote Play stays open on the PS3: {why}"));
+    }
+}
+
+#[cfg(test)]
+mod button_tests {
+    use super::Buttons;
+
+    #[test]
+    fn a_quick_press_lasts() {
+        let mut b = Buttons::default();
+        for _ in 0..10 {
+            assert_eq!(b.for_packet(), [0; 3]);
+        }
+        // Pressed, let go and pressed again between two packets.
+        for x in [0x40, 0, 0x20] {
+            b.change(&[x, 0, 0, 128, 128, 128, 128]);
+        }
+        let got: Vec<u8> = (0..12).map(|_| b.for_packet()[0]).collect();
+        assert_eq!(got, [0x40, 0x40, 0x40, 0, 0, 0, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20]);
+        // Far too many: what counts in the end is how it is now.
+        for i in 0..200u8 {
+            b.change(&[i, 0, 0, 128, 128, 128, 128]);
+        }
+        let last = (0..200).map(|_| b.for_packet()[0]).last();
+        assert_eq!(last, Some(199));
     }
 }

@@ -251,6 +251,11 @@ async fn upload(handle: &Handle, ftp: &mut Ftp, console: &Console) -> Step<Optio
     if options.install && ftp.helper().is_some() && started != Some(false) {
         return install::run(handle, ftp, &source, options).await.map(Some);
     }
+    if options.install && source.is_dir() {
+        return Err(failed(
+            "Copying a game folder into the PS3's Game menu needs PS3Upload open on the PS3",
+        ));
+    }
     if started == Some(true) {
         // webMAN answers, but only our helper can go on with a package that is being unpacked.
         return Err(FtpError::NotRunning.into());
@@ -462,7 +467,7 @@ async fn preflight(handle: &Handle, ftp: &mut Ftp, dest: &str, files: &[PlanFile
     Ok(())
 }
 
-fn size_text(bytes: u64) -> String {
+pub fn size_text(bytes: u64) -> String {
     if bytes >= 1_000_000_000 {
         format!("{:.1} GB", bytes as f64 / 1e9)
     } else {

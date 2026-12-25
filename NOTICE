@@ -5,5 +5,8 @@ How a package is made visible to the PS3's own installer (engine/crates/ps3uploa
 learned from PKG Manager for PS3 (https://github.com/HunterBowTen/ps3-pkg-manager), Copyright (C) 2026
 HunterBowTen, GPL-3.0-or-later. The install task's fixed bytes are the ones it and PKGi PS3 use.
 
+The complete-game package layout follows PSL1GHT's open `pkg` and `package_finalize` tools
+(https://github.com/ps3dev/PSL1GHT), GPL-3.0-or-later.
+
 Not affiliated with Sony Interactive Entertainment. "PlayStation" and "PS3" are its trademarks and are used
 only to name the console this works with.

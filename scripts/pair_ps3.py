@@ -5,7 +5,7 @@
     python3 scripts/pair_ps3.py 192.168.1.50 --pair        makes the device, then restarts the PS3
     python3 scripts/pair_ps3.py 192.168.1.50 --unpair 3    takes the one in place 3 away, then restarts the PS3
 
-**Only with the owner at the PS3.** It writes 42 bytes of the PS3's settings file, after a copy to
+**Only with the owner at the PS3.** It writes one device into the PS3's settings file, after a copy to
 /dev_hdd0/tmp/ps3upload on the PS3. Others did the same by hand on a PS3 with custom firmware; this script was never
 tried on one. If the PS3 does not start any more: recovery menu (hold the power button until the second beep),
 Restore Default Settings; games and saves stay.
@@ -27,7 +27,8 @@ class Line:
         if not self.hello.startswith(hello):
             sys.exit(f"Port {port} is not PS3Upload: {self.hello[:60]!r}")
 
-    def ask(self, what):
+    def ask(self, what, wait=10):
+        self.s.settimeout(wait)
         self.s.sendall(what.encode() + b"\r\n" if what.startswith("X") else what.encode() + b"\n")
         return self.f.readline().strip()
 
@@ -57,12 +58,12 @@ def main():
         if not any(s.endswith(" free") for s in slots):
             sys.exit("No free place: this PS3 has no entries for a device yet. Nothing was changed.")
         mac = bytes([0x02]) + os.urandom(5)
-        done = play.ask(f"PAIR {mac.hex()} {os.urandom(16).hex()} {os.urandom(16).hex()}")
+        done = play.ask(f"PAIR {mac.hex()} {os.urandom(16).hex()} {os.urandom(16).hex()}", 45)
     elif a.unpair:
         mine = [d.split() for d in play.many("PAIRED") if d.split()[1] == str(a.unpair)]
         if not mine:
             sys.exit("No device in that place. Nothing was changed.")
-        done = play.ask(f"UNPAIR {a.unpair} {mine[0][4]}")
+        done = play.ask(f"UNPAIR {a.unpair} {mine[0][4]}", 45)
     else:
         return print("Only looked. Nothing was changed.")
     print(done)

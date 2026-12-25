@@ -35,6 +35,10 @@ u64 fake_syscall(u64 number, u64 a, u64 b, u64 c, u64 d, u64 e);
 static inline s32 sysLv2FsOpen(const char *p, s32 f, s32 *fd, u32 m, const void *a, u64 n)
 { (void)a; (void)n; *fd = open(on_ps3(p), f, m); return *fd < 0 ? -1 : 0; }
 static inline s32 sysLv2FsWrite(s32 fd, const void *p, u64 n, u64 *w) { ssize_t r = write(fd, p, n); *w = r < 0 ? 0 : r; return r < 0; }
+s32 breaking_write(s32 fd, const void *p, u64 n, u64 *w); /* only play_host.c has it */
+#ifdef BREAKING_WRITES
+#define sysLv2FsWrite breaking_write
+#endif
 static inline s32 sysLv2FsClose(s32 fd) { return close(fd); }
 static inline s32 sysLv2FsFsync(s32 fd) { return fsync(fd); }
 static inline s32 sysLv2FsUnlink(const char *p) { return unlink(on_ps3(p)); }

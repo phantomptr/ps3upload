@@ -477,6 +477,8 @@ async fn an_install_waits_for_our_helper() {
         sfo: None,
         icon: None,
         route,
+        folder: false,
+        keeps_game: false,
     };
     let file = PlanFile { rel: "a".into(), size: 5, inside: Some(0), ..PlanFile::default() };
     let plan = Plan { files: vec![file], package: Some(package), ..Plan::default() };

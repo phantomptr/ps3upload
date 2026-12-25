@@ -10,12 +10,14 @@
 use std::io;
 use std::path::Path;
 
+use ps3upload_core::disc;
 use ps3upload_core::ftp::{Ftp, FtpError};
 use ps3upload_core::paths;
 use ps3upload_core::pkg::{self, Package};
 use serde::{Deserialize, Serialize};
 
 use crate::jobs::{Existing, Handle, Options};
+use crate::library;
 use crate::log;
 use crate::transfer::{failed, send_tree, Step};
 use crate::walk::{modified_ms, Plan, PlanFile};
@@ -34,6 +36,12 @@ pub struct PackagePlan {
     pub sfo: Option<Vec<u8>>,
     pub icon: Option<Vec<u8>>,
     pub route: Route,
+    /// The source was a disc-layout folder, so the copied PARAM.SFO has to replace its original.
+    #[serde(default)]
+    pub folder: bool,
+    /// An update or add-on for a game of the Game menu: its own PARAM.SFO would hide the game.
+    #[serde(default)]
+    pub keeps_game: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -109,6 +117,36 @@ fn plan(source: &Path, package: Package, there: bool, task: String) -> io::Resul
         sfo: package.sfo,
         icon: package.icon,
         route,
+        folder: false,
+        keeps_game: false,
+    });
+    Ok(plan)
+}
+
+fn plan_folder(game: disc::GameFolder, there: bool) -> Result<Plan, String> {
+    let mut plan = crate::walk::local(&game.game_dir).map_err(|e| e.to_string())?;
+    let sfo = std::fs::read(game.game_dir.join("PARAM.SFO")).map_err(|e| e.to_string())?;
+    let sfo = disc::home_ready_sfo(&sfo).map_err(|e| e.to_string())?;
+    let icon = std::fs::read(game.game_dir.join("ICON0.PNG"))
+        .ok()
+        .filter(|p| p.len() <= 4 << 20 && p.starts_with(b"\x89PNG\r\n\x1a\n"));
+    let to = paths::join(GAMES, &game.title_id);
+    let route = if there {
+        Route::Into { to }
+    } else {
+        Route::New { from: paths::join(STAGING, &game.content_id), to }
+    };
+    plan.package = Some(PackagePlan {
+        cipher: pkg::Cipher { debug: true, seed: [0; 16] },
+        data_at: 0,
+        content_id: game.content_id,
+        content_type: 5,
+        title: game.title,
+        sfo: Some(sfo),
+        icon,
+        route,
+        folder: true,
+        keeps_game: false,
     });
     Ok(plan)
 }
@@ -123,6 +161,19 @@ async fn new_task(ftp: &mut Ftp) -> Step<String> {
     Ok(folder)
 }
 
+/// What is installed into a game of the Game menu must leave it there.
+async fn keep_the_game(ftp: &mut Ftp, package: &mut PackagePlan) -> Step<()> {
+    let Route::Into { to } = &package.route else { return Ok(()) };
+    let Some(sfo) = package.sfo.as_deref().and_then(|s| disc::home_addon_sfo(s).ok()) else {
+        return Ok(());
+    };
+    let there = library::small(ftp, &paths::join(to, "PARAM.SFO"), library::SFO).await?;
+    if there.and_then(|s| pkg::sfo_text(&s, "CATEGORY")).as_deref() == Some("HG") {
+        (package.sfo, package.content_type, package.keeps_game) = (Some(sfo), 5, true);
+    }
+    Ok(())
+}
+
 /// Sends and installs; answers what the person still has to do on the PS3.
 pub async fn run(
     handle: &Handle,
@@ -134,20 +185,34 @@ pub async fn run(
     options.existing = Existing::Replace;
     handle.edit(|j| j.options = options);
     if handle.edit(|j| j.plan.is_none()) {
-        let path = source.to_path_buf();
-        let read =
-            move || Package::read(&mut std::fs::File::open(path).map_err(pkg::PkgError::Io)?);
-        let package = tokio::task::spawn_blocking(read)
-            .await
-            .map_err(|e| failed(e.to_string()))?
-            .map_err(|e| failed(e.to_string()))?;
-        let there = ftp.is_dir(&paths::join(GAMES, &package.folder)).await?;
-        // Made at once: the number is this one's from now on.
-        let task = match package.only_by_ps3 {
-            Some(_) => new_task(ftp).await?,
-            None => String::new(),
+        let plan = if source.is_dir() {
+            let path = source.to_path_buf();
+            let game = tokio::task::spawn_blocking(move || disc::inspect(&path))
+                .await
+                .map_err(|e| failed(e.to_string()))?
+                .map_err(|e| failed(e.to_string()))?;
+            let there = ftp.is_dir(&paths::join(GAMES, &game.title_id)).await?;
+            plan_folder(game, there).map_err(failed)?
+        } else {
+            let path = source.to_path_buf();
+            let read =
+                move || Package::read(&mut std::fs::File::open(path).map_err(pkg::PkgError::Io)?);
+            let package = tokio::task::spawn_blocking(read)
+                .await
+                .map_err(|e| failed(e.to_string()))?
+                .map_err(|e| failed(e.to_string()))?;
+            let there = ftp.is_dir(&paths::join(GAMES, &package.folder)).await?;
+            // Made at once: the number is this one's from now on.
+            let task = match package.only_by_ps3 {
+                Some(_) => new_task(ftp).await?,
+                None => String::new(),
+            };
+            let mut plan = plan(source, package, there, task).map_err(|e| failed(e.to_string()))?;
+            if let Some(package) = &mut plan.package {
+                keep_the_game(ftp, package).await?;
+            }
+            plan
         };
-        let plan = plan(source, package, there, task).map_err(|e| failed(e.to_string()))?;
         handle.set_plan(plan);
     }
     let plan = handle.edit(|j| j.plan.clone()).unwrap_or_default();
@@ -184,6 +249,10 @@ pub async fn run(
         describe_task(ftp, folder, &package, plan.files[0].size).await?;
         return Ok(format!("It is on the PS3. Install it there: {place}"));
     }
+    if package.folder || package.keeps_game {
+        let sfo = package.sfo.as_deref().ok_or_else(|| failed("The game has no PARAM.SFO"))?;
+        put(ftp, &paths::join(&dest, "PARAM.SFO"), sfo).await?;
+    }
     let Some(sfo) = &package.sfo else {
         return Ok("Its files are in place".into()); // an add-on: nothing to list
     };
@@ -198,8 +267,13 @@ pub async fn run(
     let folder = new_task(ftp).await?;
     put(ftp, &paths::join(&folder, &format!("{}.pkg", package.content_id)), &small).await?;
     describe_task(ftp, &folder, &package, small.len() as u64).await?;
+    let in_place = if package.folder {
+        "The game folder is in the PS3's game library."
+    } else {
+        "Its files are in place."
+    };
     Ok(format!(
-        "Its files are in place. To see it on the PS3, choose \u{201c}Install {}\u{201d} there once: {place}. It takes a second",
+        "{in_place} To see it on the PS3, choose \u{201c}Install {}\u{201d} there once: {place}. It takes a second",
         package.title
     ))
 }

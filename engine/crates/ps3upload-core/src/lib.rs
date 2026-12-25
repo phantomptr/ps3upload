@@ -2,6 +2,7 @@
 //! package installs, power). Nothing here keeps state; the engine crate owns queues and settings.
 //! What webMAN does in each case is written down in docs/WEBMAN.md.
 
+pub mod disc;
 pub mod discover;
 pub mod ftp;
 pub mod loader;

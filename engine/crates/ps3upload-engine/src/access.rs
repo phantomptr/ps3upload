@@ -14,6 +14,16 @@ use axum::http::{header, HeaderMap};
 pub struct Access {
     nets: Vec<(IpAddr, u8)>,
     hosts: Vec<String>,
+    /// On a phone every other app can reach 127.0.0.1 too: only the page that was opened with this gets in.
+    key: Option<String>,
+}
+
+/// The page keeps its key in this cookie.
+const COOKIE: &str = "ps3upload-key";
+
+/// Takes as long for a wrong one as for the right one.
+fn equal(a: &str, b: &str) -> bool {
+    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0, |d, (a, b)| d | (a ^ b)) == 0
 }
 
 fn plain(ip: IpAddr) -> IpAddr {
@@ -64,7 +74,32 @@ impl Access {
         Ok(Self {
             nets: list(allow_ip).map(net).collect::<Result<_, _>>()?,
             hosts: list(allow_host).map(str::to_ascii_lowercase).collect(),
+            key: None,
         })
+    }
+
+    pub fn with_key(key: String) -> Self {
+        Self { key: Some(key), ..Self::default() }
+    }
+
+    pub fn is_private(&self) -> bool {
+        self.key.is_some()
+    }
+
+    /// Whether the request comes from the page that was opened with the key.
+    pub fn knows_key(&self, headers: &HeaderMap) -> bool {
+        let Some(key) = &self.key else { return true };
+        let cookies = headers.get_all(header::COOKIE).iter().filter_map(|c| c.to_str().ok());
+        let mut cookies =
+            cookies.flat_map(|c| c.split(';')).filter_map(|c| c.trim().split_once('='));
+        cookies.any(|(name, value)| name == COOKIE && equal(value, key))
+    }
+
+    /// `/?key=...` with the right key: the cookie to keep it in.
+    pub fn cookie_for(&self, path: &str, query: Option<&str>) -> Option<String> {
+        let given = query?.strip_prefix("key=")?;
+        let right = path == "/" && self.key.as_ref().is_some_and(|k| equal(given, k));
+        right.then(|| format!("{COOKIE}={given}; Path=/; HttpOnly; SameSite=Strict"))
     }
 
     /// From the environment, with the address to listen on.
@@ -147,6 +182,27 @@ mod tests {
         assert!(here.lets_in("127.0.0.1".parse().unwrap()));
         assert!(here.lets_in("::ffff:127.0.0.1".parse().unwrap()));
         assert!(!here.lets_in("192.168.1.5".parse().unwrap()));
+    }
+
+    #[test]
+    fn on_a_phone_only_the_page_with_the_key() {
+        let access = Access::with_key("secret".into());
+        let with =
+            |cookie| HeaderMap::from_iter([(header::COOKIE, HeaderValue::from_static(cookie))]);
+        assert!(access.knows_key(&with("a=b; ps3upload-key=secret")));
+        for no in ["ps3upload-key=secre", "ps3upload-key=", "other=secret", "secret", ""] {
+            assert!(!access.knows_key(&with(no)), "{no}");
+        }
+        assert!(!access.knows_key(&HeaderMap::new()));
+        assert!(access.cookie_for("/", Some("key=secret")).unwrap().contains("HttpOnly"));
+        for (path, query) in
+            [("/", Some("key=wrong!")), ("/", None), ("/api/x", Some("key=secret"))]
+        {
+            assert_eq!(access.cookie_for(path, query), None);
+        }
+        // Without a key nobody is asked for one, and none is given.
+        assert!(Access::default().knows_key(&HeaderMap::new()));
+        assert_eq!(Access::default().cookie_for("/", Some("key=")), None);
     }
 
     #[test]

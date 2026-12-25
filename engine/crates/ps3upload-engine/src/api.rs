@@ -1,13 +1,14 @@
 //! The HTTP API the app uses, on this computer only.
 
+use std::collections::HashSet;
 use std::net::SocketAddr;
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::body::Body;
+use axum::body::{Body, Bytes};
 use axum::extract::ws::WebSocketUpgrade;
-use axum::extract::{ConnectInfo, Path, Query, Request, State};
+use axum::extract::{ConnectInfo, DefaultBodyLimit, Path, Query, Request, State};
 use axum::http::{header, HeaderValue, StatusCode, Uri};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
@@ -16,11 +17,12 @@ use axum::{Json, Router};
 use ps3upload_core::ftp::{Entry, FtpError};
 use ps3upload_core::paths::{self, PathError};
 use ps3upload_core::webman::{parse_helper_info, parse_sensors, Power, Sensors, WebError, WebMan};
-use ps3upload_core::{discover, ftp::Ftp};
+use ps3upload_core::{disc, discover, ftp::Ftp};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::access::Access;
+use crate::builds::{self, Builds};
 use crate::helper;
 use crate::jobs::{now_ms, Kind, Options, Queue, Refused, Restore, View};
 use crate::play;
@@ -35,6 +37,7 @@ struct App {
     queue: Arc<Queue>,
     /// One picture at a time: a PS3 has few connections to give.
     pictures: Arc<tokio::sync::Semaphore>,
+    builds: Arc<Builds>,
 }
 
 pub struct ApiError(StatusCode, String);
@@ -89,9 +92,15 @@ impl From<Refused> for ApiError {
 }
 
 pub fn router(consoles: Arc<Consoles>, queue: Arc<Queue>, access: Access) -> Router {
-    let app = App { consoles, queue, pictures: Arc::new(tokio::sync::Semaphore::new(1)) };
+    let app = App {
+        consoles,
+        queue,
+        pictures: Arc::new(tokio::sync::Semaphore::new(1)),
+        builds: Default::default(),
+    };
+    let private = access.is_private();
     let api = Router::new()
-        .route("/version", get(version))
+        .route("/version", get(move || version(private)))
         .route("/discover", post(find))
         .route("/consoles", get(consoles_list).post(console_add))
         .route("/consoles/{id}", patch(console_edit).delete(console_remove))
@@ -111,9 +120,18 @@ pub fn router(consoles: Arc<Consoles>, queue: Arc<Queue>, access: Access) -> Rou
         .route("/consoles/{id}/saves/restore", post(save_restore))
         .route("/consoles/{id}/picture", get(picture))
         .route("/consoles/{id}/play", get(play_here))
+        .route("/consoles/{id}/remote-play/pairing", get(remote_pairing))
+        .route("/consoles/{id}/remote-play/pair", post(remote_pair))
         .route("/local", get(local))
+        .route("/game-folders/inspect", post(game_folder_inspect))
+        .route(
+            "/game-folders/package",
+            get(game_package).post(game_package_start).delete(game_package_stop),
+        )
+        .route("/game-folders/import", post(game_folder_import))
         .route("/inbox", post(inbox_add))
         .route("/report", post(bug_report))
+        .route("/captures", post(capture).layer(DefaultBodyLimit::max(16 << 20)))
         .route("/transfers", get(transfers).post(transfer_add))
         .route("/transfers/{id}", axum::routing::delete(transfer_remove))
         .route("/transfers/{id}/{action}", post(transfer_action))
@@ -165,6 +183,15 @@ async fn guard(State(access): State<Arc<Access>>, request: Request, next: Next) 
         return ApiError(StatusCode::FORBIDDEN, "Only the app's own page may do this".into())
             .into_response();
     }
+    if let Some(cookie) = access.cookie_for(path, request.uri().query()) {
+        // The key does not stay in the address.
+        let to = [(header::SET_COOKIE, cookie), (header::LOCATION, "/".into())];
+        return (StatusCode::SEE_OTHER, to).into_response();
+    }
+    if !access.knows_key(headers) {
+        let why = "Only the PS3Upload app on this phone may do this";
+        return ApiError(StatusCode::FORBIDDEN, why.into()).into_response();
+    }
     let mut response = next.run(request).await;
     let out = response.headers_mut();
     out.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
@@ -204,10 +231,12 @@ async fn page(uri: Uri) -> Response {
 
 // ---- consoles ----------------------------------------------------------------------------------
 
-async fn version() -> Json<Value> {
+async fn version(private: bool) -> Json<Value> {
     let ps3 = ["loader", "helper", "play"].map(|of| (of, helper::version(of).into()));
     let ps3 = Value::Object(ps3.into_iter().map(|(of, v)| (of.to_string(), v)).collect());
-    Json(json!({ "app": "PS3Upload", "version": env!("CARGO_PKG_VERSION"), "ps3": ps3 }))
+    Json(
+        json!({ "app": "PS3Upload", "version": env!("CARGO_PKG_VERSION"), "ps3": ps3, "private": private }),
+    )
 }
 
 async fn find() -> Json<Vec<discover::Found>> {
@@ -724,6 +753,38 @@ async fn play_here(
     Ok(socket.max_message_size(1024).on_upgrade(move |page| play::run(page, c, q.picture, q.menu)))
 }
 
+async fn remote_pairing(State(app): State<App>, Path(id): Path<String>) -> Api<play::PairingView> {
+    let c = reach(&app, &id)?;
+    if c.helper_port == 0 {
+        return Err(bad(NEEDS_HELPER));
+    }
+    let pairing =
+        play::pairing_status(&c).await.map_err(|why| ApiError(StatusCode::BAD_GATEWAY, why))?;
+    Ok(Json(pairing))
+}
+
+#[derive(Deserialize)]
+struct PairInput {
+    confirm: bool,
+}
+
+async fn remote_pair(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Json(input): Json<PairInput>,
+) -> Api<play::PairResult> {
+    if !input.confirm {
+        return Err(bad("Confirm that you are at the PS3 and that it may restart"));
+    }
+    let c = reach(&app, &id)?;
+    if c.helper_port == 0 {
+        return Err(bad(NEEDS_HELPER));
+    }
+    let result =
+        play::pair_remote(&c).await.map_err(|why| ApiError(StatusCode::BAD_GATEWAY, why))?;
+    Ok(Json(result))
+}
+
 #[derive(Deserialize)]
 struct PowerInput {
     action: PowerAction,
@@ -898,7 +959,142 @@ async fn inbox_add(
     Ok(Json(LocalEntry { name: q.name, path, dir: false, size }))
 }
 
+/// A picture of the Play screen, which the page made.
+async fn capture(png: Bytes) -> Api<Value> {
+    if !png.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Err(bad("This is not a PNG picture"));
+    }
+    let path = report::put("picture", "png", &png)?;
+    Ok(Json(json!({ "path": path })))
+}
+
 // ---- transfers ---------------------------------------------------------------------------------
+
+#[derive(Deserialize)]
+struct GameFolderInput {
+    path: String,
+}
+
+async fn game_folder_inspect(Json(input): Json<GameFolderInput>) -> Api<disc::GameFolder> {
+    let path = PathBuf::from(input.path);
+    if !path.is_absolute() {
+        return Err(bad("This is not a full path"));
+    }
+    let found = tokio::task::spawn_blocking(move || disc::inspect(&path))
+        .await
+        .map_err(bad)?
+        .map_err(bad)?;
+    Ok(Json(found))
+}
+
+#[derive(Deserialize)]
+struct GamePackageInput {
+    path: String,
+    #[serde(default)]
+    out_dir: Option<String>,
+}
+
+/// Starts it; `game_package` tells how it goes.
+async fn game_package_start(
+    State(app): State<App>,
+    Json(input): Json<GamePackageInput>,
+) -> Api<builds::View> {
+    let path = PathBuf::from(input.path);
+    let out_dir = input.out_dir.map(PathBuf::from);
+    if !path.is_absolute() || out_dir.as_ref().is_some_and(|p| !p.is_absolute()) {
+        return Err(bad("This is not a full path"));
+    }
+    let builds = app.builds.clone();
+    let view = tokio::task::spawn_blocking(move || builds.start(&path, out_dir))
+        .await
+        .map_err(bad)?
+        .map_err(bad)?;
+    Ok(Json(view))
+}
+
+async fn game_package(State(app): State<App>) -> Json<Option<builds::View>> {
+    Json(app.builds.view())
+}
+
+/// Stops the one that runs, or forgets the one that ended.
+async fn game_package_stop(State(app): State<App>) -> Json<Value> {
+    app.builds.stop();
+    Json(json!({}))
+}
+
+#[derive(Deserialize)]
+struct GameImportInput {
+    console: String,
+    path: String,
+    #[serde(default)]
+    extras: Vec<String>,
+    /// Also when the PS3 has a game with this ID already.
+    #[serde(default)]
+    replace: bool,
+    #[serde(default)]
+    options: Options,
+}
+
+/// Queue a playable game copy as one validated operation: base game first, then its selected
+/// companion packages. A disc-only executable cannot be queued without an executable replacement.
+async fn game_folder_import(
+    State(app): State<App>,
+    Json(input): Json<GameImportInput>,
+) -> Api<Vec<View>> {
+    let c = console(&app, &input.console)?;
+    if c.helper_port == 0 {
+        return Err(bad(NEEDS_HELPER));
+    }
+    let path = PathBuf::from(&input.path);
+    if !path.is_absolute() {
+        return Err(bad("This is not a full path"));
+    }
+    let game = tokio::task::spawn_blocking(move || disc::inspect(&path))
+        .await
+        .map_err(bad)?
+        .map_err(bad)?;
+    let mut wanted = HashSet::new();
+    for rel in &input.extras {
+        let extra = game
+            .extras
+            .iter()
+            .find(|extra| &extra.rel == rel)
+            .ok_or_else(|| bad("This optional package is not from this game folder"))?;
+        if !extra.readable {
+            return Err(bad("One of the selected packages cannot be read"));
+        }
+        wanted.insert(rel.clone());
+    }
+    let selected: Vec<_> = game.extras.iter().filter(|extra| wanted.contains(&extra.rel)).collect();
+    if !game.eboot_home_ready && !selected.iter().any(|extra| extra.has_eboot) {
+        return Err(bad(
+            "This game's executable is disc-formatted and needs a package that replaces it before it can start",
+        ));
+    }
+    let mut options = input.options;
+    options.install = true;
+    let dest = paths::check_change(&paths::join("/dev_hdd0/game", &game.title_id))?;
+    if !input.replace && connect(&c).await?.is_dir(&dest).await? {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            format!("{} ({}) is on this PS3 already", game.title, game.title_id),
+        ));
+    }
+    let source = game.game_dir.to_string_lossy().into_owned();
+    let mut views = vec![app.queue.add(Kind::Upload, c.id.clone(), source, dest, options)];
+    for extra in selected {
+        let name = extra
+            .path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or_else(|| bad("This optional package has no usable file name"))?;
+        let dest = paths::check_change(&paths::join("/dev_hdd0/packages", name))?;
+        let source = extra.path.to_string_lossy().into_owned();
+        let game = views[0].id.clone();
+        views.push(app.queue.add_after(&game, c.id.clone(), source, dest, options));
+    }
+    Ok(Json(views))
+}
 
 async fn transfers(State(app): State<App>) -> Json<Vec<View>> {
     Json(app.queue.views())

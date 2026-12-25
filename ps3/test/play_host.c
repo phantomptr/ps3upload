@@ -43,7 +43,34 @@ static int there(const char *name)
 }
 u32 paf_view_find(const char *name)
 {
+	if (!strcmp(name, "premo_plugin"))
+		return there("premo_plugin");
 	return strcmp(name, "game_plugin") == 0 ? there("game_plugin") : !strcmp(name, "explore_plugin") ? !there("taken") : 0;
+}
+
+u32 paf_plugin_get_interface(u32 plugin, u32 id) { return plugin == 1 && id == 1 ? 30 : 0; }
+/* The menu: opens Remote Play ($FAKE_ROOT/premo_plugin) when it was led there; with $FAKE_ROOT/no_premo it does nothing. */
+u64 fake_xmb_call(u32 interface, int entry, u64 a, u64 b, u64 c)
+{
+	static int column, item;
+	const char *what = (const char *)(uintptr_t)a;
+	char path[1100];
+
+	if (interface != 30 || entry != 6 || b || c)
+		abort();
+	if (!strcmp(what, "close_all_list"))
+		column = item = 0;
+	else if (!strcmp(what, "focus_category network"))
+		column = 1;
+	else if (!strcmp(what, "focus_segment_index seg_premo"))
+		item = column;
+	else if (!strcmp(what, "exec_push") && item) {
+		snprintf(path, sizeof(path), "%s/premo_plugin", getenv("FAKE_ROOT"));
+		if (!there("no_premo"))
+			close(open(path, O_CREAT | O_WRONLY, 0600));
+	} else
+		abort();
+	return 0;
 }
 
 /* A picture whose points tell their place; $FAKE_SCREEN: width height pitch start. With $FAKE_FLIPS the next picture is
@@ -104,6 +131,11 @@ u32 ioPadLddDataInsert(s32 handle, padData *d)
 		printf(" %x", d->button[i]);
 	printf("\n");
 	fflush(stdout);
+	if (d->button[3] & 0x20 && there("premo_plugin")) { /* circle: Remote Play closes */
+		char path[1100];
+		snprintf(path, sizeof(path), "%s/premo_plugin", getenv("FAKE_ROOT"));
+		unlink(path);
+	}
 	return 0;
 }
 
@@ -124,4 +156,32 @@ int main(void)
 		;
 	play_stop(0, NULL);
 	return 0;
+}
+
+/* "<settings>.fails" with a number in it: that write to the settings breaks off halfway, once. */
+#undef sysLv2FsWrite
+s32 breaking_write(s32 fd, const void *p, u64 n, u64 *w)
+{
+	char name[1100], text[16] = "";
+	struct stat file, settings;
+	int left, f;
+
+	snprintf(name, sizeof(name), "%s/dev_flash2/etc/xRegistry.sys", getenv("FAKE_ROOT"));
+	if (stat(name, &settings) == 0 && fstat(fd, &file) == 0 && file.st_ino == settings.st_ino) {
+		strcat(name, ".fails");
+		if ((f = open(name, O_RDWR)) >= 0) {
+			left = read(f, text, sizeof(text) - 1) > 0 ? atoi(text) - 1 : 0;
+			ftruncate(f, 0);
+			if (left > 0)
+				pwrite(f, text, snprintf(text, sizeof(text), "%d", left), 0);
+			else
+				unlink(name);
+			close(f);
+			if (left <= 0) {
+				*w = write(fd, p, n / 2);
+				return -1;
+			}
+		}
+	}
+	return sysLv2FsWrite(fd, p, n, w);
 }
