@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""Takes the website's pictures of the app, with games that do not exist:
+
+    make -C ps3 && (cd client && npm run build) && (cd engine && cargo build) && python3 scripts/site-shots.py [NAME...]
+
+The real page, engine and helper run against console-testbed's pretend PS3 (TESTBED, else ../console-testbed). The
+games' pictures and the browser driver come from PS5Upload (PS5UPLOAD, else ../ps5upload). Needs Chrome, ffmpeg and
+Pillow. Writes site/assets/shots/*.webp, and the picture for links (site/assets/og.jpg), in about a minute.
+"""
+import os
+import pathlib
+import struct
+import subprocess
+import sys
+import unittest
+
+from PIL import Image
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+PS5 = pathlib.Path(os.environ.get("PS5UPLOAD", ROOT.parent / "ps5upload"))
+ART = PS5 / "client/site-shots/art"
+OUT = ROOT / "site/assets/shots"
+sys.path.insert(0, str(ROOT / "tests"))
+import pretend_play as pretend  # noqa: E402
+
+# title, ID, version, picture, where its top edge is
+GAMES = [("Neon Drift", "NPUB90001", "01.02", "PPSA90001", 40), ("Copper Canyon", "NPUB90002", "01.00", "PPSA90011", 20),
+         ("Skyward Isles", "NPEB90003", "01.10", "PPSA90002", 30), ("Clockwork Garden", "BLUS90004", "01.03", "PPSA90009", 40),
+         ("Frostline", "NPUB90005", "02.00", "PPSA90006", 40), ("Pocket Galaxy", "NPUB90006", "01.00", "PPSA90005", 50),
+         ("Midnight Tram", "NPEB90007", "01.05", "CUSA90014", 40), ("Ember Knights", "BLES90008", "01.01", "CUSA90007", 40),
+         ("Kite Season", "NPUB90009", "01.00", "PPSA90012", 40)]
+SAVES = [("Clockwork Garden", "BLUS90004", "The greenhouse", "Chapter 4", 3), ("Frostline", "NPUB90005", "Base camp", "Day 12", 4),
+         ("Ember Knights", "BLES90008", "Castle gate", "Level 18", 7), ("Pocket Galaxy", "NPUB90006", "Third moon", "61 %", 5)]
+
+
+def sfo(**values):
+    rows = keys = data = b""
+    for key, value in sorted(values.items()):
+        text = value.encode() + b"\0"
+        rows += struct.pack("<HBBIII", len(keys), 4, 2, len(text), len(text), len(data))
+        keys += key.encode() + b"\0"
+        data += text
+    at = 20 + len(rows)
+    return b"\0PSF\1\1\0\0" + struct.pack("<III", at, at + len(keys), len(values)) + rows + keys + data
+
+
+def picture(art, top, to):
+    Image.open(ART / f"{art}.png").convert("RGB").crop((0, top, 512, top + 282)).save(to)
+
+
+def fill(drive):
+    for title, name, version, art, top in GAMES:
+        d = drive / "game" / name
+        (d / "USRDIR").mkdir(parents=True)
+        (d / "PARAM.SFO").write_bytes(sfo(APP_VER=version, CATEGORY="HG", TITLE=title, TITLE_ID=name))
+        picture(art, top, d / "ICON0.PNG")
+    for title, name, sub, detail, n in SAVES:
+        d = drive / "home/00000001/savedata" / f"{name}-SAVE{n}"
+        d.mkdir(parents=True)
+        (d / "PARAM.SFO").write_bytes(sfo(CATEGORY="SD", TITLE=title, SUB_TITLE=sub, DETAIL=detail))
+        art, top = next((a, t) for _, g, _, a, t in GAMES if g == name)
+        picture(art, top, d / "ICON0.PNG")
+        (d / "DATA.BIN").write_bytes(b"\0" * (n << 18))
+    for name in ("music", "packages", "photo", "video", "tmp"):
+        (drive / name).mkdir(exist_ok=True)
+    for name, size in (("Kite Season.pkg", 734 << 20), ("Pocket Galaxy 1.0.pkg", 1240 << 20)):
+        with open(drive / "packages" / name, "wb") as f:
+            f.truncate(size)
+
+
+def video():
+    """The made-up game as Remote Play sends it: 480x272, one access unit per picture."""
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-loop", "1", "-t", "4", "-r", "30", "-i", str(ART / "stream.png"),
+                          "-vf", "scale=480:272", "-c:v", "libx264", "-profile:v", "main", "-pix_fmt", "yuv420p", "-crf", "8",
+                          "-x264-params", "aud=1:keyint=30:bframes=0:repeat-headers=1", "-f", "h264", "-"], capture_output=True, check=True).stdout
+    start = b"\0\0\0\1\x09"
+    return [start + x for x in raw.split(start)[1:]]
+
+
+class Shots(pretend.test_play.Whole):
+    test_controller = test_picture = None
+
+    def test_shots(self):
+        ps3 = self.root / "ps3"
+        fill(ps3 / "dev_hdd0")
+        (ps3 / "dev_usb000").mkdir()
+        (ps3 / "dev_flash2/etc/xRegistry.sys").write_bytes(pretend.settings_file([pretend.ME]))
+        play = pretend.RemotePlay([pretend.ME], self.helper + 3, masks=pretend.MASKS, video=video()).start()
+        self.addCleanup(play.stop)
+        send = self.root / "Downloads"
+        send.mkdir()
+        for name, size in (("Lumen Trail.pkg", 96 << 20), ("Tidal Run.pkg", 58 << 20)):
+            (send / name).write_bytes(os.urandom(1 << 20) * (size >> 20))
+        raw = self.root / "raw"
+        raw.mkdir()
+        env = {**os.environ, "NODE_PATH": str(PS5 / "client/node_modules")}
+        subprocess.run(["node", str(ROOT / "scripts/site-shots.cjs"), f"http://127.0.0.1:{self.port}", str(raw), str(send), *NAMES], env=env, timeout=150, check=True)
+        OUT.mkdir(parents=True, exist_ok=True)
+        for file in sorted(raw.glob("*.png")):
+            im = Image.open(file).convert("RGB")
+            if im.width > im.height and im.width > 1600:
+                im = im.resize((1600, round(im.height * 1600 / im.width)), Image.LANCZOS)
+            im.save(OUT / f"{file.stem}.webp", quality=84, method=6)
+            if file.stem == "home-dark":
+                im.resize((1200, 750), Image.LANCZOS).save(ROOT / "site/assets/og.jpg", quality=88)
+            print(file.stem, im.size, (OUT / f"{file.stem}.webp").stat().st_size // 1024, "KiB")
+
+
+NAMES = sys.argv[1:]
+if __name__ == "__main__":
+    unittest.main(argv=["site-shots", "Shots.test_shots"])

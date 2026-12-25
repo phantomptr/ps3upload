@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PS3Upload: send, install and manage games on your PS3</title>
+  <meta name="description" content="A free app for your computer or phone that sends games, packages and files to a jailbroken PS3 over your home network.">
+  <meta property="og:title" content="PS3Upload">
+  <meta property="og:description" content="Send games, packages and files to a jailbroken PS3 from your computer or phone.">
+  <meta property="og:image" content="https://phantomptr.github.io/ps3upload/assets/og.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="750">
+  <meta property="og:image:alt" content="PS3Upload's Home screen with a connected PS3.">
+  <meta property="og:type" content="website">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="assets/favicon.png">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+  <link rel="preload" href="assets/fonts/unbounded-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <script src="theme.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="top">
+    <div class="wrap top-row">
+      <a class="brand" href="./"><img src="assets/logo.png" alt="" width="34" height="34"><span>PS3Upload</span></a>
+      <nav class="nav" aria-label="Sections">
+        <a href="#download">Download</a>
+        <a href="#start">Get started</a>
+        <a href="#tour">Features</a>
+        <a href="faq/">FAQ</a>
+        <a href="#news">News</a>
+      </nav>
+      <a class="icon-btn" href="https://github.com/phantomptr/ps3upload" aria-label="PS3Upload on GitHub" title="GitHub"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.53-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.38-5.25 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg></a>
+      <button class="icon-btn" id="theme" type="button" aria-label="Switch light or dark" title="Light or dark"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg></button>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero">
+      <svg class="waves" viewBox="0 0 1440 500" preserveAspectRatio="none" aria-hidden="true">
+        <path d="M0 300C240 210 460 200 720 262s480 92 720 6v232H0Z" fill="#fff" fill-opacity=".05"/>
+        <path d="M0 330C300 240 520 262 760 300s440 60 680-40v240H0Z" fill="#fff" fill-opacity=".05"/>
+        <path d="M0 300C240 210 460 200 720 262s480 92 720 6M0 330C300 240 520 262 760 300s440 60 680-40" fill="none" stroke="#fff" stroke-opacity=".22" stroke-width="1.5" vector-effect="non-scaling-stroke"/>
+      </svg>
+      <div class="wrap hero-text">
+        <p class="pill" id="version">Free and open source</p>
+        <h1>Everything for your PS3, in one app.</h1>
+        <p class="lead">Send games, packages and files to a jailbroken PS3 from your computer or phone, back up your saves, and see and control the PS3 from here.</p>
+        <p class="buttons">
+          <a class="btn primary" id="hero-download" href="#download">Download</a>
+          <a class="btn" href="#start">Get started</a>
+        </p>
+        <p class="fine" id="hero-fine">Windows · macOS · Linux · Android · iPhone · Docker</p>
+      </div>
+      <div class="wrap stage">
+        <img class="screen" src="assets/shots/home-dark.webp" data-shot="home" alt="PS3Upload's Home screen: a connected PS3 with its temperatures, and the way to everything else." width="1600" height="1000">
+        <img class="handheld" src="assets/shots/phone-play-upright.webp" alt="A phone with the PS3's picture on top and a controller below it." width="780" height="1688">
+      </div>
+    </section>
+
+    <section class="wrap section" id="start">
+      <h2>Get started</h2>
+      <p class="intro">You need a PS3 with custom firmware (Cobra) or PS3HEN, on the same network as your computer or phone. PS3Upload does not jailbreak a PS3.</p>
+      <ol class="grid steps">
+        <li class="card"><h3>Install it on the PS3</h3><p>Copy <code>PS3Upload.pkg</code> to a FAT32 USB drive. On the PS3: <b>Game › Package Manager › Install Package Files › Standard</b>.</p></li>
+        <li class="card"><h3>Open it once</h3><p>Open <b>PS3Upload</b> in the Game column. It beeps and goes back to the menu: it now waits in the background. Do this again after the PS3 was off.</p></li>
+        <li class="card"><h3>Find your PS3</h3><p>Start PS3Upload on your computer or phone and press <b>Find my PS3</b>. That's all.</p></li>
+      </ol>
+    </section>
+
+    <section class="wrap section" id="tour">
+      <h2>What it does</h2>
+      <div class="row">
+        <div><h3>Games and packages</h3><p>Drop a package on the window and it is unpacked while it is sent, so the PS3 needs no room for the package itself. One short step is left on the PS3, so that it lists the game.</p>
+          <ul><li>Pause a transfer and go on later, also after the app was closed</li><li>Copy a disc game's folder to the internal drive, or save it as a <code>.pkg</code></li><li>Your games with their pictures, and a search over everything</li></ul></div>
+        <img src="assets/shots/games-dark.webp" data-shot="games" alt="The Games screen: nine games with large pictures." width="1600" height="1000" loading="lazy">
+      </div>
+      <div class="row">
+        <div><h3>See and control your PS3</h3><p>Use a controller, the keyboard or the buttons on the screen. PS3Upload opens the PS3's own Remote Play with one press and closes it again, picture and sound included.</p>
+          <ul><li>A full controller on the phone, over or under the picture</li><li>Volume, full screen, and saving a picture</li></ul>
+          <p class="note">Tried in the PS3's menu only. Games were not tried yet, and the picture pauses for a moment about every 19 seconds. The game in the picture is made up.</p></div>
+        <img src="assets/shots/play-dark.webp" data-shot="play" alt="The Play screen with the PS3's picture, the volume and a Stop button." width="1600" height="1000" loading="lazy">
+      </div>
+      <div class="row">
+        <div><h3>Saves and files</h3><p>Copy your saves to the computer and put them back; the save that was there is kept. Browse the PS3's drives, make folders, rename, delete, and copy files either way.</p>
+          <p class="note">Backing saves up and putting them back was not tested on a real PS3 yet. Keep a copy of your own.</p></div>
+        <img src="assets/shots/saves-dark.webp" data-shot="saves" alt="The Save Data screen with four saves." width="1600" height="1000" loading="lazy">
+      </div>
+      <div class="row">
+        <div><h3>Look after the console</h3><p>See temperatures, the fan and free space. Let the fan keep the PS3 below a temperature you choose (custom firmware with a recent Cobra), show a message on the TV, restart the PS3 or turn it off.</p></div>
+        <img src="assets/shots/console-dark.webp" data-shot="console" alt="The Console screen with temperatures, a message for the TV and power." width="1600" height="1000" loading="lazy">
+      </div>
+    </section>
+
+    <section class="wrap section" id="tested">
+      <h2>What was tried on a real PS3</h2>
+      <p class="intro">This is an early version. So far it ran on one PS3: a Slim (CECH-2501A) with custom firmware 4.93. Copy your saves somewhere safe first.</p>
+      <div class="grid two">
+        <div class="card"><h3>Works there</h3><ul class="yes"><li>Installing and opening PS3Upload, and updating it over the network</li><li>Sending files and copying them back</li><li>Installing a package</li><li>The games list, temperatures and the fan target</li><li>Seeing and controlling the menu, and Remote Play in the menu</li></ul></div>
+        <div class="card"><h3>Not tried yet</h3><ul class="no"><li>PS3HEN</li><li>Games in Remote Play</li><li>Backing up saves and putting them back</li><li>Starting PS3Upload with the PS3</li><li>The phone apps with a real PS3</li></ul></div>
+      </div>
+    </section>
+
+    <section class="wrap section" id="download">
+      <div class="head"><h2>Download</h2><a class="btn small" id="release-link" href="https://github.com/phantomptr/ps3upload/releases">All releases</a></div>
+      <p class="intro" id="download-lead">You need the file for the PS3 and the one for your computer or phone.</p>
+      <div class="grid downloads" id="downloads"><p class="card">Loading the newest release…</p></div>
+      <p class="note">The apps are not signed by Apple or Microsoft, so macOS and Windows warn the first time. The <a href="faq/">FAQ</a> says how to open them.</p>
+    </section>
+
+    <section class="wrap section">
+      <div class="grid three">
+        <div class="card"><h3>On a phone</h3><p>The whole app runs on the phone, no computer needed. On an iPhone, sideload it with AltStore or SideStore. To get updates there, add this source:</p>
+          <p class="copy"><code id="source">https://phantomptr.github.io/ps3upload/altstore.json</code><button class="btn small" type="button" data-copy="source">Copy</button></p></div>
+        <div class="card"><h3>On a server or NAS</h3><p>Run the Docker image and use PS3Upload in a browser. There is no password: only let your own network in, and never open it to the internet.</p>
+          <p><a href="https://github.com/phantomptr/ps3upload/blob/main/engine/compose.yaml">The compose file, with the values to set</a></p></div>
+        <div class="card"><h3>With an AI assistant</h3><p>While PS3Upload is open, an assistant on the same computer can work with the PS3 through MCP:</p>
+          <p class="copy"><code id="mcp">http://127.0.0.1:19510/mcp</code><button class="btn small" type="button" data-copy="mcp">Copy</button></p></div>
+      </div>
+    </section>
+
+    <section class="wrap section" id="news">
+      <div class="head"><h2>News</h2><a class="btn small" href="https://github.com/phantomptr/ps3upload/blob/main/CHANGELOG.md">Full changelog</a></div>
+      <div class="grid" id="news-list"><p class="card">Loading…</p></div>
+    </section>
+
+    <section class="wrap section" id="community">
+      <h2>Community</h2>
+      <div class="grid three">
+        <a class="card link" href="https://discord.gg/fzK3xddtrM"><h3>UndefinedLab on Discord</h3><p>Help, questions and ideas.</p></a>
+        <a class="card link" href="https://github.com/phantomptr/ps3upload/issues/new/choose"><h3>Report a bug</h3><p>The app's Bug Report screen saves a report without addresses and passwords.</p></a>
+        <a class="card link" href="https://ko-fi.com/B0B81S0WUA"><h3>Buy me a coffee</h3><p>PS3Upload is free. A gift is welcome, and unlocks nothing.</p></a>
+      </div>
+      <p class="note">Another console? There is <a href="https://ps4upload.phantomptr.com/">PS4Upload</a> and <a href="https://ps5upload.phantomptr.com/">PS5Upload</a>.</p>
+    </section>
+  </main>
+
+  <footer class="foot"><div class="wrap">
+    <p>Made by <a href="https://phantomptr.com/">PhantomPtr</a>. Free software under the GPL-3.0. Not affiliated with Sony Interactive Entertainment.</p>
+    <p>Free, with no warranty: use it at your own risk, and only with content you own. <a href="https://github.com/phantomptr/ps3upload/blob/main/DISCLAIMER.md">Terms and privacy</a>. This site uses no cookies and does not track visits.</p>
+  </div></footer>
+  <script src="platform.js" defer></script>
+  <script src="app.js" defer></script>
+</body>
+</html>

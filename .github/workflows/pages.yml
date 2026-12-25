@@ -1,0 +1,59 @@
+name: pages
+
+# The website (site/) on GitHub Pages. It reads the releases from GitHub in the visitor's browser, so a new release shows
+# up without this. Each deploy writes the FAQ page, a copy of the releases for when GitHub does not answer, and the
+# source that AltStore and SideStore read. It runs when the site changes, once a day (a release that was promoted
+# since), and by hand.
+
+on:
+  pull_request:
+    paths: ["site/**", "FAQ.md", "scripts/site-*", ".github/workflows/pages.yml"]
+  push:
+    branches: [main]
+    paths: ["site/**", "FAQ.md", "scripts/site-*", ".github/workflows/pages.yml"]
+  schedule:
+    - cron: "37 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.event_name == 'pull_request' && github.ref || 'site' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: node --test scripts/site-*.test.mjs
+      - run: node scripts/site-faq.mjs
+      - if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/site-releases.mjs
+          node scripts/site-altstore.mjs
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5
+        if: github.event_name != 'pull_request'
+        with:
+          path: site
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5

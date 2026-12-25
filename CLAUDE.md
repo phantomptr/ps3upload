@@ -41,6 +41,9 @@ want PS3Upload to rely on them.
 - The repository is set up like PS4Upload's and PS5Upload's (owner, 2026-12-24): issue forms, triage
   (`scripts/issue-evidence.mjs`), labels, ruleset, `PR gate`. The version is in `VERSION`;
   `scripts/update-version.py` copies it. Notes for users go into `CHANGELOG.md`, Unreleased.
+- Website: `site/` (no build step; English only), `scripts/site-*`, `pages.yml`. `scripts/site-shots.py` takes its
+  pictures again after the app's look changed. It and the README say what was tried on a real PS3: keep both true.
+- Releases: `RELEASING.md` (`release-tag.yml`, `scripts/release/`).
 
 ## Rules
 

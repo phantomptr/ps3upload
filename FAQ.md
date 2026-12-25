@@ -5,7 +5,8 @@
 A jailbroken one: custom firmware with **Cobra** turned on, or **PS3HEN**. PS3Upload does not jailbreak a PS3.
 webMAN MOD is not needed; when it runs, PS3Upload can work with that too.
 
-**PS3Upload is new and has not been tested on a real PS3 yet.** Copy your saves somewhere safe first.
+**PS3Upload is new.** So far it was tried on one real PS3 with custom firmware, and not on PS3HEN yet. The
+[README](README.md) says what was tried and what was not. Copy your saves somewhere safe first.
 
 ## Which file do I download?
 
@@ -29,6 +30,19 @@ One for the PS3 and one for your computer or phone, both from the
 3. In the app press **Find my PS3**.
 
 After a restart of the PS3, open PS3Upload there again, or turn on **Start PS3Upload with the PS3** in the app.
+
+## How do I see the PS3's picture with sound?
+
+Through the PS3's own Remote Play. On the **Play** page press **Pair this computer** once: PS3Upload adds this computer
+to the PS3's settings and restarts the PS3, after asking you. After that, **Remote Play** opens it on the PS3 by itself.
+When the PS3 never had a Remote Play device, pair a PSP or PS Vita there once first.
+
+The picture is 480 x 272, which is all the PS3 sends, and it pauses for a moment about every 19 seconds. It was tried in
+the PS3's menu only; many PS3 games do not allow Remote Play at all.
+
+## The PS3 says error 80010235
+
+Its Remote Play page was ended by something else on the network. Close it and press **Remote Play** in PS3Upload again.
 
 ## The PS3 beeps three times
 

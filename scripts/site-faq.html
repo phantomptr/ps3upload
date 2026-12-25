@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PS3Upload FAQ</title>
+  <meta name="description" content="Setting up PS3Upload, which file to download, and what to do when something does not work.">
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="../assets/favicon.png">
+  <link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
+  <link rel="stylesheet" href="../style.css">
+  <script src="../theme.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="top"><div class="wrap top-row">
+    <a class="brand" href="../"><img src="../assets/logo.png" alt="" width="34" height="34"><span>PS3Upload</span></a>
+    <nav class="nav" aria-label="Sections"><a href="../#download">Download</a><a href="../#start">Get started</a><a href="../#tour">Features</a><a href="./" aria-current="page">FAQ</a></nav>
+    <button class="icon-btn" id="theme" type="button" aria-label="Switch light or dark" title="Light or dark"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg></button>
+  </div></header>
+  <main class="wrap section faq" id="main">
+    <h1>FAQ</h1>
+    <p class="intro">Not here? Ask on the <a href="https://discord.gg/fzK3xddtrM">UndefinedLab Discord</a>.</p>
+    <!--FAQ-->
+  </main>
+  <footer class="foot"><div class="wrap"><p>Made by <a href="https://phantomptr.com/">PhantomPtr</a>. Free software under the GPL-3.0. Not affiliated with Sony Interactive Entertainment.</p></div></footer>
+  <script>
+    const show = () => { const q = location.hash && document.getElementById(location.hash.slice(1)); if (q?.matches("details")) { q.open = true; q.scrollIntoView(); } };
+    addEventListener("hashchange", show); show();
+  </script>
+</body>
+</html>

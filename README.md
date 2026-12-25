@@ -2,46 +2,71 @@
 
 # PS3Upload
 
-Send files and packages from a computer or phone to a jailbroken PS3, and copy files back. For Windows, macOS, Linux,
-Android, iPhone and iPad, and as a Docker image for a home server.
+Send games, packages and files to a jailbroken PS3 from your computer or phone, and look after the console. For Windows,
+macOS, Linux, Android, iPhone and iPad, and as a Docker image for a home server.
 
 [![UndefinedLab on Discord](https://img.shields.io/badge/discord-UndefinedLab-5865F2?logo=discord&logoColor=white)](https://discord.gg/fzK3xddtrM)
 
-**Early version. Not tested on a real PS3 yet.**
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="site/assets/shots/home-dark.webp">
+  <img src="site/assets/shots/home-light.webp" alt="PS3Upload's Home screen: a connected PS3 with its temperatures, and the way to everything else">
+</picture>
+
+> **Early version.** So far it was tried on one real PS3, a Slim (CECH-2501A) with custom firmware 4.93: opening
+> PS3Upload, sending files and copying them back, installing a package, the games list, temperatures, the fan target,
+> seeing and controlling the menu, and Remote Play in the menu. **Not tried yet:** PS3HEN, games in Remote Play, backing
+> up saves and putting them back, starting PS3Upload with the PS3, copying a disc game's folder, and the phone apps with
+> a real PS3. Copy your saves somewhere safe first.
 
 ## What it does
 
-- Finds your PS3 on your network
-- Sends files and folders, pauses them, and goes on where they stopped, also after the app was closed
-- Compares the size of every file after sending, and its content too if you ask. A file on the PS3
-  is only replaced once the new one is complete
-- Installs packages from the computer: a game is unpacked while it is sent, so the PS3 needs no room for
-  the package itself. One short step is left on the PS3, so that it lists the game
-- Converts a disc-layout game folder (`PS3_GAME`) into a `.pkg`, or copies only the playable game into
-  the PS3's Game menu; optional update, DLC and executable-patch packages can be selected separately,
-  and disc-only executables are refused rather than producing a package that cannot start
+**Games and packages**
+
+- Installs packages from the computer: a game is unpacked while it is sent, so the PS3 needs no room for the package
+  itself. One short step is left on the PS3, so that it lists the game
+- Copies a disc game's folder (`PS3_GAME`) into the PS3's Game menu, or saves it as a `.pkg`. Updates and add-ons in the
+  folder can be chosen along with it. A game whose program only starts from a disc is refused:
+  [Game folders](docs/GAME_FOLDERS.md)
 - Lists the games and saves on the PS3 with their pictures; backs saves up and puts them back
+
+**Files**
+
+- Sends files and folders, pauses them, and goes on where they stopped, also after the app was closed. Drop them on the
+  window, or choose them
+- Compares the size of every file after sending, and its content too if you ask. A file on the PS3 is only replaced
+  once the new one is complete
 - Browses the PS3's drives: new folder, rename, delete, copy to your computer
-- Controls the PS3 from the computer, with a controller, the keyboard or buttons on the screen
-- Shows the PS3's menu here while you control it. Slower than Remote Play and without sound, and not in games
-- Or shows picture and sound through the PS3's own Remote Play, when a PSP, PS Vita or phone was paired with that
-  PS3 before
-- Opens Remote Play on the PS3 when you want it, and closes it again
-- Pairs this computer for Remote Play from the Play page; PS3 pairing writes one device to the console's settings
-  and restarts it, after an explicit confirmation. A PS3 that has never set up Remote Play device places needs
-  one PSP or PS Vita pairing there first
+
+**Play**
+
+- Controls the PS3 with a controller, the keyboard or the buttons on the screen
+- Opens the PS3's own Remote Play with one press, with picture and sound, and closes it again. For that you pair this
+  computer once on the Play page: it adds one device to the PS3's settings and restarts the PS3, after asking you. A PS3
+  that never had a Remote Play device needs one PSP or PS Vita paired there first
+- Or shows the PS3's menu without Remote Play: slower, without sound, and not in games
+
+**The console**
+
+- Shows temperatures, fan and free space; can keep the PS3 below a temperature (custom firmware with a recent Cobra);
+  shows a message on the TV; restarts the PS3 or turns it off
 - Can start with the PS3, and turns that off by itself when a start goes wrong
-- Shows temperatures, fan and free space; can keep the PS3 below a temperature (recent Cobra); restarts the PS3 or turns it off
 - Runs a plugin (.sprx) of yours on the PS3
+
+**And**
+
+- Finds your PS3 on your network
 - Lets an AI assistant on your computer work with the PS3 (MCP, at `http://127.0.0.1:19510/mcp`)
 - Saves a bug report without addresses and passwords, and says when there is a newer version
 
 It does not leave changes in the PS3's system files. Remote Play pairing writes one device slot in the PS3's
 settings after confirmation and restarts the console; nothing else in its system files is changed.
 
-## What you need
+## Get started
 
 A PS3 with custom firmware (Cobra) or PS3HEN, on the same network as your computer or phone.
+
+Take two files from the [releases](https://github.com/phantomptr/ps3upload/releases): the one for the PS3, and the one for
+your computer or phone (the [FAQ](FAQ.md#which-file-do-i-download) lists them).
 
 1. Copy `PS3Upload.pkg` to a FAT32 USB drive and plug it into the PS3.
 2. On the PS3: **Game > Package Manager > Install Package Files > Standard**.
@@ -77,6 +102,10 @@ make check  # what CI checks
 ```
 
 The name in the logo is set in Titan One (SIL Open Font License, `branding/fonts`).
+
+How it is made: `ps3/` is what runs on the PS3 ([how it starts](docs/LOADERS.md)), `engine/` does the work on your
+computer, and `client/` is the app's window. The siblings are [PS4Upload](https://github.com/phantomptr/ps4upload) and
+[PS5Upload](https://github.com/phantomptr/ps5upload).
 
 Something wrong? [Report it](https://github.com/phantomptr/ps3upload/issues/new/choose). Want to help? See
 [CONTRIBUTING.md](CONTRIBUTING.md). Security problems: [SECURITY.md](SECURITY.md). Please read the

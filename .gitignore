@@ -18,3 +18,5 @@ __pycache__/
 *.pkg
 *.elf.map
 /ps3/dist/
+site/faq/
+site/altstore.json

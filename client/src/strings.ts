@@ -211,7 +211,7 @@ const en = {
   fan_target: "Keep it below",
   fan_auto: "The PS3 decides",
   fan_degrees: "{degrees} °C",
-  fan_hint: "Cooler is louder. Stays until the PS3 restarts. Needs custom firmware with a recent Cobra. Not tested on a real PS3 yet.",
+  fan_hint: "Cooler is louder. Stays until the PS3 restarts. Needs custom firmware with a recent Cobra.",
   fan_other: "A program controls the fan",
   bring_files: "Files of this device",
   bring_busy: "Copying, {percent}%",
@@ -265,7 +265,7 @@ const en = {
   boot_hint:
     "Then you do not have to open it after a restart. If a start ever goes wrong, PS3Upload turns this off by itself.",
   play_body:
-    "Control your PS3 from here, with a controller, the keyboard or the buttons on the screen, and see its menu here.",
+    "Control your PS3 from here, with a controller, the keyboard or the buttons on the screen, and see its picture here.",
   play_new:
     "New. The menu's picture, the controls and Remote Play in the menu were tried on one real PS3. Games in Remote Play were not tried yet.",
   play_control: "Control only",

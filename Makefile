@@ -6,7 +6,7 @@ check: ## Everything CI checks
 	$(MAKE) test-scripts
 
 test-scripts: ## The scripts' tests, and one version everywhere
-	node --test scripts/issue-evidence.test.mjs scripts/release/*.test.mjs
+	node --test scripts/issue-evidence.test.mjs scripts/release/*.test.mjs scripts/site-*.test.mjs
 	python3 scripts/release/verify-ios-ipa.py --self-test
 	python3 scripts/update-version.py --check
 
