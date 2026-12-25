@@ -6,10 +6,10 @@ What's new in PS3Upload, written for humans.
 
 ## Unreleased
 
-The first version. Tried on one real PS3 with custom firmware so far: opening it, sending files and copying them back,
-installing a package, the games list, temperatures, the fan target, the menu's picture (about 11 a second) and controlling the menu, and
-updating PS3Upload on the PS3 over the network. **The rest is not tested on a real PS3
-yet, and nothing is on PS3HEN.**
+The first version. So far it was tried on one real PS3 with custom firmware: opening it, updating it over the network,
+sending files and copying them back, installing a package, the games list, temperatures, the fan target, seeing and
+controlling the menu, and Remote Play in the menu. **Not tried yet: PS3HEN, games in Remote Play, backing up saves and
+putting them back, starting with the PS3, copying a disc game's folder, and the phone apps with a real PS3.**
 
 - Send files and folders to a jailbroken PS3 over the network, pause them and go on later, and copy files back.
 - Install packages from the computer: the game is unpacked while it is sent.
