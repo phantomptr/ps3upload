@@ -25,7 +25,7 @@
   </main>
   <footer class="foot"><div class="wrap"><p>Made by <a href="https://phantomptr.com/">PhantomPtr</a>. Free software under the GPL-3.0. Not affiliated with Sony Interactive Entertainment.</p></div></footer>
   <script>
-    const show = () => { const q = location.hash && document.getElementById(location.hash.slice(1)); if (q?.matches("details")) { q.open = true; q.scrollIntoView(); } };
+    const show = () => { const q = location.hash && document.getElementById(location.hash.slice(1)); if (q && q.matches("details")) { q.open = true; q.scrollIntoView(); } };
     addEventListener("hashchange", show); show();
   </script>
 </body>
