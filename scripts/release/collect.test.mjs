@@ -13,6 +13,10 @@ const list = (...args) => execFileSync(path.join(root, "scripts/release/expected
 const MADE = ["LICENSE", "SHA256SUMS", "latest.json", `PS3Upload-${V}-ps3.pkg`];
 const SIGNED = /-setup\.exe$|\.AppImage$|\.deb$|\.rpm$|\.app\.tar\.gz$/;
 
+const b64 = (s) => Buffer.from(s).toString("base64");
+const KEY = "ourkey00";
+const signature = (name, key = KEY, version = V) => b64(`untrusted comment: x\n${b64(`ED${key}${"s".repeat(64)}`)}\ntrusted comment: timestamp:1\tfile:${name}\tversion:${version}\n${b64("g".repeat(64))}\n`);
+
 function collect(change = () => {}) {
   const dir = mkdtempSync(path.join(tmpdir(), "ps3upload-collect-"));
   try {
@@ -20,6 +24,9 @@ function collect(change = () => {}) {
     writeFileSync(path.join(dir, "VERSION"), `${V}\n`);
     writeFileSync(path.join(dir, "LICENSE"), "x");
     writeFileSync(path.join(dir, "CHANGELOG.md"), `# C\n\n## ${V}\n\n- New here\n\n## 1.0.0\n\n- Old\n`);
+    mkdirSync(path.join(dir, "client/src-tauri"), { recursive: true });
+    const pubkey = b64(`untrusted comment: key\n${b64(`Ed${KEY}${"k".repeat(32)}`)}\n`);
+    writeFileSync(path.join(dir, "client/src-tauri/tauri.conf.json"), JSON.stringify({ plugins: { updater: { pubkey } } }));
     // Nothing from the network; sha256sum is not on every Mac.
     mkdirSync(path.join(dir, "bin"));
     writeFileSync(path.join(dir, "bin/curl"), "#!/bin/sh\nexit 22\n", { mode: 0o755 });
@@ -30,7 +37,7 @@ function collect(change = () => {}) {
     writeFileSync(path.join(dir, "from/ps3/helper.sprx"), "no file of its own");
     for (const name of list().filter((n) => !MADE.includes(n))) {
       writeFileSync(path.join(dir, "from/apps", name), name);
-      if (SIGNED.test(name)) writeFileSync(path.join(dir, "from/apps", `${name}.sig`), `sig of ${name}\n`);
+      if (SIGNED.test(name)) writeFileSync(path.join(dir, "from/apps", `${name}.sig`), `${signature(name)}\n`);
     }
     change(path.join(dir, "from/apps"));
     const run = spawnSync("bash", ["scripts/release/collect.sh", "from", "out", "notes.md"], { cwd: dir, encoding: "utf8", env: { ...process.env, PATH: `${dir}/bin:${process.env.PATH}` } });
@@ -51,10 +58,10 @@ test("every file is there, named in SHA256SUMS, and updates find theirs", () => 
   assert.ok(notes.includes("- New here") && !notes.includes("- Old"));
   assert.equal(latest.version, V);
   assert.equal(Object.keys(latest.platforms).length, 16);
-  for (const { url, signature } of Object.values(latest.platforms)) {
+  for (const { url, signature: theirs } of Object.values(latest.platforms)) {
     const name = url.slice(`https://github.com/phantomptr/ps3upload/releases/download/v${V}/`.length);
     assert.ok(files.includes(name), url);
-    assert.equal(signature, `sig of ${name}`);
+    assert.equal(theirs, signature(name));
   }
 });
 
@@ -63,4 +70,11 @@ test("no release without a file or a signature", () => {
   const unsigned = collect((d) => rmSync(path.join(d, `PS3Upload-${V}-win-x64-setup.exe.sig`))).run;
   assert.notEqual(unsigned.status, 0);
   assert.match(unsigned.stdout + unsigned.stderr, /not signed for updates.*win-x64-setup\.exe/);
+});
+
+test("no release that installed apps would refuse", () => {
+  const swap = (...args) => collect((d) => writeFileSync(path.join(d, `PS3Upload-${V}-mac-arm64.app.tar.gz.sig`), signature("x", ...args))).run;
+  assert.match(swap("another0").stderr, /another key/);
+  assert.match(swap(KEY, "7.8.8").stderr, /not signed for 7\.8\.9/);
+  assert.equal(swap().status, 0);
 });

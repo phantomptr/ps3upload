@@ -288,11 +288,43 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  create-release:
+  # Also in a dry run: what a release would be is on the run's page.
+  collect:
     needs: [ps3, desktop, android, iphone]
-    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.ps3.result == 'success' && needs.desktop.result == 'success' }}
+    if: ${{ !cancelled() && needs.ps3.result == 'success' && needs.desktop.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          path: artifacts
+      # A dry run takes the notes that are still under "Unreleased"; for a tag they have their name already.
+      - run: node scripts/release/changelog-release.mjs "$(cat VERSION)"
+      - name: The files and the notes
+        run: scripts/release/collect.sh artifacts release notes.md
+      - name: Virus scan
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq clamav
+          sudo systemctl stop clamav-freshclam || true
+          sudo freshclam --quiet
+          clamscan --recursive --infected release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release
+          path: |
+            release
+            notes.md
+          if-no-files-found: error
+          retention-days: 7
+
+  create-release:
+    needs: collect
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.collect.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     permissions:
       contents: write
       id-token: write # attest-build-provenance
@@ -303,15 +335,8 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          path: artifacts
-      - name: The files and the notes
-        run: scripts/release/collect.sh artifacts release notes.md
-      - name: Virus scan
-        run: |
-          sudo apt-get update -q && sudo apt-get install -yq clamav
-          sudo systemctl stop clamav-freshclam || true
-          sudo freshclam --quiet
-          clamscan --recursive --infected release
+          name: release
+      - run: cd release && sha256sum --check --strict SHA256SUMS
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
         with:
           subject-path: release/*

@@ -2,7 +2,8 @@
 
 `VERSION` is the one source of the version. Release notes come from `CHANGELOG.md`. Only the owner decides to release.
 
-1. **Dry run.** `gh workflow run publish.yml` builds every file and starts each desktop app once. Publishes nothing.
+1. **Dry run.** `gh workflow run publish.yml` builds every file, starts each desktop app once and packs the release (`release`
+   on the run's page) without publishing anything.
 2. **Try it on a PS3** with those files. Say in the notes what was not tested.
 3. **Start it.** The notes stand under `## Unreleased` in `CHANGELOG.md`, on main:
 

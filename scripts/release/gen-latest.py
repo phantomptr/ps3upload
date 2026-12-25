@@ -3,8 +3,10 @@
 
     gen-latest.py <folder with the release's files> <X.Y.Z> <notes.md>
 
-Removes the .sig files: latest.json carries what is in them. Fails when a file that updates use has none.
+Removes the .sig files: latest.json carries what is in them. Fails when a file that updates use has none, or one that
+installed apps would refuse: made with another key than theirs (client/src-tauri/tauri.conf.json) or for another version.
 """
+import base64
 import datetime
 import json
 import pathlib
@@ -20,6 +22,32 @@ for cpu, ours, mac in (("x86_64", "x64", "x64"), ("aarch64", "arm64", "arm64")):
     FILES[f"linux-{cpu}-rpm"] = f"linux-{ours}.rpm"
 
 
+CONFIG = pathlib.Path(__file__).resolve().parents[2] / "client/src-tauri/tauri.conf.json"
+
+
+def lines(encoded):
+    return base64.b64decode(encoded).decode().splitlines()
+
+
+def key_of(line):
+    """Two bytes for the kind, then eight that name the key, in a public key and in a signature alike."""
+    return base64.b64decode(line)[2:10]
+
+
+def wrong(signature, version):
+    """Why an installed app would refuse this signature."""
+    try:
+        ours = key_of(lines(json.loads(CONFIG.read_text())["plugins"]["updater"]["pubkey"])[1])
+        text = lines(signature)
+        if len(ours) != 8 or key_of(text[1]) != ours:
+            return "signed with another key than the app's"
+        if f"version:{version}" not in text[2].removeprefix("trusted comment: ").split("\t"):
+            return f"not signed for {version}"
+    except (ValueError, IndexError, KeyError) as e:
+        return f"not a signature ({e!r})"
+    return None
+
+
 def main(folder, version, notes):
     folder = pathlib.Path(folder)
     platforms, missing = {}, set()
@@ -29,6 +57,9 @@ def main(folder, version, notes):
         if not file.is_file() or not sig.is_file() or not sig.read_text().strip():
             missing.add(file.name)
             continue
+        why = wrong(sig.read_text(), version)
+        if why:
+            sys.exit(f"::error::{file.name}: {why}")
         url = f"https://github.com/phantomptr/ps3upload/releases/download/v{version}/{file.name}"
         platforms[platform] = {"url": url, "signature": sig.read_text().strip()}
     if missing:
