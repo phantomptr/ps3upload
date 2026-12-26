@@ -18,6 +18,7 @@ tempfile.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tower.workspace = true
+twox-hash.workspace = true
 
 [dev-dependencies]
 ps3upload-fake.workspace = true

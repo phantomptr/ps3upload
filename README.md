@@ -27,15 +27,18 @@ macOS, Linux, Android, iPhone and iPad, and as a Docker image for a home server.
 - Copies a disc game's folder (`PS3_GAME`) into the PS3's Game menu, or saves it as a `.pkg`. Updates and add-ons in the
   folder can be chosen along with it. A game whose program only starts from a disc is refused:
   [Game folders](docs/GAME_FOLDERS.md)
-- Lists the games and saves on the PS3 with their pictures; backs saves up and puts them back
+- Lists the games and saves on the PS3 with their pictures, shows how much room each game takes, backs saves up and puts
+  them back
 
 **Files**
 
 - Sends files and folders, pauses them, and goes on where they stopped, also after the app was closed. Drop them on the
   window, or choose them
-- Compares the size of every file after sending, and its content too if you ask. A file on the PS3 is only replaced
-  once the new one is complete
-- Browses the PS3's drives: new folder, rename, delete, copy to your computer
+- Checks every file as it arrives, and again on the PS3's drive if you ask. A file on the PS3 is only replaced once the
+  new one is complete. After a break it goes on from the last part that is right
+- Browses the PS3's drives: new folder, rename, delete, copy to your computer, for one or several files at once
+- Copies and moves on the PS3 itself, for example a game to a USB drive, without the network. A moved original is deleted
+  only after its copy was compared (new, not tried on a real PS3 yet)
 
 **Play**
 

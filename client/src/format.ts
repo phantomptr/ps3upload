@@ -27,6 +27,9 @@ export function join(dir: string, name: string): string {
   return dir === "/" ? `/${name}` : `${dir}/${name}`;
 }
 
+/** The drive a path of the PS3 is on: /dev_hdd0. */
+export const drive = (path: string) => `/${path.split("/")[1] ?? ""}`;
+
 export function baseName(path: string): string {
   return path.split(/[/\\]/).filter(Boolean).pop() ?? path;
 }

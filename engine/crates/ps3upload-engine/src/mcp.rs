@@ -33,7 +33,7 @@ struct Tool {
 const CONSOLE: (&str, &str, bool, &str) =
     ("console", "string", true, "The PS3's id, from consoles_list");
 
-const TOOLS: [Tool; 17] = [
+const TOOLS: [Tool; 19] = [
     Tool { name: "consoles_list", about: "The PS3s on the list, with their ids and addresses.", takes: &[], reads: true, destroys: false },
     Tool { name: "consoles_find", about: "Looks for PS3s on this computer's networks. Takes some seconds.", takes: &[], reads: true, destroys: false },
     Tool { name: "console_add", about: "Puts a PS3 on the list.", takes: &[("host", "string", true, "Its address, like 192.168.1.50"), ("name", "string", false, "A name for it")], reads: false, destroys: false },
@@ -45,6 +45,8 @@ const TOOLS: [Tool; 17] = [
     Tool { name: "files_here", about: "What is in a folder on this computer.", takes: &[("path_here", "string", false, "The folder; without it, the home folder")], reads: true, destroys: false },
     Tool { name: "send", about: "Sends a file or folder of this computer into a folder on the PS3. Files with the same names there are replaced. A package (.pkg) can be installed.", takes: &[CONSOLE, ("path_here", "string", true, "The full path of the file or folder"), ("into", "string", true, "The folder on the PS3, like /dev_hdd0/packages"), ("install", "boolean", false, "Install it: only for one .pkg file"), ("verify", "boolean", false, "Read everything back and compare"), ("skip_same_size", "boolean", false, "Leave files that are there with the same size")], reads: false, destroys: true },
     Tool { name: "fetch", about: "Copies a file or folder of the PS3 into a folder on this computer.", takes: &[CONSOLE, ("path", "string", true, "What, on the PS3"), ("into_here", "string", true, "The full path of a folder on this computer")], reads: false, destroys: false },
+    Tool { name: "copy_on_ps3", about: "Copies or moves a file or folder on the PS3 itself, for example to a USB drive. Files with the same names there are replaced. Within one drive files_rename moves at once.", takes: &[CONSOLE, ("path", "string", true, "What, on the PS3"), ("into", "string", true, "The folder on the PS3 it goes into, like /dev_usb000/games"), ("move", "boolean", false, "Delete the original once all of it was copied and compared")], reads: false, destroys: true },
+    Tool { name: "folder_size", about: "How many bytes, files and folders are in a folder on the PS3. A large game takes some seconds.", takes: &[CONSOLE, ("path", "string", true, "The folder, like /dev_hdd0/game/BLES01234")], reads: true, destroys: false },
     Tool { name: "transfers_list", about: "All transfers: how far they are, and why one stopped.", takes: &[], reads: true, destroys: false },
     Tool { name: "transfer_control", about: "Pauses, goes on with, or cancels a transfer.", takes: &[("transfer", "string", true, "Its id"), ("action", "string", true, "pause, resume or cancel")], reads: false, destroys: false },
     Tool { name: "message", about: "Shows a message on the TV.", takes: &[CONSOLE, ("text", "string", true, "At most 150 characters")], reads: false, destroys: false },
@@ -127,6 +129,11 @@ fn call(tool: &Tool, args: &Value) -> Result<(Method, String, Option<Value>), St
             "/transfers".into(),
             json!({ "kind": "download", "console": text("console"), "source": text("path"), "into": text("into_here") }),
         ),
+        "copy_on_ps3" => post(
+            "/transfers".into(),
+            json!({ "kind": "copy", "console": text("console"), "source": text("path"), "into": text("into"), "options": { "moves": yes("move") } }),
+        ),
+        "folder_size" => get(at(&format!("/size?path={}", segment(text("path"))))),
         "transfers_list" => get("/transfers".into()),
         "transfer_control" => match text("action") {
             action @ ("pause" | "resume" | "cancel") => {

@@ -24,7 +24,9 @@ use serde_json::{json, Value};
 use crate::access::Access;
 use crate::builds::{self, Builds};
 use crate::helper;
-use crate::jobs::{now_ms, Kind, Options, Queue, Refused, Restore, Status as JobStatus, View};
+use crate::jobs::{
+    now_ms, Existing, Kind, Options, Queue, Refused, Restore, Status as JobStatus, View,
+};
 use crate::play;
 use crate::store::{ftp_port, helper_port, http_port, loader_port, Console, Consoles};
 use crate::transfer::{address, connect};
@@ -106,6 +108,7 @@ pub fn router(consoles: Arc<Consoles>, queue: Arc<Queue>, access: Access) -> Rou
         .route("/consoles/{id}", patch(console_edit).delete(console_remove))
         .route("/consoles/{id}/status", get(status))
         .route("/consoles/{id}/files", get(files))
+        .route("/consoles/{id}/size", get(measure))
         .route("/consoles/{id}/mkdir", post(make_dir))
         .route("/consoles/{id}/rename", post(rename))
         .route("/consoles/{id}/delete", post(delete))
@@ -562,6 +565,22 @@ struct FromTo {
 
 async fn exists(ftp: &mut Ftp, path: &str) -> Result<bool, FtpError> {
     Ok(ftp.is_dir(path).await? || ftp.size(path).await?.is_some())
+}
+
+/// How much is in a folder. A large game takes the PS3 some seconds.
+async fn measure(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Query(q): Query<PathQuery>,
+) -> Api<Value> {
+    let path = paths::clean(&q.path.unwrap_or_default())?;
+    let mut ftp = connect(&reach(&app, &id)?).await?;
+    if !ftp.can_sum() {
+        return Err(bad(crate::copy::NEEDS_HELPER));
+    }
+    let (bytes, files, folders, whole) = ftp.measure(&path).await?;
+    ftp.quit().await;
+    Ok(Json(json!({ "bytes": bytes, "files": files, "folders": folders, "whole": whole })))
 }
 
 async fn rename(
@@ -1161,6 +1180,27 @@ async fn transfer_add(State(app): State<App>, Json(input): Json<TransferInput>) 
                 walk::free_name(&into, &name, promised).to_string_lossy().into_owned()
             };
             return Ok(Json(app.queue.add_as(kind, console, from, options, None, dest)));
+        }
+        Kind::Copy => {
+            let from = paths::clean(&source)?;
+            if paths::parent(&from) == "/" {
+                return Err(bad("Choose a file or folder on a drive"));
+            }
+            let dest =
+                paths::check_change(&paths::join(&paths::clean(&into)?, paths::name(&from)))?;
+            // A USB drive does not tell "a" from "A".
+            let (a, b) = (from.to_lowercase(), dest.to_lowercase());
+            if a == b || b.starts_with(&format!("{a}/")) {
+                return Err(bad("It is there already. Choose another folder"));
+            }
+            options.install = false;
+            if options.moves {
+                paths::check_remove(&from)?;
+                // What is deleted afterwards must be there, and the same.
+                options.verify = true;
+                options.existing = Existing::Replace;
+            }
+            (from, dest)
         }
     };
     Ok(Json(app.queue.add(kind, console, source, dest, options)))

@@ -159,11 +159,13 @@ export interface Options {
   existing: "replace" | "skip_same_size";
   verify: boolean;
   install: boolean;
+  /** A copy on the PS3: the original goes once all of it is there. */
+  moves?: boolean;
 }
 
 export interface Transfer {
   id: string;
-  kind: "upload" | "download";
+  kind: "upload" | "download" | "copy";
   console: string;
   source: string;
   dest: string;
@@ -294,6 +296,11 @@ export const api = {
     call<Transfer>("POST", "/transfers", { kind: "upload", console, source, into, options }),
   fetch: (console: string, source: string, into: string) =>
     call<Transfer>("POST", "/transfers", { kind: "download", console, source, into }),
+  /** From one place on the PS3 to another. */
+  copy: (console: string, source: string, into: string, moves: boolean) =>
+    call<Transfer>("POST", "/transfers", { kind: "copy", console, source, into, options: { moves } }),
+  measure: (id: string, path: string) =>
+    call<{ bytes: number; files: number; folders: number; whole: boolean }>("GET", `${at(id)}/size?path=${encodeURIComponent(path)}`),
   act: (id: string, action: "pause" | "resume" | "cancel") =>
     call<Transfer>("POST", `/transfers/${id}/${action}`),
   forget: (id: string) => call<object>("DELETE", `/transfers/${id}`),

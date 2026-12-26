@@ -22,6 +22,8 @@ const CONNECT: Duration = Duration::from_secs(6);
 const REPLY: Duration = Duration::from_secs(25);
 /// After the data ends the PS3 still writes out what it holds.
 const FINISH: Duration = Duration::from_secs(90);
+/// Looking at every file of a large folder.
+const MEASURE: Duration = Duration::from_secs(3 * 60);
 /// Deleting a folder deletes everything in it before the answer comes.
 const DELETE: Duration = Duration::from_secs(15 * 60);
 /// No byte moved for this long: the connection is gone.
@@ -131,6 +133,51 @@ impl Ftp {
     /// The version of our own helper, when this is it and not another FTP server.
     pub fn helper(&self) -> Option<&str> {
         self.banner.strip_prefix("PS3Upload helper ").map(str::trim)
+    }
+
+    /// Our helper adds up what is on the PS3, copies there and measures folders since 0.0.8.
+    pub fn can_sum(&self) -> bool {
+        let version = self.helper().unwrap_or_default();
+        let numbers: Vec<u32> = version.split('.').filter_map(|n| n.parse().ok()).collect();
+        numbers.len() == 3 && numbers >= vec![0, 0, 8]
+    }
+
+    /// The sum ([`sum`]) of a part of a file, as the PS3 reads it from its drive.
+    pub async fn sum(&mut self, path: &str, from: u64, length: u64) -> Result<u64> {
+        let text = self.ask_within(&format!("XSUM {from} {length} {path}"), FINISH).await?;
+        u64::from_str_radix(text.trim(), 16).map_err(|_| FtpError::Protocol(text))
+    }
+
+    /// Bytes, files and folders in a folder; false when the PS3 could not look into all of it.
+    pub async fn measure(&mut self, path: &str) -> Result<(u64, u64, u64, bool)> {
+        let text = self.ask_within(&format!("XSIZE {path}"), MEASURE).await?;
+        let mut words = text.split(' ');
+        let mut next = || words.next()?.parse().ok();
+        match (next(), next(), next()) {
+            (Some(b), Some(f), Some(d)) => Ok((b, f, d, words.next() == Some("whole"))),
+            _ => Err(FtpError::Protocol(text)),
+        }
+    }
+
+    /// What [`Ftp::copy`] copies; its size.
+    pub async fn copy_from(&mut self, path: &str) -> Result<u64> {
+        let text = self.ask(&format!("XFROM {path}")).await?;
+        text.trim().parse().map_err(|_| FtpError::Protocol(text))
+    }
+
+    /// Copies a piece of it on the PS3 to the same place in `to`, which ends there. Its length and its sum.
+    pub async fn copy(&mut self, to: &str, at: u64, length: u64) -> Result<(u64, u64)> {
+        let text = self.ask_within(&format!("XCOPY {at} {length} {to}"), FINISH).await?;
+        let read = || {
+            let (n, sum) = text.split_once(" sum=")?;
+            Some((n.parse().ok()?, u64::from_str_radix(sum.trim(), 16).ok()?))
+        };
+        read().ok_or_else(|| FtpError::Protocol(text.clone()))
+    }
+
+    async fn ask_within(&mut self, line: &str, wait: Duration) -> Result<String> {
+        self.send(line).await?;
+        self.reply(wait).await?.ok(&[200]).map(|r| r.text)
     }
 
     /// One of the helper's own commands. Answers its line.
@@ -298,10 +345,12 @@ impl Upload<'_> {
     }
 
     /// Ends the upload cleanly, complete or not: the PS3 keeps what it has. (When the connection
-    /// breaks instead, webMAN deletes the file.)
-    pub async fn finish(mut self) -> Result<()> {
+    /// breaks instead, webMAN deletes the file.) Our helper says the sum of what it wrote.
+    pub async fn finish(mut self) -> Result<Option<u64>> {
         timeout(STALL, self.data.shutdown()).await.map_err(|_| FtpError::Timeout)??;
-        self.ftp.reply(FINISH).await?.ok(&[226, 250]).map(|_| ())
+        let reply = self.ftp.reply(FINISH).await?.ok(&[226, 250])?;
+        let sum = reply.text.split_once("sum=").map(|(_, sum)| sum.trim());
+        Ok(sum.and_then(|s| u64::from_str_radix(s, 16).ok()))
     }
 
     /// Why a write failed, if the PS3 said so before the data connection closed ("Device is full").

@@ -16,7 +16,7 @@ async fn ps3() -> (tempfile::TempDir, FakePs3) {
 async fn put(ftp: &mut Ftp, path: &str, at: u64, bytes: &[u8]) -> ftp::Result<()> {
     let mut up = ftp.store(path, at).await?;
     up.write(bytes).await?;
-    up.finish().await
+    up.finish().await.map(|_| ())
 }
 
 #[tokio::test]

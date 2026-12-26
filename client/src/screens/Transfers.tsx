@@ -4,6 +4,7 @@ import {
   ArrowUpFromLine,
   CircleAlert,
   CircleCheck,
+  Copy,
   Pause,
   Play,
   Send,
@@ -118,7 +119,7 @@ function Item({
       await what();
       await onChange();
     });
-  const Icon = job.kind === "upload" ? ArrowUpFromLine : ArrowDownToLine;
+  const Icon = { upload: ArrowUpFromLine, download: ArrowDownToLine, copy: Copy }[job.kind];
   const running = job.status === "running";
   const name = baseName(job.source);
   const planned = job.files_total > 0;

@@ -34,7 +34,20 @@ u64 fake_syscall(u64 number, u64 a, u64 b, u64 c, u64 d, u64 e);
 #define SYS_O_APPEND O_APPEND
 static inline s32 sysLv2FsOpen(const char *p, s32 f, s32 *fd, u32 m, const void *a, u64 n)
 { (void)a; (void)n; *fd = open(on_ps3(p), f, m); return *fd < 0 ? -1 : 0; }
-static inline s32 sysLv2FsWrite(s32 fd, const void *p, u64 n, u64 *w) { ssize_t r = write(fd, p, n); *w = r < 0 ? 0 : r; return r < 0; }
+/* A test makes this file: the next large piece gets one wrong byte. */
+static inline int shim_fault(const char *file, u64 n) { return n > 1000 && unlink(on_ps3(file)) == 0; }
+static inline s32 sysLv2FsWrite(s32 fd, const void *p, u64 n, u64 *w)
+{
+	int bad = shim_fault("/spoil_the_drive", n);
+	ssize_t r;
+	if (bad)
+		((u8 *)p)[n / 2] ^= 1;
+	r = write(fd, p, n);
+	if (bad)
+		((u8 *)p)[n / 2] ^= 1;
+	*w = r < 0 ? 0 : r;
+	return r < 0;
+}
 s32 breaking_write(s32 fd, const void *p, u64 n, u64 *w); /* only play_host.c has it */
 #ifdef BREAKING_WRITES
 #define sysLv2FsWrite breaking_write
@@ -97,7 +110,14 @@ static inline s32 fake_accept(s32 port, struct sockaddr *from, socklen_t *length
 	return s;
 }
 #define netAccept fake_accept
-#define netRecv recv
+static inline ssize_t fake_recv(int s, void *p, size_t n, int flags)
+{
+	ssize_t r = recv(s, p, n, flags);
+	if (r > 0 && shim_fault("/spoil_the_network", r))
+		((u8 *)p)[r / 2] ^= 1;
+	return r;
+}
+#define netRecv fake_recv
 #define netSend send
 #define netPoll poll
 #define netShutdown shutdown

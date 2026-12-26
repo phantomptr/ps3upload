@@ -18,7 +18,7 @@ import unittest
 import urllib.error
 
 HERE = pathlib.Path(__file__).resolve().parent
-VERSION = "0.0.7"
+VERSION = "0.0.8"
 
 
 def package(content_id, kind, files):
@@ -141,6 +141,79 @@ class Helper(unittest.TestCase):
         with self.assertRaises(ftplib.error_perm):
             f.size("/dev_hdd0/packages/c")
 
+    def test_sums(self):
+        """XXH64 as its author publishes it, for every length around its blocks, then in files."""
+        def xxh64(data):  # written here from the description, slow and plain
+            p = [0x9E3779B185EBCA87, 0xC2B2AE3D27D4EB4F, 0x165667B19E3779F9, 0x85EBCA77C2B2AE63, 0x27D4EB2F165667C5]
+            m = (1 << 64) - 1
+            turn = lambda v, n: (v << n | v >> (64 - n)) & m
+            step = lambda a, x: turn((a + x * p[1]) & m, 31) * p[0] & m
+            at = 0
+            h = p[4]
+            if len(data) >= 32:
+                v = [(p[0] + p[1]) & m, p[1], 0, -p[0] & m]
+                while at + 32 <= len(data):
+                    v = [step(a, x) for a, x in zip(v, struct.unpack_from("<4Q", data, at))]
+                    at += 32
+                h = sum(turn(a, n) for a, n in zip(v, (1, 7, 12, 18))) & m
+                for a in v:
+                    h = ((h ^ step(0, a)) * p[0] + p[3]) & m
+            h = (h + len(data)) & m
+            while at + 8 <= len(data):
+                h = (turn(h ^ step(0, struct.unpack_from("<Q", data, at)[0]), 27) * p[0] + p[3]) & m
+                at += 8
+            if at + 4 <= len(data):
+                h = (turn(h ^ struct.unpack_from("<I", data, at)[0] * p[0] & m, 23) * p[1] + p[2]) & m
+                at += 4
+            for b in data[at:]:
+                h = turn(h ^ b * p[4] & m, 11) * p[0] & m
+            h = (h ^ h >> 33) * p[1] & m
+            h = (h ^ h >> 29) * p[2] & m
+            return f"{h ^ h >> 32:016x}"
+        self.assertEqual((xxh64(b""), xxh64(b"abc")), ("ef46db3751d8e999", "44bc2cf5ad770999"))  # published
+        f = self.ftp()
+        data = os.urandom(700001)
+        for n in [*range(70), 700001]:
+            self.assertEqual(self.put(f, "/dev_hdd0/packages/x", data[:n]), f"226 OK sum={xxh64(data[:n])}")
+        for at, n in ((0, 700001), (1, 262144), (262143, 5), (700001, 0), (123, 0)):
+            self.assertEqual(f.sendcmd(f"XSUM {at} {n} /dev_hdd0/packages/x"), f"200 {xxh64(data[at:at + n])}")
+        for bad in ("XSUM 1 700001 /dev_hdd0/packages/x", "XSUM 0 1 /dev_hdd0/packages", "XSUM 0 1", "XSUM", "XSUM 0 1 /dev_hdd0/../x"):
+            with self.assertRaises(ftplib.error_perm, msg=bad):
+                f.sendcmd(bad)
+
+        # From the PS3 to the PS3, in pieces.
+        self.assertEqual(f.sendcmd("XFROM /dev_hdd0/packages/x"), "200 700001")
+        self.assertEqual(f.sendcmd("XCOPY 0 300000 /dev_usb000/a copy"), f"200 300000 sum={xxh64(data[:300000])}")
+        self.assertEqual(f.sendcmd("XCOPY 250000 900000 /dev_usb000/a copy"), f"200 450001 sum={xxh64(data[250000:])}")
+        self.assertEqual((self.root / "dev_usb000/a copy").read_bytes(), data)
+        self.assertEqual(f.sendcmd("XCOPY 700001 10 /dev_usb000/a copy"), "200 0 sum=ef46db3751d8e999")
+        for bad in ("XCOPY 700002 1 /dev_usb000/a copy", "XCOPY 0 1 /dev_flash/vsh/x", "XCOPY 0 1 /dev_hdd0/packages/X", "XCOPY 0 1 /dev_hdd0/packages"):
+            with self.assertRaises(ftplib.error_perm, msg=bad):
+                f.sendcmd(bad)
+        self.assertEqual((self.root / "dev_hdd0/packages/x").read_bytes(), data)
+        with self.assertRaises(ftplib.error_perm):
+            f.sendcmd("XFROM /dev_hdd0/packages")
+        with self.assertRaises(ftplib.error_perm):
+            f.sendcmd("XCOPY 0 1 /dev_usb000/b")  # of nothing
+
+    def test_sizes(self):
+        f = self.ftp()
+        game = self.root / "dev_hdd0/game/G"
+        total = 0
+        for i in range(60):
+            d = game.joinpath(*(["d"] * (i % 7)), str(i))
+            d.mkdir(parents=True)
+            (d / "f").write_bytes(b"x" * i * 1000)
+            total += i * 1000
+        self.assertEqual(f.sendcmd("XSIZE /dev_hdd0/game/G"), f"200 {total} 60 66 whole")
+        game.joinpath(*(["d"] * 40)).mkdir(parents=True)
+        self.assertTrue(f.sendcmd("XSIZE /dev_hdd0/game/G").endswith(" part"))
+        self.assertEqual(f.sendcmd("XSIZE /dev_hdd0/packages"), "200 0 0 0 whole")
+        for bad in ("/", "/dev_hdd0/none"):
+            with self.assertRaises(ftplib.error_perm):
+                f.sendcmd(f"XSIZE {bad}")
+        self.assertEqual(f.sendcmd("NOOP"), "200 OK")
+
     def test_large_list_and_tree(self):
         f = self.ftp()
         d = self.root / "dev_hdd0/game/TEST00001/USRDIR"
@@ -186,7 +259,7 @@ class Helper(unittest.TestCase):
 
     def test_console(self):
         f = self.ftp()
-        self.assertEqual(f.getwelcome(), "220 PS3Upload helper 0.0.7")
+        self.assertEqual(f.getwelcome(), f"220 PS3Upload helper {VERSION}")
         self.assertEqual(f.sendcmd("XINFO"), "211 cpu=61 rsx=57 fan=38 mode=0 policy=1")
         f.sendcmd("XNOTE Hello there")
         f.sendcmd("XPOWER restart")
@@ -536,6 +609,97 @@ class Installs(Helper):
         return sorted(p.name for p in self.hdd("vsh/game_pkg").iterdir()) if self.hdd("vsh/game_pkg").exists() else []
 
     ID = "UP0001-TEST00001_00-0000000000000000"
+
+    def send(self, source, into="/dev_hdd0/packages", kind="upload", during=None, **options):
+        id = self.ask("POST", "/transfers", {"kind": kind, "console": self.c, "source": str(source), "into": into, "options": options})["id"]
+        if during:
+            during(id)
+        return self.until(id)
+
+    def test_a_wrong_byte_on_the_way(self):
+        data = os.urandom(3 << 20)
+        (self.t / "a").write_bytes(data)
+        (self.root / "spoil_the_network").touch()
+        j = self.send(self.t / "a")
+        self.assertEqual((j["status"], (self.root / "spoil_the_network").exists()), ("done", False), j)
+        self.assertEqual(self.hdd("packages/a").read_bytes(), data)
+        self.assertEqual([x.name for x in self.hdd("packages").iterdir()], ["a"])
+
+    def test_a_wrong_byte_on_the_drive(self):
+        data = os.urandom(3 << 20)
+        (self.t / "a").write_bytes(data)
+        (self.root / "spoil_the_drive").touch()
+        self.assertEqual(self.send(self.t / "a")["status"], "done")
+        self.assertNotEqual(self.hdd("packages/a").read_bytes(), data)  # only a full check finds it
+        (self.root / "spoil_the_drive").touch()
+        self.assertEqual(self.send(self.t / "a", verify=True)["status"], "done")
+        self.assertEqual(self.hdd("packages/a").read_bytes(), data)
+
+    def test_after_a_power_cut(self):
+        """Something in the middle of what was there is wrong: it goes on from the last right piece."""
+        size = 200 << 20
+        data = os.urandom(1 << 20) * (size >> 20)
+        (self.t / "a").write_bytes(data)
+
+        def spoil(id):
+            while self.until(id, ("queued", "running", "done"))["bytes_done"] < 120 << 20:
+                pass
+            self.ask("POST", f"/transfers/{id}/pause")
+            self.until(id, ("paused",))
+            part = next(self.hdd("packages").glob("a.ps3up*"))
+            self.had = part.stat().st_size
+            with open(part, "r+b") as f:
+                f.seek(self.had - 5000)
+                f.write(b"wrong")
+            self.ask("POST", f"/transfers/{id}/resume")
+            low = size
+            while True:
+                j = self.until(id, ("queued", "running", "done"))
+                if j["status"] == "done":
+                    break
+                if j["status"] == "running" and j["bytes_done"] > 0:
+                    low = min(low, j["bytes_done"])
+            self.low = low
+        self.assertEqual(self.send(self.t / "a", during=spoil)["status"], "done")
+        self.assertEqual(self.hdd("packages/a").read_bytes(), data)
+        self.assertGreater(self.low, self.had - (70 << 20))  # not from the start
+
+    def test_copies_on_the_ps3(self):
+        game = self.hdd("game/G")
+        files = {"PARAM.SFO": b"sfo", "USRDIR/big": os.urandom(20 << 20), "USRDIR/none": b"", "USRDIR/deep/x y": b"x" * 5000}
+        for name, body in files.items():
+            (game / name).parent.mkdir(parents=True, exist_ok=True)
+            (game / name).write_bytes(body)
+        usb = self.root / "dev_usb000"
+        same = lambda at: {str(p.relative_to(at)): p.read_bytes() for p in at.rglob("*") if p.is_file()} == files
+
+        def pause(id):
+            time.sleep(0.03)
+            self.ask("POST", f"/transfers/{id}/pause")
+            if self.until(id, ("paused", "done"))["status"] == "paused":
+                self.ask("POST", f"/transfers/{id}/resume")
+        j = self.send("/dev_hdd0/game/G", "/dev_usb000/games", "copy", during=pause, verify=True)
+        self.assertEqual((j["status"], j["kind"], j["dest"]), ("done", "copy", "/dev_usb000/games/G"), j)
+        self.assertTrue(same(usb / "games/G") and same(game))
+        self.assertEqual(self.ask("GET", f"/consoles/{self.c}/size?path=/dev_usb000/games"), {"bytes": sum(map(len, files.values())), "files": 4, "folders": 3, "whole": True})
+        # Moved, over what is there: the source goes only when all of it is right.
+        (self.root / "spoil_the_drive").touch()
+        j = self.send("/dev_hdd0/game/G", "/dev_usb000/games", "copy", moves=True)
+        self.assertEqual(j["status"], "failed", j)
+        self.assertTrue(same(game))
+        self.ask("POST", f"/transfers/{j['id']}/resume")
+        self.assertEqual(self.until(j["id"])["status"], "done")
+        self.assertTrue(same(usb / "games/G"))
+        self.assertFalse(game.exists())
+        # One file; into itself; what the PS3 needs.
+        (usb / "one").write_bytes(b"1")
+        self.assertEqual(self.send("/dev_usb000/one", "/dev_hdd0/packages", "copy", moves=True)["status"], "done")
+        self.assertEqual((self.hdd("packages/one").read_bytes(), (usb / "one").exists()), (b"1", False))
+        for source, into, options in (("/dev_usb000/games", "/dev_usb000/games/G", {}), ("/dev_usb000/games", "/dev_usb000", {}), ("/dev_usb000", "/dev_hdd0", {}),
+                                      ("/dev_usb000/games", "/dev_flash", {}), ("/dev_hdd0/home/00000001", "/dev_usb000", {"moves": True})):
+            with self.assertRaises(urllib.error.HTTPError, msg=(source, into)) as e:
+                self.send(source, into, "copy", **options)
+            e.exception.close()
 
     def test_run_a_plugin(self):
         mine = self.t / "mine.sprx"

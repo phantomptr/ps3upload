@@ -1,8 +1,10 @@
 import {
   ChevronRight,
+  CopyPlus,
   Download,
   File,
   Folder,
+  FolderInput,
   FolderOpen,
   FolderPlus,
   FolderTree,
@@ -10,13 +12,17 @@ import {
   Package,
   PackagePlus,
   Pencil,
+  Ruler,
   Trash2,
   Upload,
+  X,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Console, errorText, type RemoteEntry, type RemoteFolder } from "../api";
 import { isPackage, join, size, stamp } from "../format";
 import { FolderDialog } from "../FolderDialog";
+import { notify } from "../notices";
+import { PlaceDialog } from "../PlaceDialog";
 import { SendDialog } from "../SendDialog";
 import { t } from "../strings";
 import {
@@ -36,7 +42,8 @@ import {
 
 type Open =
   | { what: "send" | "folder" }
-  | { what: "rename" | "delete" | "copy"; entry: RemoteEntry };
+  | { what: "rename"; entry: RemoteEntry }
+  | { what: "delete" | "copy" | "place" | "move"; names: string[] };
 
 export function Files({
   console,
@@ -53,6 +60,8 @@ export function Files({
   const [problem, setProblem] = useState<string | null>(null);
   const [open, setOpen] = useState<Open | null>(null);
   const [started, setStarted] = useState<string | null>(null);
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
+  const [measured, setMeasured] = useState<Record<string, string>>({});
   const install = useAction();
   const latest = useRef(0);
 
@@ -73,6 +82,8 @@ export function Files({
   useEffect(() => {
     setFolder(null);
     setProblem(null);
+    setChosen(new Set());
+    setMeasured({});
     void load();
   }, [load]);
 
@@ -80,8 +91,32 @@ export function Files({
   const close = () => setOpen(null);
   const changed = () => {
     close();
+    setChosen(new Set());
     void load();
   };
+  const picked = (folder?.entries ?? []).filter((e) => chosen.has(e.name));
+  const names = picked.map((e) => e.name);
+  const toggle = (name: string) => {
+    const next = new Set(chosen);
+    if (!next.delete(name)) next.add(name);
+    setChosen(next);
+  };
+  const measure = (name: string) =>
+    install.run(async () => {
+      setMeasured((all) => ({ ...all, [name]: "…" }));
+      try {
+        const { bytes, files, folders, whole } = await api.measure(console.id, join(path, name));
+        setMeasured((all) => ({ ...all, [name]: `${whole ? "" : "≥ "}${size(bytes)}` }));
+        notify({
+          tone: "info",
+          title: t("size_of", { name, size: size(bytes) }),
+          body: whole ? t("size_more", { files, folders }) : t("size_part"),
+        });
+      } catch (e) {
+        setMeasured(({ [name]: _, ...rest }) => rest);
+        throw e;
+      }
+    });
 
   return (
     <Page
@@ -157,18 +192,29 @@ export function Files({
             return (
               <li
                 key={entry.name}
-                className="card flex items-center gap-1 pr-2 hover:bg-(--float)"
+                className={`card flex items-center gap-1 pr-2 hover:bg-(--float) ${chosen.has(entry.name) ? "border-(--color-accent)/60!" : ""}`}
               >
+                {path !== "/" && (
+                  <label className="grid min-h-12 w-10 shrink-0 cursor-pointer place-items-center ps-2">
+                    <input
+                      type="checkbox"
+                      aria-label={t("choose_entry", { name: entry.name })}
+                      className="size-4 accent-(--color-accent-solid)"
+                      checked={chosen.has(entry.name)}
+                      onChange={() => toggle(entry.name)}
+                    />
+                  </label>
+                )}
                 {entry.dir ? (
                   <button
                     type="button"
-                    className="flex min-h-12 min-w-0 flex-1 items-center gap-3 px-4 text-left"
+                    className="flex min-h-12 min-w-0 flex-1 items-center gap-3 px-2 text-left"
                     onClick={() => onPath(full)}
                   >
-                    <Info entry={entry} root={path === "/"} />
+                    <Info entry={entry} root={path === "/"} measured={measured[entry.name]} />
                   </button>
                 ) : (
-                  <div className="flex min-h-12 min-w-0 flex-1 items-center gap-3 px-4">
+                  <div className="flex min-h-12 min-w-0 flex-1 items-center gap-3 px-2">
                     <Info entry={entry} root={false} />
                   </div>
                 )}
@@ -191,15 +237,18 @@ export function Files({
                   <Menu
                     label={t("more_for", { name: entry.name })}
                     items={[
-                      { label: t("copy_here"), icon: Download, onClick: () => setOpen({ what: "copy", entry }) },
+                      { label: t("copy_here"), icon: Download, onClick: () => setOpen({ what: "copy", names: [entry.name] }) },
+                      { label: t("copy_to"), icon: CopyPlus, onClick: () => setOpen({ what: "place", names: [entry.name] }) },
+                      ...(entry.dir ? [{ label: t("show_size"), icon: Ruler, onClick: () => void measure(entry.name) }] : []),
                       ...(entry.can_change
                         ? [
+                            { label: t("move_to"), icon: FolderInput, onClick: () => setOpen({ what: "move", names: [entry.name] }) },
                             { label: t("rename"), icon: Pencil, onClick: () => setOpen({ what: "rename", entry }) },
                             {
                               label: t("delete"),
                               icon: Trash2,
                               danger: true,
-                              onClick: () => setOpen({ what: "delete", entry }),
+                              onClick: () => setOpen({ what: "delete", names: [entry.name] }),
                             },
                           ]
                         : []),
@@ -240,12 +289,22 @@ export function Files({
       )}
       {open?.what === "delete" && (
         <Confirm
-          title={t("delete_ask", { name: open.entry.name })}
-          body={t(open.entry.dir ? "delete_folder_body" : "delete_file_body")}
+          title={open.names.length > 1 ? t("delete_many", { count: open.names.length }) : t("delete_ask", { name: open.names[0]! })}
+          body={t(
+            open.names.length > 1
+              ? "delete_many_body"
+              : folder?.entries.find((e) => e.name === open.names[0])?.dir
+                ? "delete_folder_body"
+                : "delete_file_body",
+          )}
           yes={t("delete")}
           onYes={async () => {
-            await api.remove(console.id, join(path, open.entry.name));
-            await load();
+            try {
+              for (const name of open.names) await api.remove(console.id, join(path, name));
+            } finally {
+              setChosen(new Set());
+              await load();
+            }
           }}
           onClose={close}
         />
@@ -254,15 +313,52 @@ export function Files({
         <FolderDialog
           onClose={close}
           onFolder={async (into) => {
-            await api.fetch(console.id, join(path, open.entry.name), into);
+            for (const name of open.names) await api.fetch(console.id, join(path, name), into);
             onSent();
           }}
         />
+      )}
+      {(open?.what === "place" || open?.what === "move") && (
+        <PlaceDialog
+          console={console.id}
+          paths={open.names.map((name) => join(path, name))}
+          moves={open.what === "move"}
+          onClose={close}
+          onStarted={onSent}
+          onMoved={changed}
+        />
+      )}
+      {names.length > 0 && (
+        <div className="glass-float sticky bottom-4 z-30 mx-auto flex max-w-full flex-wrap items-center justify-center gap-1 rounded-[1.5rem] p-1.5 max-md:bottom-24">
+          <span className="px-3 text-sm font-medium whitespace-nowrap tabular-nums max-md:px-2">{t("chosen", { count: names.length })}</span>
+          <Button look="quiet" className="max-md:px-3!" icon={<Download size={16} />} onClick={() => setOpen({ what: "copy", names })}>
+            <Words>{t("copy_here")}</Words>
+          </Button>
+          <Button look="quiet" className="max-md:px-3!" icon={<CopyPlus size={16} />} onClick={() => setOpen({ what: "place", names })}>
+            <Words>{t("copy_to")}</Words>
+          </Button>
+          {picked.every((e) => e.can_change) && (
+            <>
+              <Button look="quiet" className="max-md:px-3!" icon={<FolderInput size={16} />} onClick={() => setOpen({ what: "move", names })}>
+                <Words>{t("move_to")}</Words>
+              </Button>
+              <Button look="danger" className="max-md:px-3!" icon={<Trash2 size={16} />} onClick={() => setOpen({ what: "delete", names })}>
+                <Words>{t("delete")}</Words>
+              </Button>
+            </>
+          )}
+          <IconButton label={t("choose_none")} onClick={() => setChosen(new Set())}>
+            <X size={17} />
+          </IconButton>
+        </div>
       )}
       </div>
     </Page>
   );
 }
+
+/** On a phone only the icon shows. */
+const Words = ({ children }: { children: string }) => <span className="max-md:sr-only">{children}</span>;
 
 function Crumb({ label, last, onClick }: { label: string; last: boolean; onClick: () => void }) {
   return (
@@ -277,7 +373,7 @@ function Crumb({ label, last, onClick }: { label: string; last: boolean; onClick
   );
 }
 
-function Info({ entry, root }: { entry: RemoteEntry; root: boolean }) {
+function Info({ entry, root, measured }: { entry: RemoteEntry; root: boolean; measured?: string }) {
   const Icon = root ? HardDrive : entry.dir ? Folder : isPackage(entry.name) ? Package : File;
   return (
     <>
@@ -295,7 +391,9 @@ function Info({ entry, root }: { entry: RemoteEntry; root: boolean }) {
       <span className="w-20 shrink-0 text-right text-xs text-(--muted) tabular-nums">
         {root
           ? entry.size > 0 && t("free", { size: size(entry.size) })
-          : !entry.dir && size(entry.size)}
+          : entry.dir
+            ? measured
+            : size(entry.size)}
       </span>
     </>
   );

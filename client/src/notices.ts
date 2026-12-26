@@ -80,6 +80,8 @@ const watch = (tell: () => void) => {
 export const useNotices = () => useSyncExternalStore(watch, () => kept);
 export const useToasts = () => useSyncExternalStore(watch, () => shown);
 
+const DONE = { upload: "note_sent", download: "note_copied", copy: "note_copied_there" } as const;
+
 /** What to say about transfers that ended since the last look; `before` is what they were then. */
 export function ended(before: Map<string, Transfer["status"]>, now: Transfer[], consoles: Console[]) {
   return now
@@ -91,7 +93,7 @@ export function ended(before: Map<string, Transfer["status"]>, now: Transfer[], 
       const name = baseName(j.source);
       const place = consoles.length > 1 ? consoles.find((c) => c.id === j.console)?.name : undefined;
       const good = j.status === "done";
-      const title = t(good ? (j.kind === "upload" ? "note_sent" : "note_copied") : "note_failed", { name });
+      const title = t(good ? DONE[j.kind] : "note_failed", { name });
       const body = [place, j.message].filter(Boolean).join(": ") || undefined;
       return { tone: good ? "good" : "bad", title, body, to: "activity" } as const;
     });

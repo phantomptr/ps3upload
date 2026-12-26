@@ -11,7 +11,9 @@
  * Commands of our own: XINFO, XNOTE <text>, XPOWER restart|off, XPLAY start|stop (the plugin for the
  * controller, sent as PLAY before), XRUN start|stop (somebody's own plugin, sent as RUN before),
  * XBOOT on|off|ask (start the loader with the PS3), XFAN auto|60|65|70|75 (degrees), XINSTALL <package on the PS3>,
- * XLOADER (when the loader's file was renewed, the new one takes its place). */
+ * XLOADER (when the loader's file was renewed, the new one takes its place), XSUM <from> <length> <file> (what the drive
+ * gives, added up: see sum.h), XSIZE <folder> (bytes, files and folders in it), XFROM <file> and then XCOPY <at> <length>
+ * <new file> (a piece of it, from the PS3 to the PS3). The answer to STOR has the sum of what was written. */
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -34,9 +36,10 @@
 #include "cobra.h"
 #include "menu.h"
 #include "same.h"
+#include "sum.h"
 
 #ifndef VERSION /* the tests build an old one */
-#define VERSION "0.0.7"
+#define VERSION "0.0.8"
 #endif
 
 SYS_MODULE_INFO(ps3upload_helper, 0, 0, 1);
@@ -68,6 +71,7 @@ typedef struct {
 	u64 rest;
 	int in, renaming;
 	char line[LINE_SIZE], cwd[PATH_SIZE], path[PATH_SIZE], from[PATH_SIZE], reply[LINE_SIZE + 64];
+	char source[PATH_SIZE];   /* of XCOPY */
 	u8 *block;                /* DATA_SIZE bytes, while the session lasts */
 } session;
 
@@ -317,8 +321,11 @@ static void do_stor(session *c)
 	s32 fd, r;
 	u32 have = 0;
 	int ended = 0;
+	sum_state sum;
+	char text[17];
 
 	c->rest = 0;
+	sum_begin(&sum);
 	if (!may_change(c->path)) {
 		say(c, "550 The PS3 needs this place, or it cannot be written");
 		return;
@@ -357,6 +364,7 @@ static void do_stor(session *c)
 			r = sysLv2FsWrite(fd, c->block, have, &wrote);
 			if (r != 0 || wrote != have)
 				problem = "452 The drive is full or did not take it";
+			sum_add(&sum, c->block, have);
 			have = 0;
 		}
 	}
@@ -366,7 +374,10 @@ static void do_stor(session *c)
 	if (sysLv2FsClose(fd) != 0 && !problem)
 		problem = "451 The file could not be finished";
 	sysLv2FsChmod(c->path, 0777);
-	say(c, "%s", problem ? problem : "226 OK");
+	if (problem)
+		say(c, "%s", problem);
+	else
+		say(c, "226 OK sum=%s", sum_text(sum_end(&sum), text));
 }
 
 static void do_retr(session *c)
@@ -401,6 +412,125 @@ static void do_retr(session *c)
 	say(c, r == 0 ? "226 OK" : "426 It could not be sent to the end");
 }
 
+/* A 64-bit number as text: the XMB's snprintf takes such numbers only among its first arguments. */
+static const char *number(u64 v, char *out)
+{
+	out += 21;
+	*--out = 0;
+	do
+		*--out = '0' + v % 10;
+	while (v /= 10);
+	return out;
+}
+
+/* The number at the start of *text, which goes on after it and one space. */
+static u64 take_number(char **text)
+{
+	u64 v = 0;
+
+	while (**text >= '0' && **text <= '9')
+		v = v * 10 + (*(*text)++ - '0');
+	if (**text == ' ')
+		(*text)++;
+	return v;
+}
+
+/* Reads up to `length` bytes of `fd` from `at` on, adds them up, and writes them to `to` when that is a file.
+ * Answers how many there were; *r is not 0 after an error. */
+static u64 go_through(session *c, s32 fd, s32 to, u64 at, u64 length, sum_state *sum, s32 *r)
+{
+	u64 pos, n, wrote, done = 0;
+
+	*r = sysLv2FsLSeek64(fd, at, 0, &pos);
+	while (*r == 0 && done < length) {
+		n = 0;
+		*r = sysLv2FsRead(fd, c->block, length - done < DATA_SIZE ? length - done : DATA_SIZE, &n);
+		if (*r != 0 || n == 0)
+			break;
+		sum_add(sum, c->block, n);
+		if (to >= 0) {
+			wrote = 0;
+			*r = sysLv2FsWrite(to, c->block, n, &wrote);
+			if (*r == 0 && wrote != n)
+				*r = -1; /* no room */
+		}
+		done += n;
+		if (vshPluginShouldStop(&listener) || vshPluginShouldStop(&c->thread))
+			*r = -1;
+	}
+	return done;
+}
+
+static void do_sum(session *c, u64 at, u64 length)
+{
+	sum_state sum;
+	char text[17];
+	s32 fd, r;
+	u64 n;
+
+	sum_begin(&sum);
+	r = is_dir(c->path) ? -1 : sysLv2FsOpen(c->path, SYS_O_RDONLY, &fd, 0, NULL, 0);
+	if (r == 0) {
+		n = go_through(c, fd, -1, at, length, &sum, &r);
+		sysLv2FsClose(fd);
+		if (r == 0 && n != length) {
+			say(c, "554 There is less of this file here than that");
+			return;
+		}
+	}
+	if (r != 0)
+		say(c, "550 This file cannot be read (0x%08x)", (u32)r);
+	else
+		say(c, "200 %s", sum_text(sum_end(&sum), text));
+}
+
+/* A piece of c->source. The file is exactly at + this piece long afterwards. */
+static void do_copy(session *c, u64 at, u64 length)
+{
+	sum_state sum;
+	sysFSStat st;
+	char text[17], digits[24];
+	s32 from, to, r;
+	u64 n, pos = 0;
+
+	sum_begin(&sum);
+	if (!may_change(c->path) || is_dir(c->path)) {
+		say(c, "550 The PS3 needs this place, or it cannot be written");
+		return;
+	}
+	if (!c->source[0] || strcasecmp(c->source, c->path) == 0) {
+		say(c, "503 A copy of what?");
+		return;
+	}
+	if (at > 0 && (sysLv2FsStat(c->path, &st) != 0 || (u64)st.st_size < at)) {
+		say(c, "554 There is less of this file here than that");
+		return;
+	}
+	r = sysLv2FsOpen(c->source, SYS_O_RDONLY, &from, 0, NULL, 0);
+	if (r != 0) {
+		say(c, "550 This file cannot be read (0x%08x)", (u32)r);
+		return;
+	}
+	r = sysLv2FsOpen(c->path, SYS_O_WRONLY | SYS_O_CREAT | (at ? 0 : SYS_O_TRUNC), &to, 0666, NULL, 0);
+	if (r != 0) {
+		sysLv2FsClose(from);
+		say(c, "550 This file cannot be written (0x%08x)", (u32)r);
+		return;
+	}
+	if (at > 0 && ((r = sysLv2FsFtruncate(to, at)) != 0 || (r = sysLv2FsLSeek64(to, at, 0, &pos)) != 0 || pos != at))
+		n = 0, r = r ? r : -1;
+	else
+		n = go_through(c, from, to, at, length, &sum, &r);
+	sysLv2FsClose(from);
+	if (sysLv2FsClose(to) != 0 && r == 0)
+		r = -1;
+	sysLv2FsChmod(c->path, 0777);
+	if (r != 0)
+		say(c, "452 The drive is full or did not take it (0x%08x)", (u32)r);
+	else
+		say(c, "200 %s sum=%s", number(n, digits), sum_text(sum_end(&sum), text));
+}
+
 /* Seconds since 1970 as YYYYMMDDHHMMSS (days to date: Howard Hinnant's civil_from_days). */
 static void stamp(u64 seconds, char *out, u32 size)
 {
@@ -411,17 +541,6 @@ static void stamp(u64 seconds, char *out, u32 size)
 	u32 d = doy - (153 * mp + 2) / 5 + 1, m = mp < 10 ? mp + 3 : mp - 9;
 
 	snprintf(out, size, "%04u%02u%02u%02u%02u%02u", yoe + era * 400 + (m <= 2), m, d, day / 3600, day / 60 % 60, day % 60);
-}
-
-/* A 64-bit number as text: the XMB's snprintf takes such numbers only among its first arguments. */
-static const char *number(u64 v, char *out)
-{
-	out += 21;
-	*--out = 0;
-	do
-		*--out = '0' + v % 10;
-	while (v /= 10);
-	return out;
 }
 
 static u64 free_space(const char *drive)
@@ -483,6 +602,61 @@ static void do_mlsd(session *c)
 	if (!broken && used > 0)
 		broken = send_all(c, c->data, c->block, used) != 0;
 	say(c, broken ? "426 The list could not be sent" : "226 OK");
+}
+
+/* What is in the folder in c->path. One open list for each level; the numbers of files and folders fit 32 bits. */
+static void do_size(session *c)
+{
+	s32 lists[MAX_DEPTH];
+	sysFSDirent entry;
+	sysFSStat st;
+	u64 bytes = 0, read;
+	u32 files = 0, folders = 0, n;
+	int depth = 0, whole = 1;
+	char digits[24];
+
+	if (!is_dir(c->path) || strcmp(c->path, "/") == 0 || sysLv2FsOpenDir(c->path, &lists[0]) != 0) {
+		say(c, "550 This folder cannot be read");
+		return;
+	}
+	while (depth >= 0) {
+		read = 0;
+		if (sysLv2FsReadDir(lists[depth], &entry, &read) != 0 || read == 0) {
+			sysLv2FsCloseDir(lists[depth]);
+			if (--depth >= 0)
+				*strrchr(c->path, '/') = 0;
+			continue;
+		}
+		if (!strcmp(entry.d_name, ".") || !strcmp(entry.d_name, ".."))
+			continue;
+		n = strlen(c->path);
+		if (n + 1 + strlen(entry.d_name) >= PATH_SIZE) {
+			whole = 0;
+			continue;
+		}
+		c->path[n] = '/';
+		strcpy(c->path + n + 1, entry.d_name);
+		if (sysLv2FsStat(c->path, &st) != 0) {
+			whole = 0;
+		} else if ((st.st_mode & 0170000) != MODE_DIR) {
+			bytes += st.st_size;
+			files++;
+		} else {
+			folders++;
+			if (depth + 1 < MAX_DEPTH && sysLv2FsOpenDir(c->path, &lists[depth + 1]) == 0) {
+				depth++;
+				continue; /* the path stays: it is the folder that is read now */
+			}
+			whole = 0;
+		}
+		c->path[n] = 0;
+		if (vshPluginShouldStop(&listener) || vshPluginShouldStop(&c->thread)) {
+			whole = 0;
+			while (depth >= 0)
+				sysLv2FsCloseDir(lists[depth--]);
+		}
+	}
+	say(c, "200 %s %u %u %s", number(bytes, digits), files, folders, whole ? "whole" : "part");
 }
 
 /* Deletes what is in the folder in c->path, and the folder. Goes down by adding to the path and back
@@ -810,6 +984,16 @@ static int command(session *c)
 		change_end();
 	} else if (IS("XBOOT")) {
 		do_boot(c, rest);
+	} else if (IS("XSUM") || IS("XCOPY")) {
+		int copy = IS("XCOPY");
+		u64 at = take_number(&rest), length = take_number(&rest);
+
+		if (!*rest || resolve(c, rest) != 0)
+			say(c, "553 This is not a path the PS3 can use");
+		else if (copy)
+			do_copy(c, at, length);
+		else
+			do_sum(c, at, length);
 	} else if (!*rest) {
 		say(c, "500 What?");
 	} else if (resolve(c, rest) != 0) {
@@ -830,6 +1014,18 @@ static int command(session *c)
 			say(c, "550 This is not a file");
 	} else if (IS("XINSTALL")) {
 		do_install(c);
+	} else if (IS("XSIZE")) {
+		do_size(c);
+	} else if (IS("XFROM")) {
+		sysFSStat st;
+		char digits[24];
+
+		c->source[0] = 0;
+		if (sysLv2FsStat(c->path, &st) == 0 && (st.st_mode & 0170000) != MODE_DIR) {
+			strcpy(c->source, c->path);
+			say(c, "200 %s", number(st.st_size, digits));
+		} else
+			say(c, "550 This is not a file");
 	} else if (IS("STOR")) {
 		do_stor(c);
 	} else if (IS("RETR")) {

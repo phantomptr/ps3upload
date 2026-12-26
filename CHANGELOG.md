@@ -9,7 +9,8 @@ What's new in PS3Upload, written for humans.
 The first version. So far it was tried on one real PS3 with custom firmware: opening it, updating it over the network,
 sending files and copying them back, installing a package, the games list, temperatures, the fan target, seeing and
 controlling the menu, and Remote Play in the menu. **Not tried yet: PS3HEN, games in Remote Play, backing up saves and
-putting them back, starting with the PS3, copying a disc game's folder, and the phone apps with a real PS3.**
+putting them back, starting with the PS3, copying a disc game's folder, copying from one drive of the PS3 to another, and
+the phone apps with a real PS3.**
 
 - Send files and folders to a jailbroken PS3 over the network, pause them and go on later, and copy files back.
 - Install packages from the computer: the game is unpacked while it is sent.
@@ -17,6 +18,11 @@ putting them back, starting with the PS3, copying a disc game's folder, and the 
   is and can stop it, and PS3Upload asks before it replaces a game that is there. Updates and add-ons in the folder can
   be chosen along with it. A game whose program only starts from a disc needs a package that replaces the program.
 - See the games and saves on the PS3; back saves up and put them back. The save that was there is kept.
+- Every file is checked as it arrives, and again on the PS3's drive if you ask. After a power cut or a broken connection
+  a transfer goes on from the last part that is right.
+- Copy or move files and games on the PS3 itself, for example to a USB drive: that does not go over the network. Before
+  an original is deleted, the copy is compared with it. Select several files at once.
+- See how much room each game takes, and put the largest or newest first.
 - Browse the PS3's drives, see temperatures and free space, restart the PS3 or turn it off.
 - Let the fan keep the PS3 below 60, 65, 70 or 75 degrees (custom firmware with a recent Cobra).
 - Control the PS3 from the computer and see its menu here.

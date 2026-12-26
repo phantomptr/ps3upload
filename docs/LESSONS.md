@@ -9,7 +9,9 @@ Asked on 2026-12-24: PS4Upload, PS5Upload, NS2Upload, AVA1 and Console-TestBed.
 | Look at the console again on every resume; finished files may be gone | `transfer.rs`, `order` |
 | Start a file over when its source changed (size **or** time), never join two halves | `send_file` |
 | After a break, a new temporary name for every try | `pick_up` |
-| After a break compare much more than the last 1 MiB: FTP cannot say what reached the drive | `TAIL_BROKEN` |
+| After a break compare much more than the last 1 MiB: FTP cannot say what reached the drive. Our helper (0.0.8) adds up its own drive, so 512 MiB are compared in seconds, and a wrong piece costs only what comes after it | `right_up_to` |
+| A wrong byte in the middle of a file of the right size stayed there unnoticed: the answer to `STOR` has the sum of what was written | `send_bytes`, `ps3/common/sum.h` |
+| Delete an original only after its copy was read back and compared | `copy.rs` |
 | A lost answer to the rename does not say whether it happened: look | `Part::complete` |
 | Treat a lost connection as normal; give up after a time without progress, at once only if the PS3 never answered | `PATIENCE`, `FIRST_TRIES` |
 | A refused install must not send the package again | test `a_refused_install_does_not_send_again` |
@@ -30,8 +32,6 @@ Asked on 2026-12-24: PS4Upload, PS5Upload, NS2Upload, AVA1 and Console-TestBed.
 - Check an install by its result (`/dev_hdd0/game/<title>` and its size), not only by the answer.
 - A new folder could be sent under a temporary name and renamed once, so a half game never has its
   real name.
-- The app says when there is a newer release (`update.ts`); it does not install it by itself. That needs a signing key
-  that the owner makes and keeps, from the first release on.
 - **A helper of our own with AVA1**: only if webMAN is too slow or fragile. First measure BLAKE3 +
   ChaCha20-Poly1305 in plain C on the PS3; then run AVA1's vectors on a big-endian machine. Nobody
   has built it for one.
@@ -61,3 +61,19 @@ Asked on 2026-12-24: PS4Upload, PS5Upload, NS2Upload, AVA1 and Console-TestBed.
 - Installing PS3Upload.pkg again with its new icon and PIC1.PNG: works; the new pictures were there at once.
 - From a second review, also changed: the helper stays loaded while the menu may still call it back or reads the path of a
   package; one change of plugins at a time; memory is left for a game; a loader's file is forced onto the drive.
+
+## From the first look at the phone apps (2026-12-26, iPhone, iPad and Android in a simulator and an emulator)
+
+- Tell `VideoDecoder` the size of the picture: Android takes 1280 x 720 when it is not told, and a picture of 480 x 272 then
+  sits in the corner of that (`avcConfig`).
+- An iPhone puts a cross of its own over an element in full screen, right where L1 and L2 are: there the page fills its
+  window itself.
+- `position: relative` and `fixed` on one element: the browser takes one of them, and it was the wrong one. Seen only where
+  there is no full screen of the browser.
+- A phone closes an app in the middle of Remote Play. The PS3 then lets nobody in: the engine keeps what it needs to end
+  that session (`remote-play.json`).
+- In a debug build the page is read from the computer's drive, which a phone does not have:
+  `CARGO_PROFILE_DEV_DEBUG_ASSERTIONS=false npx tauri android build --debug --apk --target aarch64`.
+- `tauri ios build` wants the simulator of exactly Xcode's version. Without it: build the library with cargo for
+  `aarch64-apple-ios-sim`, copy it to `gen/apple/Externals/arm64/debug/libapp.a`, take the `preBuildScripts` out of a copy
+  of `project.yml`, then xcodegen and xcodebuild.

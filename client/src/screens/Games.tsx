@@ -1,5 +1,6 @@
 import {
   Copy,
+  CopyPlus,
   Download,
   FolderOpen,
   FolderTree,
@@ -15,10 +16,11 @@ import {
 import { useDeferredValue, useEffect, useState } from "react";
 import { api, type Console, type Game } from "../api";
 import { FolderDialog } from "../FolderDialog";
-import { stamp } from "../format";
-import { find, type GameGroup, groupOf, useGames } from "../library";
+import { size, stamp } from "../format";
+import { find, type GameGroup, groupOf, useGames, useSizes } from "../library";
 import { asked, go } from "../nav";
 import { notify } from "../notices";
+import { PlaceDialog } from "../PlaceDialog";
 import { t } from "../strings";
 import { Button, Chip, Confirm, Empty, IconButton, Menu, Notice, Page, Skeletons, Spinner } from "../ui";
 
@@ -45,6 +47,9 @@ export function Picture({ src, cover = false }: { src: string; cover?: boolean }
 }
 
 const LOOK = "ps3upload.games.look";
+const SORT = "ps3upload.games.sort";
+const SORTS = ["name", "size", "date"] as const;
+type Sort = (typeof SORTS)[number];
 type Filter = "all" | GameGroup;
 const FILTERS = [
   ["all", "games_all"],
@@ -66,7 +71,9 @@ export function Games({
   const [search, setSearch] = useState(() => asked("q") ?? "");
   const [filter, setFilter] = useState<Filter>("all");
   const [grid, setGrid] = useState(() => localStorage.getItem(LOOK) !== "list");
-  const [open, setOpen] = useState<{ what: "copy" | "delete"; game: Game } | null>(null);
+  const [open, setOpen] = useState<{ what: "copy" | "place" | "delete"; game: Game } | null>(null);
+  const sizeOf = useSizes(console.id, games);
+  const [sort, setSort] = useState<Sort>(() => SORTS.find((s) => s === localStorage.getItem(SORT)) ?? "name");
   // Chosen in the search window while this screen is open.
   useEffect(() => {
     const changed = () => {
@@ -79,7 +86,14 @@ export function Games({
 
   const found = find(games ?? [], useDeferredValue(search));
   const of = (f: Filter) => (f === "all" ? found : found.filter((g) => groupOf(g) === f));
-  const shown = of(filter);
+  // By name is how they come.
+  const shown =
+    sort === "name"
+      ? of(filter)
+      : of(filter).toSorted((a, b) =>
+          sort === "size" ? (sizeOf(b) ?? -1) - (sizeOf(a) ?? -1) : b.modified.localeCompare(a.modified),
+        );
+  const total = shown.reduce((sum, g) => sum + (sizeOf(g) ?? Number.NaN), 0);
   const look = (next: boolean) => {
     setGrid(next);
     localStorage.setItem(LOOK, next ? "grid" : "list");
@@ -90,6 +104,7 @@ export function Games({
       label={t("more_for", { name: g.title })}
       items={[
         { label: t("copy_here"), icon: Download, onClick: () => setOpen({ what: "copy", game: g }) },
+        { label: t("copy_to"), icon: CopyPlus, onClick: () => setOpen({ what: "place", game: g }) },
         { label: t("games_folder"), icon: FolderTree, onClick: () => openFolder(g.path) },
         {
           label: t("games_copy_id"),
@@ -104,7 +119,10 @@ export function Games({
       ]}
     />
   );
-  const facts = (g: Game) => [g.id, g.version && `v${g.version}`].filter(Boolean).join(" · ");
+  const facts = (g: Game) => {
+    const bytes = sizeOf(g);
+    return [g.id, g.version && `v${g.version}`, bytes !== undefined && size(bytes)].filter(Boolean).join(" · ");
+  };
 
   return (
     <Page
@@ -144,6 +162,23 @@ export function Games({
             ))}
           </div>
           <div className="ms-auto flex items-center gap-1">
+            {total > 0 && <span className="me-2 text-xs whitespace-nowrap text-(--muted) tabular-nums">{t("games_total", { size: size(total) })}</span>}
+            <select
+              className="field me-1 w-auto! rounded-full! py-1!"
+              aria-label={t("games_sort")}
+              value={sort}
+              onChange={(e) => {
+                const next = e.target.value as Sort;
+                setSort(next);
+                localStorage.setItem(SORT, next);
+              }}
+            >
+              {SORTS.map((s) => (
+                <option key={s} value={s}>
+                  {t(`games_by_${s}`)}
+                </option>
+              ))}
+            </select>
             <IconButton label={t("games_again")} disabled={reading} onClick={() => void load()}>
               {reading ? <Spinner /> : <RefreshCw size={17} />}
             </IconButton>
@@ -244,6 +279,16 @@ export function Games({
             await api.fetch(console.id, open.game.path, into);
             onSent();
           }}
+        />
+      )}
+      {open?.what === "place" && (
+        <PlaceDialog
+          console={console.id}
+          paths={[open.game.path]}
+          moves={false}
+          onClose={() => setOpen(null)}
+          onStarted={onSent}
+          onMoved={() => setOpen(null)}
         />
       )}
       {open?.what === "delete" && (

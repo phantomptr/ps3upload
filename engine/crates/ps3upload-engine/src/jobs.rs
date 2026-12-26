@@ -20,6 +20,8 @@ use crate::{inbox, library, log};
 pub enum Kind {
     Upload,
     Download,
+    /// From the PS3 to the PS3: another drive or folder.
+    Copy,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -57,6 +59,8 @@ pub struct Options {
     pub verify: bool,
     /// Start installing the package once it is there (one `.pkg` file).
     pub install: bool,
+    /// A copy on the PS3: what was copied goes away once all of it is there.
+    pub moves: bool,
 }
 
 /// The unfinished file on the other side.
