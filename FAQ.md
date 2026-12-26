@@ -113,3 +113,9 @@ On the PS3 there is nothing to do: the app brings what runs there up to date by 
 Open **Bug Report** in the app, press **Save a bug report** and add the file to an
 [issue](https://github.com/phantomptr/ps3upload/issues/new/choose). Or ask on the
 [UndefinedLab Discord](https://discord.gg/fzK3xddtrM).
+
+## I found a security problem. Where do I report it?
+
+Privately, please: **[Report a vulnerability](https://github.com/phantomptr/ps3upload/security/advisories/new)** on GitHub.
+Only you and the maintainer can read it. Not in a public issue and not on Discord. What to write, and what happens next:
+[SECURITY.md](https://github.com/phantomptr/ps3upload/blob/main/SECURITY.md).

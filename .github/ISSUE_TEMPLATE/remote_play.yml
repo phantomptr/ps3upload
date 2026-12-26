@@ -5,6 +5,8 @@ body:
   - type: markdown
     attributes:
       value: |
+        **Found a security problem?** Not here, this is public: [report it privately](https://github.com/phantomptr/ps3upload/security/advisories/new).
+
         Playing from the computer is new and not tried on many PS3s yet, so every report helps.
 
         Please add **the bug report file** (best), or **a screenshot or log lines**, and your **PS3Upload version**, so we can look into it. A report without these is **closed automatically** with a note on what to add, and **reopens by itself** once you add them in a comment. Make the file right after it failed.

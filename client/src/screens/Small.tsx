@@ -1,4 +1,4 @@
-import { Bug, CircleHelp, Download, Palette, Plug, RefreshCw, Settings as Gear } from "lucide-react";
+import { Bug, CircleHelp, Download, Palette, Plug, RefreshCw, Settings as Gear, ShieldAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, type Update } from "../api";
 import { place } from "../format";
@@ -15,27 +15,35 @@ export function BugReport() {
   const report = useAction();
   return (
     <Page icon={Bug} title={t("nav_bug_report")} about={t("report_about")}>
-      <Card icon={Bug} title={t("report_title")}>
-        <p className="mb-4 max-w-3xl text-(--muted)">{t("report_body")}</p>
-        <Button
-          look="primary"
-          busy={report.busy}
-          onClick={() => report.run(async () => setSaved((await api.report()).path))}
-        >
-          {t("report_save")}
-        </Button>
-        <p role="status" className="mt-3 break-words">
-          {saved && (
-            <>
-              {t("report_saved", { path: place(saved) })}{" "}
-              <a className={LINK} href={`${RELEASES.replace("releases", "issues")}`} target="_blank" rel="noreferrer">
-                {t("report_where")}
-              </a>
-            </>
-          )}
-        </p>
-        <ActionError text={report.error} />
-      </Card>
+      <div className="flex flex-col gap-5">
+        <Card icon={Bug} title={t("report_title")}>
+          <p className="mb-4 max-w-3xl text-(--muted)">{t("report_body")}</p>
+          <Button
+            look="primary"
+            busy={report.busy}
+            onClick={() => report.run(async () => setSaved((await api.report()).path))}
+          >
+            {t("report_save")}
+          </Button>
+          <p role="status" className="mt-3 break-words">
+            {saved && (
+              <>
+                {t("report_saved", { path: place(saved) })}{" "}
+                <a className={LINK} href={`${RELEASES.replace("releases", "issues")}`} target="_blank" rel="noreferrer">
+                  {t("report_where")}
+                </a>
+              </>
+            )}
+          </p>
+          <ActionError text={report.error} />
+        </Card>
+        <Card icon={ShieldAlert} title={t("security_title")}>
+          <p className="mb-4 max-w-3xl text-(--muted)">{t("security_body")}</p>
+          <a className={LINK} href={RELEASES.replace("releases", "security/advisories/new")} target="_blank" rel="noreferrer">
+            {t("security_go")}
+          </a>
+        </Card>
+      </div>
     </Page>
   );
 }

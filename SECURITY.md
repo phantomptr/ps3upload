@@ -5,28 +5,32 @@
 Only the **latest release** gets fixes. Please check the problem on the newest
 [release](https://github.com/phantomptr/ps3upload/releases) before reporting.
 
-## Reporting a vulnerability
+## Report a security problem
 
-**Please do not open a public issue for a security problem.**
+**Please don't open a public issue, and don't post details on Discord.** Tell us privately on GitHub:
 
-Report it privately with GitHub's
-**[Report a vulnerability](https://github.com/phantomptr/ps3upload/security/advisories/new)**
-button (Security tab › Report a vulnerability). Only you and the maintainer can see it.
+1. Open **[Report a vulnerability](https://github.com/phantomptr/ps3upload/security/advisories/new)** (you need a free
+   GitHub account).
+2. Say what the problem is and what somebody could do with it.
+3. Say how to repeat it: the steps, or a small example.
+4. Add your PS3Upload version and the system (Windows, macOS, Linux, Android, iPhone, Docker), and send it.
 
-If you can't use that, ask the maintainer for a private channel on the
-[UndefinedLab Discord](https://discord.gg/fzK3xddtrM). Don't post details in public.
+Only you and the maintainer can read it. **No GitHub account?** Write on the
+[UndefinedLab Discord](https://discord.gg/fzK3xddtrM) only *that* you found a security problem, without any details, and
+you get a private way to send them.
 
-Please include:
+**What happens next.** You get an answer within 7 days. This is a free project kept by one person, so a fix takes as long
+as it takes, but security reports come first. A fix goes out in the next release, its notes say what was fixed, and you
+are credited if you want to be. Please give us 90 days, or until the fix is released if that is sooner, before you talk
+about it in public.
 
-- what the problem is and what an attacker could do with it,
-- how to reproduce it (steps or a proof of concept),
-- the version and the system (Windows, macOS, Linux, Android, iPhone, Docker).
-
-**What happens next.** You get an answer within 7 days. This is a free project kept by one
-person, so a fix takes as long as it takes, but security reports come first. A fix goes out in
-the next release, its notes say what was fixed, and you are credited if you want to be. Please
-give us 90 days, or until the fix is released if that is sooner, before you talk about it in
-public.
+| Private or a normal issue? | |
+|---|---|
+| Somebody could read, change or run something they should not | **Private**, as above |
+| A website or a file makes PS3Upload do something you did not ask for | **Private** |
+| Passwords or console IDs show up in a bug report file | **Private** |
+| Not sure | **Private**: we make an issue of it if it is none |
+| Something crashes, fails or looks wrong | [Issue](https://github.com/phantomptr/ps3upload/issues/new/choose) |
 
 ## Scope
 
