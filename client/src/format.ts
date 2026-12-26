@@ -42,6 +42,14 @@ export const place = (path: string) => path.replace(OWN, "PS3Upload");
 /** Nothing above it is the person's. */
 export const isTop = (path: string) => place(path) === "PS3Upload";
 
+/** `game.iso`, a part of a large one (`game.iso.0`), or a PS1 disc: `.bin` with its `.cue`. */
+export function isDisc(name: string): boolean {
+  return /\.(iso(\.\d{1,2})?|bin|cue|img)$/i.test(name);
+}
+
+/** What the engine can unpack. */
+export const isArchive = (name: string) => /\.(zip|7z)$/i.test(name);
+
 export function isPackage(name: string): boolean {
   return name.toLowerCase().endsWith(".pkg");
 }

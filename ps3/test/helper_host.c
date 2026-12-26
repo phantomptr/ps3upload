@@ -58,7 +58,7 @@ u32 paf_view_find(const char *name)
 	if (!strcmp(name, "game_ext_plugin"))
 		return game_ext ? 3 : 0;
 	if (!strcmp(name, "game_plugin")) /* a game starts */
-		return access(on_ps3("/game_plugin"), F_OK) == 0 ? 4 : 0;
+		return access(on_ps3("/game_plugin"), F_OK) == 0 || access(on_ps3("/started"), F_OK) == 0 ? 4 : 0;
 	if (!strcmp(name, "explore_plugin")) /* put away while something starts or runs */
 		return access(on_ps3("/started"), F_OK) != 0;
 	return !strcmp(name, "xmb_plugin") ? 2 : 0;

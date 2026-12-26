@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { api, type Console, EngineGone, type GameFolder, type LocalEntry, type Transfer } from "./api";
 import { android } from "./device";
 import { DropHere } from "./drop";
-import { isPackage } from "./format";
+import { DiscDialog } from "./DiscDialog";
+import { isArchive, isDisc, isPackage } from "./format";
 import { GameFolderDialog } from "./GameFolderDialog";
 import { Shell } from "./layout/Shell";
 import { Toasts } from "./layout/Toasts";
@@ -20,11 +21,14 @@ import { Saves } from "./screens/Saves";
 import { PACKAGES, Send } from "./screens/Send";
 import { BugReport, Help, Mcp, More, Settings } from "./screens/Small";
 import { Transfers } from "./screens/Transfers";
+import { Storage } from "./screens/Storage";
 import { SendDialog } from "./SendDialog";
+import { useStarter } from "./starter";
 import { useStatus } from "./status";
 import { t } from "./strings";
 import { useTheme } from "./theme";
 import { Dialog, Notice, Spinner } from "./ui";
+import { UnpackDialog } from "./UnpackDialog";
 import { dailyCheck } from "./update";
 
 const CHOSEN = "ps3upload.console";
@@ -41,6 +45,7 @@ export function App() {
   const [gone, setGone] = useState(false);
   const [adding, setAdding] = useState(false);
   const [dropped, setDropped] = useState<LocalEntry[] | GameFolder | null>(null);
+  const [archive, setArchive] = useState<LocalEntry | null>(null);
   const [version, setVersion] = useState<string | null>(null);
   const [newer, setNewer] = useState<string | null>(null);
 
@@ -85,6 +90,7 @@ export function App() {
 
   const console = consoles?.find((c) => c.id === chosen) ?? consoles?.[0];
   const live = useStatus(console);
+  const starter = useStarter(console, live);
   const choose = (id: string) => {
     localStorage.setItem(CHOSEN, id);
     setChosen(id);
@@ -95,14 +101,20 @@ export function App() {
     setAdding(false);
     void loadConsoles();
   };
-  const sent = () => {
+  const letGo = () => {
     setDropped(null);
+    // What was unpacked for this: gone, unless a transfer needs it.
+    void api.endUnpacking().catch(() => undefined);
+  };
+  const sent = () => {
+    letGo();
     go("activity");
     void refresh();
   };
 
   const drop = (entries: LocalEntry[]) => {
     const [first] = entries;
+    if (entries.length === 1 && first && !first.dir && isArchive(first.name)) return setArchive(first);
     if (entries.length > 1 || !first?.dir) return setDropped(entries);
     // One folder: a game, or just a folder.
     void api.inspectGameFolder(first.path).then(setDropped, () => setDropped(entries));
@@ -111,6 +123,8 @@ export function App() {
     setPath(folder);
     go("files");
   };
+
+  const discs = Array.isArray(dropped) && dropped.every((e) => !e.dir && isDisc(e.name)) ? dropped : null;
 
   const inside = () => {
     switch (screen) {
@@ -151,13 +165,15 @@ export function App() {
       case "play":
         return <Play key={console.id} console={console} />;
       case "games":
-        return <Games key={console.id} console={console} onSent={sent} openFolder={openFolder} />;
+        return <Games key={console.id} console={console} live={live} starter={starter} onSent={sent} openFolder={openFolder} />;
       case "saves":
         return <Saves key={console.id} console={console} onSent={sent} />;
       case "send":
-        return <Send console={console} live={live} path={path} onSent={sent} />;
+        return <Send console={console} live={live} path={path} onSent={sent} onArchive={setArchive} />;
       case "files":
         return <Files console={console} path={path} onPath={setPath} onSent={sent} />;
+      case "storage":
+        return <Storage key={console.id} console={console} live={live} openFolder={openFolder} />;
       case "console":
         return <ConsoleScreen key={console.id} console={console} live={live} />;
       case "payloads":
@@ -178,6 +194,7 @@ export function App() {
           <Home
             console={console}
             live={live}
+            starter={starter}
             engineUp={!gone}
             openDrive={openFolder}
           />
@@ -211,14 +228,33 @@ export function App() {
       </Shell>
       <Toasts />
       <DropHere to={console?.name ?? null} onDrop={drop} />
-      {console && Array.isArray(dropped) && (
+      {starter.dialog}
+      {console && archive && (
+        <UnpackDialog
+          key={archive.path}
+          archive={archive}
+          onAsIs={() => {
+            setArchive(null);
+            setDropped([archive]);
+          }}
+          onFound={(what) => {
+            setArchive(null);
+            setDropped(what);
+          }}
+          onClose={() => setArchive(null)}
+        />
+      )}
+      {console && discs && (
+        <DiscDialog console={console.id} drives={live.status?.volumes ?? []} start={discs} onClose={letGo} onSent={sent} />
+      )}
+      {console && Array.isArray(dropped) && !discs && (
         <SendDialog
           console={console.id}
           start={dropped}
           packages={dropped.every((e) => isPackage(e.name))}
           into={dropped.every((e) => isPackage(e.name)) ? PACKAGES : path === "/" ? START : path}
           canInstall={live.status?.can_install !== false}
-          onClose={() => setDropped(null)}
+          onClose={letGo}
           onSent={sent}
         />
       )}
@@ -227,7 +263,7 @@ export function App() {
           console={console.id}
           start={dropped}
           canCopy={!!live.status?.helper}
-          onClose={() => setDropped(null)}
+          onClose={letGo}
           onSent={sent}
         />
       )}

@@ -3,6 +3,7 @@
 
 pub mod access;
 pub mod api;
+pub mod autosave;
 pub mod builds;
 pub mod copy;
 pub mod discs;
@@ -19,7 +20,9 @@ pub mod report;
 pub mod source;
 pub mod store;
 pub mod transfer;
+pub mod unpack;
 pub mod update;
+pub mod updates;
 pub mod walk;
 
 /// Taken by siblings: 19113-19114 PS5Upload, 19310-19319 PS4Upload, 19410 NS2Upload.
@@ -36,7 +39,9 @@ pub async fn serve(
     let consoles = std::sync::Arc::new(store::Consoles::open(state));
     let queue = jobs::Queue::open(state, consoles.clone());
     tokio::spawn(queue.clone().run());
-    let router = api::router(consoles, queue, access);
+    let autosave = autosave::AutoSave::open(state);
+    tokio::spawn(autosave.clone().run(consoles.clone(), queue.clone()));
+    let router = api::router(consoles, queue, autosave, access);
     axum::serve(listener, router.into_make_service_with_connect_info::<std::net::SocketAddr>())
         .await
 }

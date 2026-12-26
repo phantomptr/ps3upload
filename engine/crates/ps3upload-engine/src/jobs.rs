@@ -12,6 +12,7 @@ use tokio::sync::{watch, Notify};
 
 use crate::store::{self, Consoles};
 use crate::transfer;
+use crate::unpack::Unpacks;
 use crate::walk::Plan;
 use crate::{inbox, library, log};
 
@@ -304,6 +305,8 @@ pub struct Queue {
     jobs: Mutex<BTreeMap<String, Arc<Handle>>>,
     wake: Notify,
     pub consoles: Arc<Consoles>,
+    /// What came out of archives, and is sent from there.
+    pub unpacked: Unpacks,
 }
 
 pub fn now_ms() -> u64 {
@@ -346,10 +349,19 @@ impl Queue {
             }
             jobs.insert(job.id.clone(), Self::handle(&dir, job));
         }
-        let queue = Self { dir, jobs: Mutex::new(jobs), wake: Notify::new(), consoles };
-        let open = queue.views().into_iter().filter(|j| needs_source(j.status));
-        inbox::tidy(&queue.inbox(), &open.map(|j| j.source).collect::<Vec<_>>());
+        let unpacked = Unpacks::open(dir.with_file_name("unpacked"));
+        let queue = Self { dir, jobs: Mutex::new(jobs), wake: Notify::new(), consoles, unpacked };
+        inbox::tidy(&queue.inbox(), &queue.sources());
+        queue.unpacked.tidy(&queue.sources());
         Arc::new(queue)
+    }
+
+    /// What the transfers that are not over read, on this computer.
+    pub fn sources(&self) -> Vec<String> {
+        let jobs: Vec<_> = self.jobs.lock().unwrap().values().cloned().collect();
+        jobs.iter()
+            .filter_map(|h| h.edit(|j| needs_source(j.status).then(|| j.source.clone())))
+            .collect()
     }
 
     pub fn inbox(&self) -> PathBuf {
@@ -647,6 +659,7 @@ impl Queue {
             }
             if !needs_source(status) {
                 self.let_go(&handle.job.lock().unwrap());
+                self.unpacked.tidy(&self.sources());
             }
         }
     }

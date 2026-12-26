@@ -47,6 +47,8 @@ const want = (name) => !only.length || only.some((o) => name.startsWith(o));
     for (const screen of ["home", "games", "saves", "console"]) {
       if (want(screen)) { await go(page, screen, screen === "games" ? 2000 : 1300); await shot(page, `${screen}-${theme}`); }
     }
+    if (want("game-page")) { await go(page, "games?game=/dev_hdd0/game/BLES90008", 2500); await shot(page, `game-page-${theme}`); }
+    if (want("storage")) { await go(page, "storage", 3000); await shot(page, `storage-${theme}`); }
     if (want("play")) { await play(page); await shot(page, `play-${theme}`); await stop(page); }
     await page.context().close();
     const small = await open(theme, phone);

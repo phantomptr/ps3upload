@@ -8,9 +8,9 @@ games' pictures and the browser driver come from PS5Upload (PS5UPLOAD, else ../p
 Pillow. Writes site/assets/shots/*.webp, the picture for links (site/assets/og.jpg) and GitHub's
 (branding/social-preview.png, which its owner uploads in the repository's Settings), in about a minute.
 """
+import io
 import os
 import pathlib
-import struct
 import subprocess
 import sys
 import unittest
@@ -24,25 +24,18 @@ OUT = ROOT / "site/assets/shots"
 sys.path.insert(0, str(ROOT / "tests"))
 import pretend_play as pretend  # noqa: E402
 
+sys.path.insert(0, str(ROOT / "ps3/test"))
+from pretend_disc import ps3_disc, sfo  # noqa: E402
+
 # title, ID, version, picture, where its top edge is, MB
 GAMES = [("Neon Drift", "NPUB90001", "01.02", "PPSA90001", 40, 3480), ("Copper Canyon", "NPUB90002", "01.00", "PPSA90011", 20, 1210),
          ("Skyward Isles", "NPEB90003", "01.10", "PPSA90002", 30, 6920), ("Clockwork Garden", "BLUS90004", "01.03", "PPSA90009", 40, 14300),
          ("Frostline", "NPUB90005", "02.00", "PPSA90006", 40, 8650), ("Pocket Galaxy", "NPUB90006", "01.00", "PPSA90005", 50, 740),
          ("Midnight Tram", "NPEB90007", "01.05", "CUSA90014", 40, 2170), ("Ember Knights", "BLES90008", "01.01", "CUSA90007", 40, 11800),
          ("Kite Season", "NPUB90009", "01.00", "PPSA90012", 40, 960)]
+DISCS = [("Paper Harbor", "BLES90021", "PPSA90004", 40, 7420), ("Velvet Comet", "BLUS90022", "PPSA90003", 40, 18900)]
 SAVES = [("Clockwork Garden", "BLUS90004", "The greenhouse", "Chapter 4", 3), ("Frostline", "NPUB90005", "Base camp", "Day 12", 4),
          ("Ember Knights", "BLES90008", "Castle gate", "Level 18", 7), ("Pocket Galaxy", "NPUB90006", "Third moon", "61 %", 5)]
-
-
-def sfo(**values):
-    rows = keys = data = b""
-    for key, value in sorted(values.items()):
-        text = value.encode() + b"\0"
-        rows += struct.pack("<HBBIII", len(keys), 4, 2, len(text), len(text), len(data))
-        keys += key.encode() + b"\0"
-        data += text
-    at = 20 + len(rows)
-    return b"\0PSF\1\1\0\0" + struct.pack("<III", at, at + len(keys), len(values)) + rows + keys + data
 
 
 def picture(art, top, to):
@@ -55,8 +48,17 @@ def fill(drive):
         (d / "USRDIR").mkdir(parents=True)
         with open(d / "USRDIR/data", "wb") as f:
             f.truncate(size << 20)  # takes no room here
-        (d / "PARAM.SFO").write_bytes(sfo(APP_VER=version, CATEGORY="HG", TITLE=title, TITLE_ID=name))
+        (d / "USRDIR/EBOOT.BIN").write_bytes(b"SCE\0")
+        (d / "PARAM.SFO").write_bytes(sfo(APP_VER=version, CATEGORY="HG", PS3_SYSTEM_VER="03.5500", TITLE=title, TITLE_ID=name))
         picture(art, top, d / "ICON0.PNG")
+        Image.open(ART / f"{art}.png").convert("RGB").crop((0, top, 512, top + 288)).resize((1280, 720), Image.LANCZOS).save(d / "PIC1.PNG")
+    (drive / "PS3ISO").mkdir()
+    for title, name, art, top, size in DISCS:
+        icon = io.BytesIO()
+        Image.open(ART / f"{art}.png").convert("RGB").crop((0, top, 512, top + 282)).resize((320, 176), Image.LANCZOS).save(icon, "PNG")
+        with open(drive / "PS3ISO" / f"{title} [{name}].iso", "wb") as f:
+            f.write(ps3_disc(title, name, icon.getvalue()))
+            f.truncate(size << 20)
     for title, name, sub, detail, n in SAVES:
         d = drive / "home/00000001/savedata" / f"{name}-SAVE{n}"
         d.mkdir(parents=True)
@@ -97,7 +99,7 @@ class Shots(pretend.test_play.Whole):
         raw = self.root / "raw"
         raw.mkdir()
         env = {**os.environ, "NODE_PATH": str(PS5 / "client/node_modules")}
-        subprocess.run(["node", str(ROOT / "scripts/site-shots.cjs"), f"http://127.0.0.1:{self.port}", str(raw), str(send), *NAMES], env=env, timeout=150, check=True)
+        subprocess.run(["node", str(ROOT / "scripts/site-shots.cjs"), f"http://127.0.0.1:{self.port}", str(raw), str(send), *NAMES], env=env, timeout=180, check=True)
         OUT.mkdir(parents=True, exist_ok=True)
         for file in sorted(raw.glob("*.png")):
             im = Image.open(file).convert("RGB")

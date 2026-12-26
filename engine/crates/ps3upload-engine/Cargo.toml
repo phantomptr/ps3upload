@@ -11,14 +11,19 @@ dirs.workspace = true
 fs4.workspace = true
 getrandom.workspace = true
 ps3upload-core.workspace = true
+ring.workspace = true
 rust-embed.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sevenz-rust2.workspace = true
+sha1.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+tokio-rustls.workspace = true
 tower.workspace = true
 twox-hash.workspace = true
+zip.workspace = true
 
 [dev-dependencies]
 ps3upload-fake.workspace = true

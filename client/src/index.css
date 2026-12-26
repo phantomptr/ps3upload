@@ -618,6 +618,33 @@ dialog.palette {
   box-shadow: var(--shadow-1);
 }
 
+/* Start, on a game's picture. With a mouse it comes with the pointer. */
+.cover-start {
+  position: absolute;
+  inset-block-end: 0.5rem;
+  inset-inline-end: 0.5rem;
+  display: grid;
+  width: 2.5rem;
+  height: 2.5rem;
+  place-items: center;
+  border-radius: 1e5px;
+  background: var(--color-accent-solid);
+  color: #fff;
+  box-shadow: var(--shadow-2);
+  transition:
+    opacity 0.15s ease-out,
+    scale 0.15s ease-out;
+}
+.cover-start:hover {
+  filter: brightness(1.1);
+}
+@media (hover: hover) {
+  .group:not(:hover, :focus-within) .cover-start:not(:disabled) {
+    opacity: 0;
+    scale: 0.85;
+  }
+}
+
 .skeleton {
   border-radius: var(--radius-card);
   background: linear-gradient(

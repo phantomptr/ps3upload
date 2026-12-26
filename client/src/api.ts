@@ -31,6 +31,96 @@ export interface Status {
   can_install: boolean;
   /** `null`: cannot be told or changed. */
   starts_with_ps3: boolean | null;
+  /** `null`: only a newer helper can tell, and start games. */
+  running: Running | null;
+  disc: InDrive | null;
+}
+
+export interface Running {
+  /** `busy`: something starts, ends or is open in the menu. */
+  state: "menu" | "game" | "busy";
+  id: string | null;
+  title: string | null;
+}
+
+export type System = "ps3" | "ps2" | "ps1" | "dvd" | "bd" | "unknown";
+
+export interface InDrive {
+  /** `real`: a disc; else an image, which `path` names. */
+  what: "none" | "real" | System;
+  path: string | null;
+}
+
+/** A disc image on the PS3. */
+export interface Disc {
+  path: string;
+  name: string;
+  system: System;
+  size: number;
+  modified: string;
+  files: string[];
+}
+
+export interface DiscInfo {
+  system: System;
+  id: string | null;
+  title: string | null;
+  version: string | null;
+  encrypted: boolean;
+}
+
+export interface GameDetails {
+  path: string;
+  id: string;
+  title: string | null;
+  version: string | null;
+  needs: string | null;
+  category: string | null;
+  content_id: string | null;
+  starts: boolean;
+  background: boolean;
+}
+
+export interface GameUpdate {
+  version: string;
+  size: number;
+  needs: string | null;
+}
+
+/** Updates that are being fetched from Sony's server. */
+export interface Fetching {
+  state: "running" | "done" | "failed" | "stopped";
+  id: string;
+  title: string;
+  bytes_done: number;
+  bytes_total: number;
+  files_done: number;
+  files_total: number;
+  error: string | null;
+}
+
+/** An archive that is being unpacked on the engine's computer. */
+export interface Unpacking {
+  state: "running" | "done" | "failed" | "stopped";
+  name: string;
+  bytes_done: number;
+  bytes_total: number;
+  folder: string | null;
+  error: string | null;
+}
+
+export interface AutoSave {
+  folder: string;
+  looked: number | null;
+  problem: string | null;
+}
+
+export interface Leftover {
+  path: string;
+  name: string;
+  kind: "package" | "waiting" | "part" | "save" | "settings";
+  size: number | null;
+  modified: string;
 }
 
 export interface Game {
@@ -221,6 +311,8 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 }
 
 const at = (id: string) => `/consoles/${encodeURIComponent(id)}`;
+/** The size and time tell an image from another one with its name. */
+const image = (d: Disc) => new URLSearchParams({ path: d.path, size: `${d.size}`, at: d.modified }).toString();
 
 /** A picture of the Play screen into the Downloads folder of the engine's computer. */
 async function capture(png: Blob): Promise<{ path: string }> {
@@ -259,9 +351,43 @@ export const api = {
   /** Degrees; `null`: the PS3 decides. */
   fan: (id: string, target: number | null) => call<object>("POST", `${at(id)}/fan`, { target }),
   games: (id: string) => call<Game[]>("GET", `${at(id)}/games`),
+  game: (id: string, path: string) =>
+    call<GameDetails>("GET", `${at(id)}/game?path=${encodeURIComponent(path)}`),
+  /** The large picture behind a game, for an <img>. */
+  background: (id: string, path: string) =>
+    `/api${at(id)}/picture?large=true&path=${encodeURIComponent(path)}`,
+  discs: (id: string) => call<Disc[]>("GET", `${at(id)}/discs`),
+  disc: (id: string, disc: Disc) => call<DiscInfo>("GET", `${at(id)}/disc?${image(disc)}`),
+  discPicture: (id: string, disc: Disc) => `/api${at(id)}/picture?${image(disc)}`,
+  /** Puts an image into the PS3's drive; `null` takes it out. */
+  loadDisc: (id: string, path: string | null) => call<object>("POST", `${at(id)}/disc`, { path }),
+  /** A game's folder or a disc image; `null`: what is in the drive. */
+  start: (id: string, path: string | null) => call<object>("POST", `${at(id)}/start`, { path }),
+  closeGame: (id: string) => call<object>("POST", `${at(id)}/close`),
+  /** Newer updates of a game. The engine asks Sony's server for them. */
+  gameUpdates: (id: string, title: string) =>
+    call<{ has: string | null; updates: GameUpdate[] }>("GET", `${at(id)}/updates?title=${encodeURIComponent(title)}`),
+  getUpdates: (id: string, title: string, name: string) =>
+    call<Fetching>("POST", `${at(id)}/updates`, { title, name }),
+  fetching: () => call<Fetching | null>("GET", "/updates"),
+  /** Stops the one that runs, or forgets the one that ended. */
+  endFetching: () => call<object>("DELETE", "/updates"),
+  leftovers: (id: string) => call<Leftover[]>("GET", `${at(id)}/leftovers`),
+  tidyUp: (id: string, paths: string[]) => call<object>("POST", `${at(id)}/leftovers`, { paths }),
+  unpack: (path: string) => call<Unpacking>("POST", "/unpack", { path }),
+  unpacking: () => call<Unpacking | null>("GET", "/unpack"),
+  /** Stops it, or forgets what came out. Files that a transfer needs stay. */
+  endUnpacking: () => call<object>("DELETE", "/unpack"),
+  /** What a disc image of this computer is. */
+  inspectDisc: (path: string) =>
+    call<{ info: DiscInfo; size: number; folder: string }>("POST", "/disc-images/inspect", { path }),
   saves: (id: string) => call<{ users: string[]; saves: Save[] }>("GET", `${at(id)}/saves`),
   restore: (id: string, source: string, user: string) =>
     call<object>("POST", `${at(id)}/saves/restore`, { source, user }),
+  /** Backing saves up by itself; `null`: off. */
+  autoSave: (id: string) => call<AutoSave | null>("GET", `${at(id)}/saves/auto`),
+  setAutoSave: (id: string, folder: string | null) =>
+    call<{ plan: AutoSave | null; started: number }>("POST", `${at(id)}/saves/auto`, { folder }),
   /** The picture of a game or save, for an <img>. `modified` makes a new one of it when it changed. */
   picture: (id: string, item: { path: string; modified: string }) =>
     `/api${at(id)}/picture?path=${encodeURIComponent(item.path)}&at=${item.modified}`,

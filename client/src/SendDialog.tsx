@@ -1,7 +1,7 @@
 import { File, Folder } from "lucide-react";
 import { useState } from "react";
 import { api, type LocalEntry } from "./api";
-import { isPackage, size } from "./format";
+import { isArchive, isPackage, size } from "./format";
 import { LocalPicker } from "./LocalPicker";
 import { t } from "./strings";
 import { ActionError, Button, Check, Dialog, useAction } from "./ui";
@@ -15,6 +15,7 @@ export function SendDialog({
   start,
   onClose,
   onSent,
+  onArchive,
 }: {
   console: string;
   into: string;
@@ -25,6 +26,8 @@ export function SendDialog({
   start?: LocalEntry[];
   onClose: () => void;
   onSent: () => void;
+  /** One .zip or .7z was chosen, and what is in it is wanted. */
+  onArchive?: (archive: LocalEntry) => void;
 }) {
   const [chosen, setChosen] = useState<LocalEntry[]>(start ?? []);
   const [skip, setSkip] = useState(false);
@@ -61,6 +64,8 @@ export function SendDialog({
       onSent();
     });
 
+  const [one] = chosen;
+  const archive = onArchive && chosen.length === 1 && one && !one.dir && isArchive(one.name) ? one : null;
   return (
     <Dialog
       title={packages ? t("choose_package") : t("choose_send")}
@@ -68,7 +73,12 @@ export function SendDialog({
       footer={
         <>
           <Button onClick={onClose}>{t("cancel")}</Button>
-          <Button look="primary" busy={busy} disabled={chosen.length === 0} onClick={send}>
+          {archive && (
+            <Button look={packages ? "primary" : "plain"} onClick={() => onArchive!(archive)}>
+              {t("unpack")}
+            </Button>
+          )}
+          <Button look={packages && archive ? "plain" : "primary"} busy={busy} disabled={chosen.length === 0} onClick={send}>
             {taken.length > 0
               ? t("replace")
               : t("send_count", { count: chosen.length || "" }).trim()}
@@ -100,7 +110,7 @@ export function SendDialog({
           setChosen(next);
           setTaken([]);
         }}
-        filter={packages ? (e) => isPackage(e.name) : undefined}
+        filter={packages ? (e) => isPackage(e.name) || (!!onArchive && isArchive(e.name)) : undefined}
       />
       )}
       <fieldset className="mt-3">

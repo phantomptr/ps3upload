@@ -1,7 +1,7 @@
-import { Cable, FolderCog, FolderUp, Gamepad2, type LucideIcon, Moon, PackagePlus, Plus, Search, Sun } from "lucide-react";
+import { Cable, Disc3, FolderCog, FolderUp, Gamepad2, type LucideIcon, Moon, PackagePlus, Plus, Search, Sun } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { Console } from "../api";
-import { find, knownGames } from "../library";
+import { find, knownItems } from "../library";
 import { go, type Screen, SCREENS } from "../nav";
 import { t } from "../strings";
 
@@ -52,6 +52,7 @@ export function Palette(p: {
       ? [
           { key: "do-package", icon: PackagePlus, label: t("choose_package"), run: () => go("send", { open: "package" }) },
           { key: "do-files", icon: FolderUp, label: t("send_files"), run: () => go("send", { open: "files" }) },
+          { key: "do-disc", icon: Disc3, label: t("send_disc"), run: () => go("send", { open: "disc" }) },
           { key: "do-game", icon: FolderCog, label: t("game_folder_open"), run: () => go("send", { open: "game" }) },
         ].map((one) => ({ ...one, group: t("palette_actions") }))
       : []),
@@ -76,15 +77,15 @@ export function Palette(p: {
   ];
   const wanted = words.trim().toLowerCase();
   const games: Item[] = wanted
-    ? find(knownGames(p.console?.id), wanted)
+    ? find(knownItems(p.console?.id), wanted)
         .slice(0, 6)
         .map((g) => ({
           key: g.path,
           group: t("nav_games"),
-          icon: Gamepad2,
+          icon: g.group === "disc" ? Disc3 : Gamepad2,
           label: g.title,
-          more: g.id,
-          run: () => go("games", { q: g.id }),
+          more: g.id ?? undefined,
+          run: () => go("games", { game: g.path }),
         }))
     : [];
   const found = [...all.filter((i) => `${i.label} ${i.more ?? ""}`.toLowerCase().includes(wanted)), ...games];

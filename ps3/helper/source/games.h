@@ -107,6 +107,19 @@ static void close_game(session *c)
 	say(c, "550 The game did not close. Hold the PS button on the controller and choose Quit Game");
 }
 
+/* After a game was closed the menu needs some 6 s until all of it is back. 0: something else is open there. */
+static int menu_comes(session *c)
+{
+	u32 i;
+
+	for (i = 0; i < 60 && !menu_is_calm() && vshmain_get_running_mode() == VSH_RUNNING_XMB && still_there(c); i++)
+		sysUsleep(250 * 1000);
+	if (menu_is_calm())
+		return 1;
+	say(c, "550 The PS3 is not in its menu; close what is open there");
+	return 0;
+}
+
 static int tell_menu(const char *what)
 {
 	/* Looked for every time: the menu puts it away when something starts. */
@@ -146,10 +159,8 @@ static void start_disc(session *c)
 	static const char item[] = "focus_segment_index seg_device";
 	u32 i;
 
-	if (!menu_is_calm()) {
-		say(c, "550 The PS3 is not in its menu; close what is open there");
+	if (!menu_comes(c))
 		return;
-	}
 	for (i = 0; i < 60 && !is_dir(DISC_PLACE) && still_there(c); i++)
 		sysUsleep(250 * 1000);
 	if (!is_dir(DISC_PLACE)) {
@@ -180,10 +191,8 @@ static void start_game(session *c)
 		say(c, "550 There is nothing to start in this folder");
 		return;
 	}
-	if (!menu_is_calm()) {
-		say(c, "550 The PS3 is not in its menu; close what is open there");
+	if (!menu_comes(c))
 		return;
-	}
 	if (sysLv2FsOpen(MENU_FILE, SYS_O_RDONLY, &fd, 0, NULL, 0) == 0) {
 		r = sysLv2FsRead(fd, c->block, DATA_SIZE - 1, &read);
 		sysLv2FsClose(fd);
@@ -298,10 +307,8 @@ static void load_disc(session *c, u32 kind, char *rest)
 		say(c, "550 This is not a disc image on the PS3");
 		return;
 	}
-	if (!menu_is_calm()) {
-		say(c, "550 The PS3 is not in its menu; close what is open there");
+	if (!menu_comes(c))
 		return;
-	}
 	n = strlen(c->path);
 	strcpy(names, c->path);
 	files[0] = NARROW(names);
@@ -351,10 +358,8 @@ static void do_disc(session *c, char *rest)
 		return;
 	}
 	if (!strcmp(rest, "out")) {
-		if (!menu_is_calm()) {
-			say(c, "550 The PS3 is not in its menu; close what is open there");
+		if (!menu_comes(c))
 			return;
-		}
 		take_out(c);
 		put_back();
 		say(c, "200 out");

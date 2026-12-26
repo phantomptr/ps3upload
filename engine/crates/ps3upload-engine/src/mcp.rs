@@ -13,10 +13,10 @@ const VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const LARGEST_ANSWER: usize = 8 << 20;
 
 const INSTRUCTIONS: &str =
-    "PS3Upload's engine: it works with the user's jailbroken PS3s (files, package installs, messages, power).\n\
+    "PS3Upload's engine: it works with the user's jailbroken PS3s (files, package installs, games, disc images, messages, power).\n\
 - Pass `console`, an id from consoles_list, to every tool that touches a PS3. consoles_find looks for PS3s on the network; console_add puts one on the list.\n\
 - PS3Upload must be open on the PS3 (Game column). When it does not answer, ask the user to open it there; do not try other ports.\n\
-- Tools marked destructive (deleting, replacing files, restarting or turning off, running a plugin) need the user's yes first: say what will happen and on which PS3, and wait.\n\
+- Tools marked destructive (deleting, replacing files, closing a game, restarting or turning off, running a plugin) need the user's yes first: say what will happen and on which PS3, and wait.\n\
 - send and fetch only start a transfer; transfers_list shows how it goes. If one stops, look at its message before you start another.\n\
 - A `path_here` is on this computer; every other path is on the PS3 and starts with /dev_hdd0 or /dev_usb000.";
 
@@ -33,7 +33,7 @@ struct Tool {
 const CONSOLE: (&str, &str, bool, &str) =
     ("console", "string", true, "The PS3's id, from consoles_list");
 
-const TOOLS: [Tool; 19] = [
+const TOOLS: [Tool; 25] = [
     Tool { name: "consoles_list", about: "The PS3s on the list, with their ids and addresses.", takes: &[], reads: true, destroys: false },
     Tool { name: "consoles_find", about: "Looks for PS3s on this computer's networks. Takes some seconds.", takes: &[], reads: true, destroys: false },
     Tool { name: "console_add", about: "Puts a PS3 on the list.", takes: &[("host", "string", true, "Its address, like 192.168.1.50"), ("name", "string", false, "A name for it")], reads: false, destroys: false },
@@ -47,6 +47,12 @@ const TOOLS: [Tool; 19] = [
     Tool { name: "fetch", about: "Copies a file or folder of the PS3 into a folder on this computer.", takes: &[CONSOLE, ("path", "string", true, "What, on the PS3"), ("into_here", "string", true, "The full path of a folder on this computer")], reads: false, destroys: false },
     Tool { name: "copy_on_ps3", about: "Copies or moves a file or folder on the PS3 itself, for example to a USB drive. Files with the same names there are replaced. Within one drive files_rename moves at once.", takes: &[CONSOLE, ("path", "string", true, "What, on the PS3"), ("into", "string", true, "The folder on the PS3 it goes into, like /dev_usb000/games"), ("move", "boolean", false, "Delete the original once all of it was copied and compared")], reads: false, destroys: true },
     Tool { name: "folder_size", about: "How many bytes, files and folders are in a folder on the PS3. A large game takes some seconds.", takes: &[CONSOLE, ("path", "string", true, "The folder, like /dev_hdd0/game/BLES01234")], reads: true, destroys: false },
+    Tool { name: "games_list", about: "The games, apps and their data on the PS3's internal drive, with titles, IDs and versions.", takes: &[CONSOLE], reads: true, destroys: false },
+    Tool { name: "discs_list", about: "The disc images on the PS3's drives.", takes: &[CONSOLE], reads: true, destroys: false },
+    Tool { name: "saves_list", about: "The saves on the PS3, by user.", takes: &[CONSOLE], reads: true, destroys: false },
+    Tool { name: "game_start", about: "Starts a game on the PS3. Nothing may be open on it: look at `running` in console_status first.", takes: &[CONSOLE, ("path", "string", false, "The game's folder or disc image, from games_list or discs_list; without it, what is in the drive")], reads: false, destroys: false },
+    Tool { name: "game_close", about: "Closes the game that runs on the PS3. What was not saved in it is lost.", takes: &[CONSOLE], reads: false, destroys: true },
+    Tool { name: "disc_load", about: "Puts a disc image into the PS3's drive, or takes it out.", takes: &[CONSOLE, ("path", "string", false, "The image, from discs_list; without it, the one in the drive is taken out")], reads: false, destroys: false },
     Tool { name: "transfers_list", about: "All transfers: how far they are, and why one stopped.", takes: &[], reads: true, destroys: false },
     Tool { name: "transfer_control", about: "Pauses, goes on with, or cancels a transfer.", takes: &[("transfer", "string", true, "Its id"), ("action", "string", true, "pause, resume or cancel")], reads: false, destroys: false },
     Tool { name: "message", about: "Shows a message on the TV.", takes: &[CONSOLE, ("text", "string", true, "At most 150 characters")], reads: false, destroys: false },
@@ -134,6 +140,12 @@ fn call(tool: &Tool, args: &Value) -> Result<(Method, String, Option<Value>), St
             json!({ "kind": "copy", "console": text("console"), "source": text("path"), "into": text("into"), "options": { "moves": yes("move") } }),
         ),
         "folder_size" => get(at(&format!("/size?path={}", segment(text("path"))))),
+        "games_list" => get(at("/games")),
+        "discs_list" => get(at("/discs")),
+        "saves_list" => get(at("/saves")),
+        "game_start" => post(at("/start"), json!({ "path": given.get("path") })),
+        "game_close" => post(at("/close"), json!({})),
+        "disc_load" => post(at("/disc"), json!({ "path": given.get("path") })),
         "transfers_list" => get("/transfers".into()),
         "transfer_control" => match text("action") {
             action @ ("pause" | "resume" | "cancel") => {

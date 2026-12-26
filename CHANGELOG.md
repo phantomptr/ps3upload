@@ -9,15 +9,23 @@ What's new in PS3Upload, written for humans.
 The first version. So far it was tried on one real PS3 with custom firmware: opening it, updating it over the network,
 sending files and copying them back, installing a package, the games list, temperatures, the fan target, seeing and
 controlling the menu, and Remote Play in the menu. **Not tried yet: PS3HEN, games in Remote Play, backing up saves and
-putting them back, starting with the PS3, copying a disc game's folder, copying from one drive of the PS3 to another, and
-the phone apps with a real PS3.**
+putting them back, starting with the PS3, copying a disc game's folder, copying from one drive of the PS3 to another,
+starting and closing games, disc images, updates of games, and the phone apps with a real PS3.**
 
 - Send files and folders to a jailbroken PS3 over the network, pause them and go on later, and copy files back.
 - Install packages from the computer: the game is unpacked while it is sent.
 - Copy the folder of a disc game into the PS3's Game menu, or save it on the computer as a `.pkg`. You see how far it
   is and can stop it, and PS3Upload asks before it replaces a game that is there. Updates and add-ons in the folder can
   be chosen along with it. A game whose program only starts from a disc needs a package that replaces the program.
+- Start and close games on the PS3 from the app. Home shows what is running.
+- Send disc images of PS3, PS2 and PS1 games. PS3Upload finds out what each one is, puts it into the right folder, shows its
+  title and picture, and says when one is still encrypted. Put one into the PS3's drive or take it out with one press.
+- Send `.zip` and `.7z` files: they are unpacked on your computer first, and what is in them is sent the right way.
+- Every game has a page of its own: pictures, version, size, saves and data. There you can also look for updates on Sony's
+  server and install them.
 - See the games and saves on the PS3; back saves up and put them back. The save that was there is kept.
+- Backups of saves by themselves: PS3Upload looks now and then, copies the saves that changed, and keeps the newest 10 of each.
+- See what takes the room on the PS3, and clean up what is not needed any more.
 - Every file is checked as it arrives, and again on the PS3's drive if you ask. After a power cut or a broken connection
   a transfer goes on from the last part that is right.
 - Copy or move files and games on the PS3 itself, for example to a USB drive: that does not go over the network. Before

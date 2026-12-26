@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
-import type { Console, Game, Transfer } from "./api";
+import type { Console, Transfer } from "./api";
 import { parentOf } from "./drop";
-import { find, groupOf } from "./library";
+import { find, type Item, sameGame } from "./library";
 import { ended } from "./notices";
 
 const job = (id: string, status: Transfer["status"], more: Partial<Transfer> = {}) =>
@@ -35,11 +35,17 @@ test("the folder of a dropped file, on every system", () => {
 
 test("finds games by any of their words and by ID", () => {
   const games = [
-    { title: "Copper Canyon", id: "NPUB90002", kind: "game" },
-    { title: "Clockwork Garden", id: "NPUB90001", kind: "other" },
-  ] as Game[];
+    { title: "Copper Canyon", id: "NPUB90002", group: "game" },
+    { title: "Clockwork Garden", id: "NPUB90001", group: "data" },
+  ] as Item[];
   expect(find(games, "canyon cop").map((g) => g.id)).toEqual(["NPUB90002"]);
   expect(find(games, "90001").map((g) => g.title)).toEqual(["Clockwork Garden"]);
   expect(find(games, " ")).toHaveLength(2);
-  expect(games.map(groupOf)).toEqual(["game", "data"]);
+});
+
+test("knows what belongs to the same game", () => {
+  expect(sameGame("BLES01234", "BLES01234-SAVE01")).toBe(true);
+  expect(sameGame("BLES01234", "bles01234")).toBe(true);
+  expect(sameGame("BLES01234", "BLES01235")).toBe(false);
+  for (const none of [null, "", "BLES"]) expect(sameGame(none, "BLES01234")).toBe(false);
 });

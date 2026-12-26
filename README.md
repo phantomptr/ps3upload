@@ -46,7 +46,8 @@
 > PS3Upload, sending files and copying them back, installing a package, the games list, temperatures, the fan target,
 > seeing and controlling the menu, and Remote Play in the menu. **Not tried yet:** PS3HEN, games in Remote Play, backing
 > up saves and putting them back, starting PS3Upload with the PS3, copying a disc game's folder,
-> copying from one drive of the PS3 to another, and the phone apps with a real PS3. Copy your saves somewhere safe first.
+> copying from one drive of the PS3 to another, starting and closing games, disc images, updates of games, and the phone apps
+> with a real PS3. Copy your saves somewhere safe first.
 
 ## What it does
 
@@ -57,8 +58,11 @@
 - Copies a disc game's folder (`PS3_GAME`) into the PS3's Game menu, or saves it as a `.pkg`. Updates and add-ons in the
   folder can be chosen along with it. A game whose program only starts from a disc is refused:
   [Game folders](docs/GAME_FOLDERS.md)
-- Lists the games and saves on the PS3 with their pictures, shows how much room each game takes, backs saves up and puts
-  them back
+- Sends disc images (`.iso`) of PS3, PS2 and PS1 games: it finds out what each one is, shows its title and picture, and says
+  when one is still encrypted. `.zip` and `.7z` files are unpacked first
+- Starts and closes games on the PS3, and puts disc images into its drive or takes them out (new, not tried on a real PS3 yet)
+- Gives every game a page: its pictures, version, size, saves and data, and a look for updates on Sony's server when you ask
+- Backs saves up and puts them back, by hand or by itself when they changed. The newest 10 states of each are kept
 
 **Files**
 
@@ -80,6 +84,7 @@
 
 **The console**
 
+- Shows what takes the room on the PS3, and cleans up: sent packages, unfinished files, installs nobody finished
 - Shows temperatures, fan and free space; can keep the PS3 below a temperature (custom firmware with a recent Cobra);
   shows a message on the TV; restarts the PS3 or turns it off
 - Can start with the PS3, and turns that off by itself when a start goes wrong
@@ -124,7 +129,8 @@ to do when the PS3 does not start properly.
   run programs on the PS3. There is no password. Use it on a network you trust, and never open its ports
   to the internet.
 - The app listens on your own computer or phone only; the Docker image also answers the addresses you let in. Once a day it asks GitHub whether there is a newer version;
-  it sends nothing about you or your PS3.
+  it sends nothing about you or your PS3. When you press **Look for updates** on a game's page, it asks Sony's update server
+  for that game's ID, as the PS3 does.
 
 ## Build it
 

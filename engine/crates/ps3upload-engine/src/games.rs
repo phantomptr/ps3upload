@@ -152,7 +152,7 @@ pub async fn details(ftp: &mut Ftp, path: &str) -> Result<Option<Details>, FtpEr
 }
 
 /// `03.4100` is what the PS3 calls 3.41.
-fn system_version(text: &str) -> String {
+pub fn system_version(text: &str) -> String {
     let short = text.trim_start_matches('0').trim_end_matches('0');
     match short.split_once('.') {
         Some((major, minor)) => format!("{major}.{minor:0<2}"),

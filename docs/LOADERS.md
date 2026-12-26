@@ -212,6 +212,19 @@ in a signed container (it begins with `SCE\0`); a plugin is a PRX in the same co
 makes both on the computer (`make_self`, `make_sprx`). A loader of ours could take a plain ELF by
 signing it on the computer first.
 
+## Starting games and disc images (helper 0.0.11; from sources, nothing tried on a PS3)
+
+- **The menu does the starting.** explore_plugin's interface 1, entry 6, takes commands by name: `close_all_list`,
+  `focus_category game`, `focus_segment_index <item>`, `exec_push` (webMAN MOD, `include/init/vsh.h`). Opening Network > Remote
+  Play this way was seen to work on the owner's PS3. `seg_device` is the disc, `seg_gamedebug` the item for /app_home.
+- **A game of the internal drive**: Cobra maps `/app_home/PS3_GAME` to its folder (system call 8, 0x7964), then the menu's item for it
+  is pressed. The item is only there when `category_game.xml` has `seg_gamedebug`; the helper looks first.
+- **Closing**: game_plugin's interface 1, entry 3, with 0. Entry 8 tells the ID (at 4) and the title (at 0x14). The helper asks this
+  once, and only when a game has been running for 8 seconds: while it starts, the menu moves its parts.
+- **Disc images** (Cobra, `stage2/storage_ext.c`): eject (events 4 and 8), unload (0x702C), load (0x7024 PS3, 0x7025 DVD, 0x7026
+  Blu-ray, 0x7027 PS1, 0x7028 PS2), insert (events 7 and 3). Loading while one is loaded or in is refused as busy. Parts `.iso.0`,
+  `.iso.1`... up to 32. PS1 and PS2 take a list of tracks, from the .cue.
+
 ## Found on 2026-12-24, second look (sources, nothing tried on a PS3)
 
 - **Installing with nothing left to do on the PS3** (`XINSTALL`, helper 0.0.5): webMAN MOD and PS3HEN's own plugin

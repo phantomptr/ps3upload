@@ -3,6 +3,9 @@
 
     python3 scripts/first_test.py            finds the PS3, then looks, shows a message, and sends one file and back
     python3 scripts/first_test.py --mb 100   the same with a larger file, for the speed
+    python3 scripts/first_test.py --discs    also puts a small made-up disc image into the drive and takes it out
+    python3 scripts/first_test.py --start BLES01234    also starts this game and closes it after 30 s: only with somebody at
+                                             the TV, nothing open on the PS3, and a game whose save may be lost
 
 It works through the app's own engine, writes only into /dev_hdd0/tmp/ps3upload-test, and with a USB drive in the PS3
 into a folder of the same name there, and removes them again. It does not install, restart, pair, or change a setting. The names of games and saves are counted, not shown.
@@ -41,6 +44,8 @@ class Engine:
 def main():
     a = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     a.add_argument("--port", type=int, default=19510)
+    a.add_argument("--discs", action="store_true")
+    a.add_argument("--start", metavar="ID")
     a.add_argument("--mb", type=int, default=8)
     a = a.parse_args()
     ask = Engine(a.port)
@@ -163,10 +168,59 @@ def main():
                 pass
         return f"{len(games)} games and apps ({pictures} pictures in the first {len(games[:5])}), {len(s['saves'])} saves of {len(s['users'])} users"
 
+    def state():
+        s = ask("GET", f"{at}/status")
+        return s["running"], s["disc"]
+
+    def discs():
+        found = ask("GET", f"{at}/discs")
+        known_ones = 0
+        for d in found[:5]:
+            query = urllib.parse.urlencode({"path": d["path"], "size": d["size"], "at": d["modified"]})
+            known_ones += ask("GET", f"{at}/disc?{query}")["title"] is not None
+        return f"{len(found)} disc images, {known_ones} titles in the first {len(found[:5])}"
+
+    def made_up_disc():
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "ps3/test"))
+        from pretend_disc import ps3_disc
+        image = "/dev_hdd0/PS3ISO/ps3upload-test.iso"
+        with tempfile.TemporaryDirectory() as t:
+            here = pathlib.Path(t, "ps3upload-test.iso")
+            here.write_bytes(ps3_disc("PS3Upload test", "TEST00001", b"\x89PNG\r\n\x1a\n").ljust(1 << 20, b"\0"))
+            transfer({"kind": "upload", "source": str(here), "into": "/dev_hdd0/PS3ISO"})
+        try:
+            began = time.monotonic()
+            ask("POST", f"{at}/disc", {"path": image})
+            took, loaded = time.monotonic() - began, state()[1]
+            files = [e["name"] for e in ask("GET", f"{at}/files?path=/dev_bdvd")["entries"]]
+            ask("POST", f"{at}/disc", {"path": None})
+            return f"in after {took:.1f} s as {loaded['what']}, on the disc: {files}, then: {state()[1]['what']}"
+        finally:
+            ask("POST", f"{at}/delete", {"path": image})
+
+    def start_and_close():
+        game = next((g for g in ask("GET", f"{at}/games") if g["id"] == a.start), None)
+        if not game:
+            raise RuntimeError(f"{a.start} is not on the PS3")
+        began = time.monotonic()
+        ask("POST", f"{at}/start", {"path": game["path"]})
+        started = time.monotonic() - began
+        time.sleep(30)
+        running = state()[0]
+        began = time.monotonic()
+        ask("POST", f"{at}/close")
+        return f"started after {started:.1f} s, the PS3 said {running}, closed after {time.monotonic() - began:.1f} s, now {state()[0]['state']}"
+
     if step("look", look):
         stick = usb()
         step("message", message)
         step("games and saves", titles)
+        step("what runs, and what is in the drive", state)
+        step("disc images", discs)
+        if a.discs:
+            step("a made-up disc", made_up_disc)
+        if a.start:
+            step(f"start and close {a.start}", start_and_close)
         try:
             step("one file there and back", there_and_back)
             step("many small files", many)

@@ -1,6 +1,7 @@
 import {
   Copy,
   CopyPlus,
+  Disc3,
   Download,
   FolderOpen,
   FolderTree,
@@ -8,24 +9,29 @@ import {
   LayoutGrid,
   List,
   PackagePlus,
+  Play,
   RefreshCw,
   Search,
   SearchX,
   Trash2,
 } from "lucide-react";
-import { useDeferredValue, useEffect, useState } from "react";
-import { api, type Console, type Game } from "../api";
+import { useDeferredValue, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { api, type Console, errorText } from "../api";
 import { FolderDialog } from "../FolderDialog";
 import { size, stamp } from "../format";
-import { find, type GameGroup, groupOf, useGames, useSizes } from "../library";
+import { find, type Group, type Item, SYSTEMS, useItems, useSizes } from "../library";
 import { asked, go } from "../nav";
 import { notify } from "../notices";
 import { PlaceDialog } from "../PlaceDialog";
+import type { Starter } from "../starter";
+import type { Live } from "../status";
 import { t } from "../strings";
-import { Button, Chip, Confirm, Empty, IconButton, Menu, Notice, Page, Skeletons, Spinner } from "../ui";
+import { Button, Chip, Confirm, Empty, IconButton, Menu, type MenuItem, Notice, Page, Skeletons, Spinner } from "../ui";
+import { GamePage, inDrive, runs } from "./GamePage";
 
 /** A picture out of the PS3, or an icon in its place. `cover`: it fills its frame. */
-export function Picture({ src, cover = false }: { src: string; cover?: boolean }) {
+export function Picture({ src, cover = false, disc = false }: { src: string; cover?: boolean; disc?: boolean }) {
+  const Icon = disc ? Disc3 : Gamepad2;
   const [state, setState] = useState<"loading" | "there" | "gone">("loading");
   const image = state !== "gone" && (
     <img
@@ -37,7 +43,7 @@ export function Picture({ src, cover = false }: { src: string; cover?: boolean }
       onError={() => setState("gone")}
     />
   );
-  const icon = state === "gone" && <Gamepad2 size={cover ? 40 : 22} strokeWidth={1.5} className="text-(--muted)" aria-hidden />;
+  const icon = state === "gone" && <Icon size={cover ? 40 : 22} strokeWidth={1.5} className="text-(--muted)" aria-hidden />;
   if (cover) return image || icon;
   return (
     <span className="grid h-12 w-21 shrink-0 place-items-center overflow-hidden rounded-lg bg-(--color-surface-3)">
@@ -46,32 +52,45 @@ export function Picture({ src, cover = false }: { src: string; cover?: boolean }
   );
 }
 
+const scroller = () => document.querySelector("main");
 const LOOK = "ps3upload.games.look";
 const SORT = "ps3upload.games.sort";
 const SORTS = ["name", "size", "date"] as const;
 type Sort = (typeof SORTS)[number];
-type Filter = "all" | GameGroup;
+type Filter = "all" | Group;
 const FILTERS = [
   ["all", "games_all"],
   ["game", "nav_games"],
+  ["disc", "games_discs"],
   ["app", "games_apps"],
   ["data", "games_extra"],
 ] as const satisfies [Filter, string][];
 
 export function Games({
   console,
+  live,
+  starter,
   onSent,
   openFolder,
 }: {
   console: Console;
+  live: Live;
+  starter: Starter;
   onSent: () => void;
   openFolder: (path: string) => void;
 }) {
-  const { games, problem, reading, load } = useGames(console.id);
+  const { items: games, problem, reading, load } = useItems(console.id);
   const [search, setSearch] = useState(() => asked("q") ?? "");
   const [filter, setFilter] = useState<Filter>("all");
   const [grid, setGrid] = useState(() => localStorage.getItem(LOOK) !== "list");
-  const [open, setOpen] = useState<{ what: "copy" | "place" | "delete"; game: Game } | null>(null);
+  const [open, setOpen] = useState<{ what: "copy" | "place" | "delete"; game: Item } | null>(null);
+  const [page, setPage] = useState(() => asked("game"));
+  /** How far down the list was when a game was opened. */
+  const was = useRef(0);
+  useLayoutEffect(() => {
+    // In braces: a new browser answers a promise, which is no clean-up function.
+    scroller()?.scrollTo(0, page ? 0 : was.current);
+  }, [page]);
   const sizeOf = useSizes(console.id, games);
   const [sort, setSort] = useState<Sort>(() => SORTS.find((s) => s === localStorage.getItem(SORT)) ?? "name");
   // Chosen in the search window while this screen is open.
@@ -79,13 +98,14 @@ export function Games({
     const changed = () => {
       const wanted = asked("q");
       if (wanted !== null) setSearch(wanted);
+      setPage(asked("game"));
     };
     window.addEventListener("hashchange", changed);
     return () => window.removeEventListener("hashchange", changed);
   }, []);
 
   const found = find(games ?? [], useDeferredValue(search));
-  const of = (f: Filter) => (f === "all" ? found : found.filter((g) => groupOf(g) === f));
+  const of = (f: Filter) => (f === "all" ? found : found.filter((g) => g.group === f));
   // By name is how they come.
   const shown =
     sort === "name"
@@ -99,30 +119,124 @@ export function Games({
     localStorage.setItem(LOOK, next ? "grid" : "list");
   };
 
-  const menu = (g: Game) => (
+  const { status, refresh } = live;
+  const openPage = (g: Item) => {
+    if (!page) was.current = scroller()?.scrollTop ?? 0;
+    go("games", { game: g.path });
+  };
+  const loadDisc = async (path: string | null) => {
+    try {
+      await api.loadDisc(console.id, path);
+      const name = games?.find((g) => g.path === path)?.title;
+      if (name) notify({ tone: "good", title: t("disc_loaded", { name }) });
+    } catch (e) {
+      notify({ tone: "bad", title: errorText(e) });
+    }
+    await refresh();
+  };
+  const canStart = (g: Item) =>
+    starter.can && g.group !== "data" && !g.encrypted && g.system !== "dvd" && g.system !== "bd";
+  const discItems = (g: Item): MenuItem[] =>
+    starter.can && g.group === "disc" && !g.encrypted
+      ? [
+          inDrive(g, status)
+            ? { label: t("disc_out"), icon: Disc3, onClick: () => void loadDisc(null) }
+            : { label: t("disc_load"), icon: Disc3, onClick: () => void loadDisc(g.path) },
+        ]
+      : [];
+  const menu = (g: Item) => (
     <Menu
       label={t("more_for", { name: g.title })}
       items={[
+        ...(canStart(g) ? [{ label: t("start"), icon: Play, onClick: () => starter.start(g) }] : []),
+        ...discItems(g),
         { label: t("copy_here"), icon: Download, onClick: () => setOpen({ what: "copy", game: g }) },
         { label: t("copy_to"), icon: CopyPlus, onClick: () => setOpen({ what: "place", game: g }) },
-        { label: t("games_folder"), icon: FolderTree, onClick: () => openFolder(g.path) },
-        {
-          label: t("games_copy_id"),
-          icon: Copy,
-          onClick: () =>
-            void navigator.clipboard?.writeText(g.id).then(
-              () => notify({ tone: "info", title: t("copied", { text: g.id }) }),
-              () => undefined,
-            ),
-        },
+        { label: t("games_folder"), icon: FolderTree, onClick: () => openFolder(g.group === "disc" ? g.path.slice(0, g.path.lastIndexOf("/")) : g.path) },
+        ...(g.id
+          ? [
+              {
+                label: t("games_copy_id"),
+                icon: Copy,
+                onClick: () =>
+                  void navigator.clipboard?.writeText(g.id!).then(
+                    () => notify({ tone: "info", title: t("copied", { text: g.id! }) }),
+                    () => undefined,
+                  ),
+              },
+            ]
+          : []),
         { label: t("delete"), icon: Trash2, danger: true, onClick: () => setOpen({ what: "delete", game: g }) },
       ]}
     />
   );
-  const facts = (g: Game) => {
+  const facts = (g: Item) => {
     const bytes = sizeOf(g);
     return [g.id, g.version && `v${g.version}`, bytes !== undefined && size(bytes)].filter(Boolean).join(" · ");
   };
+
+  const dialogs = (
+    <>
+      {open?.what === "copy" && (
+        <FolderDialog
+          onClose={() => setOpen(null)}
+          onFolder={async (into) => {
+            for (const file of open.game.files) await api.fetch(console.id, file, into);
+            onSent();
+          }}
+        />
+      )}
+      {open?.what === "place" && (
+        <PlaceDialog
+          console={console.id}
+          paths={open.game.files}
+          moves={false}
+          onClose={() => setOpen(null)}
+          onStarted={onSent}
+          onMoved={() => setOpen(null)}
+        />
+      )}
+      {open?.what === "delete" && (
+        <Confirm
+          title={t("games_remove_ask", { name: open.game.title })}
+          body={t(open.game.group === "disc" ? "disc_remove_body" : "games_remove_body")}
+          yes={t("delete")}
+          onYes={async () => {
+            if (inDrive(open.game, status)) await api.loadDisc(console.id, null);
+            for (const file of open.game.files) await api.remove(console.id, file);
+            if (page) go("games");
+            load();
+          }}
+          onClose={() => setOpen(null)}
+        />
+      )}
+    </>
+  );
+
+  const shownPage = page && games?.find((g) => g.path === page);
+  if (shownPage) {
+    return (
+      <>
+        <GamePage
+          console={console}
+          status={status}
+          item={shownPage}
+          others={games ?? []}
+          bytes={sizeOf(shownPage)}
+          starter={starter}
+          onBack={() => go("games")}
+          onOpen={openPage}
+          onCopyHere={() => setOpen({ what: "copy", game: shownPage })}
+          onCopyThere={() => setOpen({ what: "place", game: shownPage })}
+          onDelete={() => setOpen({ what: "delete", game: shownPage })}
+          onDisc={loadDisc}
+          openFolder={openFolder}
+          onSent={onSent}
+        />
+        {dialogs}
+      </>
+    );
+  }
 
   return (
     <Page
@@ -179,7 +293,7 @@ export function Games({
                 </option>
               ))}
             </select>
-            <IconButton label={t("games_again")} disabled={reading} onClick={() => void load()}>
+            <IconButton label={t("games_again")} disabled={reading} onClick={load}>
               {reading ? <Spinner /> : <RefreshCw size={17} />}
             </IconButton>
             <IconButton label={t("look_grid")} aria-pressed={grid} onClick={() => look(true)}>
@@ -232,11 +346,27 @@ export function Games({
             <li key={g.path} className="group min-w-0">
               <div className="cover">
                 <div>
-                  <Picture key={g.modified} cover src={api.picture(console.id, g)} />
-                  {groupOf(g) !== "game" && (
-                    <span className="cover-tag absolute start-2 top-2">
-                      {t(groupOf(g) === "app" ? "games_app" : "games_data")}
+                  <button type="button" onClick={() => openPage(g)} aria-label={g.title} className="absolute inset-0 grid place-items-center">
+                    <Picture key={g.picture} cover src={g.picture} disc={g.group === "disc"} />
+                  </button>
+                  {tagOf(g) && <span className="cover-tag pointer-events-none absolute start-2 top-2">{tagOf(g)}</span>}
+                  {runs(g, status) && (
+                    <span className="cover-tag pointer-events-none absolute end-2 top-2 flex items-center gap-1.5 text-(--good)">
+                      <span aria-hidden className="size-1.5 rounded-full bg-current" />
+                      {t("game_runs")}
                     </span>
+                  )}
+                  {canStart(g) && !runs(g, status) && (
+                    <button
+                      type="button"
+                      aria-label={`${t("start")}: ${g.title}`}
+                      title={t("start")}
+                      disabled={!!starter.starting}
+                      onClick={() => starter.start(g)}
+                      className="cover-start"
+                    >
+                      {starter.starting === g.path ? <Spinner /> : <Play size={17} fill="currentColor" aria-hidden />}
+                    </button>
                   )}
                 </div>
               </div>
@@ -257,13 +387,15 @@ export function Games({
           <ul className="card divide-y divide-(--line)">
             {shown.map((g) => (
               <li key={g.path} className="flex items-center gap-3 px-3 py-2 hover:bg-(--hover)">
-                <Picture key={g.modified} src={api.picture(console.id, g)} />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-medium" title={g.title}>
-                    {g.title}
-                  </p>
-                  <p className="truncate text-xs text-(--muted)">{facts(g)}</p>
-                </div>
+                <button type="button" onClick={() => openPage(g)} className="flex min-w-0 flex-1 items-center gap-3 text-start">
+                  <Picture key={g.picture} src={g.picture} disc={g.group === "disc"} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-medium" title={g.title}>
+                      {g.title}
+                    </span>
+                    <span className="block truncate text-xs text-(--muted)">{[tagOf(g), facts(g)].filter(Boolean).join(" · ")}</span>
+                  </span>
+                </button>
                 <span className="hidden text-xs text-(--muted) tabular-nums lg:block">{stamp(g.modified)}</span>
                 {menu(g)}
               </li>
@@ -272,39 +404,13 @@ export function Games({
         )
       )}
 
-      {open?.what === "copy" && (
-        <FolderDialog
-          onClose={() => setOpen(null)}
-          onFolder={async (into) => {
-            await api.fetch(console.id, open.game.path, into);
-            onSent();
-          }}
-        />
-      )}
-      {open?.what === "place" && (
-        <PlaceDialog
-          console={console.id}
-          paths={[open.game.path]}
-          moves={false}
-          onClose={() => setOpen(null)}
-          onStarted={onSent}
-          onMoved={() => setOpen(null)}
-        />
-      )}
-      {open?.what === "delete" && (
-        <Confirm
-          title={t("games_remove_ask", { name: open.game.title })}
-          body={t("games_remove_body")}
-          yes={t("delete")}
-          onYes={async () => {
-            await api.remove(console.id, open.game.path);
-            void load();
-          }}
-          onClose={() => setOpen(null)}
-        />
-      )}
+      {dialogs}
     </Page>
   );
 }
+
+/** What it is, when it is not simply a game. */
+const tagOf = (g: Item) =>
+  g.system ? SYSTEMS[g.system] : g.group === "app" ? t("games_app") : g.group === "data" ? t("games_data") : null;
 
 const GRID = "grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-[repeat(auto-fill,minmax(15rem,1fr))]";

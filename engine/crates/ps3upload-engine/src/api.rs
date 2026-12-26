@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::access::Access;
+use crate::autosave::AutoSave;
 use crate::builds::{self, Builds};
 use crate::helper;
 use crate::jobs::{
@@ -30,8 +31,9 @@ use crate::jobs::{
 use crate::play;
 use crate::store::{ftp_port, helper_port, http_port, loader_port, Console, Consoles};
 use crate::transfer::{address, connect};
+use crate::updates::{self, Updates};
 use crate::walk;
-use crate::{discs, games, inbox, library, log, mcp, report, update};
+use crate::{discs, games, inbox, library, log, mcp, report, unpack, update};
 
 #[derive(Clone)]
 struct App {
@@ -40,6 +42,8 @@ struct App {
     /// One picture at a time: a PS3 has few connections to give.
     pictures: Arc<tokio::sync::Semaphore>,
     builds: Arc<Builds>,
+    autosave: Arc<AutoSave>,
+    updates: Arc<Updates>,
 }
 
 pub struct ApiError(StatusCode, String);
@@ -93,12 +97,19 @@ impl From<Refused> for ApiError {
     }
 }
 
-pub fn router(consoles: Arc<Consoles>, queue: Arc<Queue>, access: Access) -> Router {
+pub fn router(
+    consoles: Arc<Consoles>,
+    queue: Arc<Queue>,
+    autosave: Arc<AutoSave>,
+    access: Access,
+) -> Router {
     let app = App {
         consoles,
         queue,
         pictures: Arc::new(tokio::sync::Semaphore::new(1)),
         builds: Default::default(),
+        autosave,
+        updates: Default::default(),
     };
     let private = access.is_private();
     let api = Router::new()
@@ -124,15 +135,19 @@ pub fn router(consoles: Arc<Consoles>, queue: Arc<Queue>, access: Access) -> Rou
         .route("/consoles/{id}/disc", get(disc_look).post(disc_load))
         .route("/consoles/{id}/start", post(game_start))
         .route("/consoles/{id}/close", post(game_close))
+        .route("/consoles/{id}/updates", get(updates_look).post(updates_start))
         .route("/consoles/{id}/leftovers", get(leftovers).post(leftovers_remove))
         .route("/consoles/{id}/saves", get(saves))
         .route("/consoles/{id}/saves/restore", post(save_restore))
+        .route("/consoles/{id}/saves/auto", get(autosave_get).post(autosave_set))
         .route("/consoles/{id}/picture", get(picture))
         .route("/consoles/{id}/play", get(play_here))
         .route("/consoles/{id}/remote-play/pairing", get(remote_pairing))
         .route("/consoles/{id}/remote-play/pair", post(remote_pair))
         .route("/local", get(local))
         .route("/game-folders/inspect", post(game_folder_inspect))
+        .route("/updates", get(updates_view).delete(updates_end))
+        .route("/unpack", get(unpack_view).post(unpack_start).delete(unpack_end))
         .route("/disc-images/inspect", post(disc_inspect))
         .route(
             "/game-folders/package",
@@ -1026,6 +1041,98 @@ async fn game_close(State(app): State<App>, Path(id): Path<String>) -> Api<Value
     Ok(Json(json!({})))
 }
 
+#[derive(Deserialize)]
+struct UpdatesQuery {
+    /// BLES01234.
+    title: String,
+}
+
+/// The version of a game that the PS3 has, and the updates that are newer. Asks the server the PS3 asks.
+async fn newer(
+    app: &App,
+    id: &str,
+    title: &str,
+) -> Result<(Option<String>, Vec<updates::Update>), ApiError> {
+    if !updates::is_title_id(title) {
+        return Err(bad("Only games with an ID like BLES01234 have updates"));
+    }
+    let mut ftp = connect(&reach(app, id)?).await?;
+    let has = games::details(&mut ftp, &paths::join(library::GAMES, title)).await?;
+    ftp.quit().await;
+    let has = has.and_then(|d| d.version);
+    let list = updates::look(title, has.as_deref()).await;
+    Ok((has, list.map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e))?))
+}
+
+async fn updates_look(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Query(q): Query<UpdatesQuery>,
+) -> Api<Value> {
+    let (has, list) = newer(&app, &id, &q.title).await?;
+    Ok(Json(json!({ "has": has, "updates": list })))
+}
+
+#[derive(Deserialize)]
+struct UpdatesInput {
+    title: String,
+    /// The game's name, for messages.
+    name: String,
+}
+
+/// Gets the newer updates into the Downloads folder and installs them, oldest first.
+async fn updates_start(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Json(input): Json<UpdatesInput>,
+) -> Api<Option<updates::View>> {
+    let (_, list) = newer(&app, &id, &input.title).await?;
+    if list.is_empty() {
+        return Err(bad("There are no newer updates"));
+    }
+    let folder = report::downloads()?.join("PS3 updates");
+    let (queue, last) = (app.queue.clone(), std::sync::Mutex::new(None::<String>));
+    let ready = move |file: &FsPath| {
+        let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let source = file.to_string_lossy().into_owned();
+        let dest = paths::join("/dev_hdd0/packages", &name);
+        let options = Options { install: true, ..Options::default() };
+        let mut last = last.lock().unwrap();
+        let view = match &*last {
+            Some(before) => queue.add_after(before, id.clone(), source, dest, options),
+            None => queue.add(Kind::Upload, id.clone(), source, dest, options),
+        };
+        *last = Some(view.id);
+    };
+    app.updates.start(&input.title, &input.name, list, folder, ready).map_err(bad)?;
+    Ok(Json(app.updates.view()))
+}
+
+async fn updates_view(State(app): State<App>) -> Api<Option<updates::View>> {
+    Ok(Json(app.updates.view()))
+}
+
+async fn updates_end(State(app): State<App>) -> Api<Value> {
+    app.updates.end();
+    Ok(Json(json!({})))
+}
+
+/// Unpacks a .zip or .7z of this computer.
+async fn unpack_start(State(app): State<App>, Json(input): Json<OnePath>) -> Api<unpack::View> {
+    app.queue.unpacked.start(FsPath::new(&input.path)).map(Json).map_err(bad)
+}
+
+async fn unpack_view(State(app): State<App>) -> Api<Option<unpack::View>> {
+    Ok(Json(app.queue.unpacked.view()))
+}
+
+/// Stops it, or forgets what came out; the files stay while a transfer needs them.
+async fn unpack_end(State(app): State<App>) -> Api<Value> {
+    let sources = app.queue.sources();
+    app.queue.unpacked.end(|folder| sources.iter().any(|s| FsPath::new(s).starts_with(folder)));
+    Ok(Json(json!({})))
+}
+
 /// What a disc image on this computer is.
 async fn disc_inspect(Json(input): Json<OnePath>) -> Api<Value> {
     let path = PathBuf::from(&input.path);
@@ -1077,6 +1184,37 @@ async fn leftovers_remove(
     }
     ftp.quit().await;
     Ok(Json(json!({ "removed": removed })))
+}
+
+async fn autosave_get(State(app): State<App>, Path(id): Path<String>) -> Api<Value> {
+    console(&app, &id)?;
+    Ok(Json(json!(app.autosave.get(&id))))
+}
+
+#[derive(Deserialize)]
+struct AutoInput {
+    /// Where the backups go, on this computer; nothing: off.
+    folder: Option<PathBuf>,
+}
+
+/// Turns the backups on, and makes the first one at once.
+async fn autosave_set(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Json(input): Json<AutoInput>,
+) -> Api<Value> {
+    let c = console(&app, &id)?;
+    if input.folder.as_ref().is_some_and(|f| !f.is_absolute() || !f.is_dir()) {
+        return Err(bad("Choose a folder on this computer"));
+    }
+    app.autosave.set(&id, input.folder.clone())?;
+    let count = match input.folder {
+        Some(_) if !app.consoles.is_left_alone(&id) => {
+            app.autosave.look(&c, &app.queue).await.unwrap_or(0)
+        }
+        _ => 0,
+    };
+    Ok(Json(json!({ "plan": app.autosave.get(&id), "started": count })))
 }
 
 #[derive(Deserialize)]

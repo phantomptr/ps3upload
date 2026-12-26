@@ -107,6 +107,19 @@ Yes, the folder with `PS3_GAME` in it: into the PS3's Game menu, or into a `.pkg
 only starts from a disc needs a package that replaces the program: [Game folders](docs/GAME_FOLDERS.md) explains it.
 Copying a folder this way was not tried on a real PS3 yet.
 
+## Can I use disc images (.iso)?
+
+Yes: **Upload & Install > Choose a disc image**. PS3Upload finds out what it is and puts it into the folder for it (`PS3ISO`,
+`PS2ISO`, `PSXISO`, `DVDISO` or `BDISO`). In **Games** you then put it into the PS3's drive or start it. This needs custom
+firmware with Cobra; PS2 images do not work with PS3HEN. A copy that is still encrypted cannot start: PS3Upload says so. Send
+images over 4 GB to the internal drive. None of this was tried on a real PS3 yet.
+
+## It says that it cannot start a game
+
+PS3Upload starts games through the menu's item for apps (`app_home`), which most custom firmware has. Without it, start the game on
+the PS3. When something is open in the PS3's menu, close it first. A game that has just been closed needs some seconds until the
+next one can start.
+
 ## Which languages does it speak?
 
 21. It takes your device's language, and you can choose another one in **Settings**. What the PS3 and the engine answer

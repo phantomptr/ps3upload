@@ -25,7 +25,12 @@ export function useStatus(console: Console | undefined): Live {
     try {
       const next = await api.status(console.id);
       if (latest.current !== at) return;
-      setStatus(next);
+      setStatus((before) => {
+        // The PS3 tells a game's name only some seconds after it started; until then what we started is known.
+        const known = before?.running;
+        const nameless = next.running?.state === "game" && !next.running.title && known?.state === "game";
+        return nameless ? { ...next, running: known } : next;
+      });
       setProblem(null);
       missed.current = 0;
     } catch (e) {

@@ -13,15 +13,19 @@ import {
   Play as PlayIcon,
   RefreshCw,
   Save,
+  Square,
   Usb,
   WifiOff,
 } from "lucide-react";
 import type { Console } from "../api";
 import { size } from "../format";
-import { href, type Screen } from "../nav";
+import { go, href, type Screen } from "../nav";
+import { knownItems, sameGame } from "../library";
+import type { Starter } from "../starter";
 import type { Live } from "../status";
 import { t } from "../strings";
-import { Badge, Metric } from "../ui";
+import { Badge, Button, Metric } from "../ui";
+import { Picture } from "./Games";
 
 const HEADING = "mb-1 text-[0.6875rem] font-medium uppercase tracking-[0.08em] text-(--muted)";
 
@@ -33,11 +37,13 @@ function greeting() {
 export function Home({
   console,
   live,
+  starter,
   engineUp,
   openDrive,
 }: {
   console: Console;
   live: Live;
+  starter: Starter;
   engineUp: boolean;
   openDrive: (path: string) => void;
 }) {
@@ -64,6 +70,7 @@ export function Home({
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_21rem]">
         <div className="min-w-0 space-y-6">
+          {up && status.running?.state === "game" && <Now console={console.id} live={live} starter={starter} />}
           <section className="card waves relative overflow-hidden p-6 text-white">
             <div className="relative z-10 flex items-start gap-4">
               <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-white/15">
@@ -154,7 +161,7 @@ export function Home({
           <Metric label={t("firmware")} value={up ? status.firmware : null} />
           <Metric
             label={t("running")}
-            value={up && status.webman ? (status.game ?? t("home_menu")) : null}
+            value={!up ? null : status.running ? (status.running.state === "menu" ? t("home_menu") : (status.running.title ?? t("now_unknown"))) : status.webman ? (status.game ?? t("home_menu")) : null}
           />
 
           {up && (
@@ -188,6 +195,33 @@ export function Home({
         </aside>
       </div>
     </div>
+  );
+}
+
+/** What runs on the PS3, and the way to end it. */
+function Now({ console, live, starter }: { console: string; live: Live; starter: Starter }) {
+  const running = live.status!.running!;
+  const item = knownItems(console).find((i) => i.group !== "data" && (sameGame(i.id, running.id) || (!running.id && i.title === running.title)));
+  return (
+    <section className="card flex flex-wrap items-center gap-4 p-4" aria-label={t("now_title")}>
+      <div className="grid aspect-[320/176] w-32 shrink-0 place-items-center overflow-hidden rounded-xl bg-(--color-surface-3)">
+        {item ? <Picture key={item.picture} cover src={item.picture} disc={item.group === "disc"} /> : <Gamepad2 size={28} aria-hidden className="text-(--muted)" />}
+      </div>
+      <div className="min-w-40 flex-1">
+        <p className="flex items-center gap-2 text-xs font-medium text-(--good)">
+          <span aria-hidden className="size-1.5 rounded-full bg-current" />
+          {t("now_title")}
+        </p>
+        <p className="mt-0.5 line-clamp-2 text-base font-semibold">{running.title ?? item?.title ?? t("now_unknown")}</p>
+        {running.id && <p className="text-xs text-(--muted)">{running.id}</p>}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {item && <Button onClick={() => go("games", { game: item.path })}>{t("game_about")}</Button>}
+        <Button look="danger" busy={starter.closing} icon={<Square size={14} fill="currentColor" />} onClick={starter.close}>
+          {t("game_close")}
+        </Button>
+      </div>
+    </section>
   );
 }
 

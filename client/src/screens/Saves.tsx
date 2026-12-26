@@ -1,10 +1,10 @@
-import { ArchiveRestore, Download, Save as Icon } from "lucide-react";
+import { ArchiveRestore, Download, FolderSync, Save as Icon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { api, type Console, errorText, type Save } from "../api";
+import { api, type AutoSave, type Console, errorText, type Save } from "../api";
 import { FolderDialog } from "../FolderDialog";
-import { stamp } from "../format";
+import { place, stamp } from "../format";
 import { t } from "../strings";
-import { Button, Empty, IconButton, Notice, Page, Skeletons } from "../ui";
+import { ActionError, Button, Empty, IconButton, Notice, Page, Skeletons, useAction } from "../ui";
 import { Picture } from "./Games";
 
 export function Saves({ console, onSent }: { console: Console; onSent: () => void }) {
@@ -56,6 +56,7 @@ export function Saves({ console, onSent }: { console: Console; onSent: () => voi
         {problem && <Notice>{problem}</Notice>}
         <p className="text-xs text-(--muted)">{t("saves_untested")}</p>
       </div>
+      <Auto console={console.id} />
       {!found && !problem && (
         <div className="grid gap-3 md:grid-cols-2" role="status" aria-label={t("games_reading")}>
           <Skeletons count={6} className="h-19" />
@@ -123,5 +124,53 @@ export function Saves({ console, onSent }: { console: Console; onSent: () => voi
         </FolderDialog>
       )}
     </Page>
+  );
+}
+
+/** Backs saves up by itself, into one folder. */
+function Auto({ console }: { console: string }) {
+  const [plan, setPlan] = useState<AutoSave | null | undefined>(undefined);
+  const [choosing, setChoosing] = useState(false);
+  const { busy, error, run } = useAction();
+  useEffect(() => void api.autoSave(console).then(setPlan, () => undefined), [console]);
+  if (plan === undefined) return null;
+  const set = async (folder: string | null) => {
+    setPlan((await api.setAutoSave(console, folder)).plan);
+    setChoosing(false);
+  };
+  return (
+    <section className="card mb-4 flex flex-wrap items-center gap-4 p-4">
+      <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-(--color-accent-soft) text-(--accent)">
+        <FolderSync size={18} aria-hidden />
+      </span>
+      <div className="min-w-48 flex-1">
+        <h2 className="font-semibold">{t("auto_title")}</h2>
+        <p className="mt-0.5 text-(--muted) [overflow-wrap:anywhere]">
+          {plan ? t("auto_on", { path: place(plan.folder) }) : t("auto_off")}
+        </p>
+        {plan?.looked && (
+          <p className="mt-0.5 text-xs text-(--muted)">
+            {t("auto_looked", { when: new Date(plan.looked).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) })}
+          </p>
+        )}
+        {plan?.problem && <p className="mt-0.5 text-xs text-(--warn)">{plan.problem}</p>}
+        <ActionError text={error} />
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {plan && (
+          <Button look="quiet" busy={busy} onClick={() => run(() => set(null))}>
+            {t("auto_stop")}
+          </Button>
+        )}
+        <Button look={plan ? "plain" : "primary"} disabled={busy} onClick={() => setChoosing(true)}>
+          {t(plan ? "auto_folder" : "auto_start")}
+        </Button>
+      </div>
+      {choosing && (
+        <FolderDialog title={t("auto_pick")} yes={t("auto_yes")} onClose={() => setChoosing(false)} onFolder={set}>
+          <p className="mb-3 text-(--muted)">{t("auto_pick_body")}</p>
+        </FolderDialog>
+      )}
+    </section>
   );
 }

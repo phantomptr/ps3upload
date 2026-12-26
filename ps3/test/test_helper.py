@@ -20,6 +20,8 @@ import urllib.parse
 import urllib.request
 
 HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import pretend_disc  # noqa: E402
 VERSION = "0.0.11"
 
 
@@ -880,25 +882,8 @@ class Installs(Helper):
         self.assertEqual((bad / "good").read_bytes(), b"1")
 
     def test_games_and_discs_with_the_engine(self):
-        def sector(*parts):
-            return b"".join(parts).ljust(2048, b"\0")
-
-        def record(name, folder, at, size):
-            name = name if folder else name + b";1"
-            r = bytes([0, 0]) + struct.pack("<II", at, 0) + struct.pack("<II", size, 0) + bytes(7) + bytes([2 if folder else 0]) + bytes(6) + bytes([len(name)]) + name
-            r += bytes(len(r) % 2)
-            return bytes([len(r)]) + r[1:]
-        values = [(b"TITLE", b"A Disc Game"), (b"TITLE_ID", b"BLES11111")]
-        rows, keys, texts = b"", b"", b""
-        for k, v in values:
-            rows += struct.pack("<HHIII", len(keys), 0x204, len(v) + 1, len(v) + 1, len(texts))
-            keys, texts = keys + k + b"\0", texts + v + b"\0"
-        sfo = b"\0PSF" + struct.pack("<IIII", 0x101, 20 + len(rows), 20 + len(rows) + len(keys), len(values)) + rows + keys + texts
         icon = b"\x89PNG\r\n\x1a\n" + os.urandom(3000)
-        dots = [record(b"\0", True, 20, 2048), record(b"\1", True, 20, 2048)]
-        disc = bytes(16 * 2048) + sector(b"\1CD001".ljust(156, b"\0"), dots[0]) + bytes(3 * 2048)
-        disc += sector(*dots, record(b"PS3_GAME", True, 21, 2048)) + sector(*dots, record(b"PARAM.SFO", False, 22, len(sfo)), record(b"ICON0.PNG", False, 23, len(icon)))
-        disc += sector(sfo) + icon.ljust(4096, b"\0") + bytes(100000)
+        disc = pretend_disc.ps3_disc("A Disc Game", "BLES11111", icon)
         (self.hdd("PS3ISO/sub")).mkdir(parents=True)
         (self.hdd("PS3ISO/sub/My Game.iso")).write_bytes(disc)
         (self.hdd("PSXISO")).mkdir()
@@ -928,6 +913,9 @@ class Installs(Helper):
         self.assertEqual(self.ask("GET", f"{at}/status")["running"], {"state": "game", "id": "BLUS30000", "title": "A Game in two lines"})
         self.ask("POST", f"{at}/close")
         self.assertEqual(self.ask("GET", f"{at}/status")["running"]["state"], "menu")
+        # The menu is not all back yet: the next one waits for it.
+        (self.root / "game_plugin").touch()
+        threading.Timer(1, (self.root / "game_plugin").unlink).start()
         self.ask("POST", f"{at}/disc", {"path": "/dev_hdd0/PSXISO/cd.bin"})
         self.assertEqual(self.ask("GET", f"{at}/status")["disc"], {"what": "ps1", "path": "/dev_hdd0/PSXISO/cd.bin"})
         self.ask("POST", f"{at}/disc", {"path": None})
