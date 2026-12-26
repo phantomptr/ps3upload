@@ -1,22 +1,52 @@
-<img src="logo.png" alt="PS3Upload" width="420">
+<p align="center">
+  <a href="https://phantomptr.github.io/ps3upload/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="branding/logo-dark.svg">
+      <img src="branding/logo.svg" alt="PS3Upload" width="440">
+    </picture>
+  </a>
+</p>
 
-# PS3Upload
+<h3 align="center">Send games and files to your jailbroken PS3, control it, and look after it.<br>From your computer, phone or browser.</h3>
 
-Send games, packages and files to a jailbroken PS3 from your computer or phone, and look after the console. For Windows,
-macOS, Linux, Android, iPhone and iPad, and as a Docker image for a home server.
+<p align="center">
+  <a href="https://phantomptr.github.io/ps3upload/"><img alt="Website" src="https://img.shields.io/badge/Website-1769ff?style=for-the-badge"></a>
+  <a href="#get-started"><img alt="Get started" src="https://img.shields.io/badge/Get_started-0d2f66?style=for-the-badge"></a>
+  <a href="FAQ.md"><img alt="Questions and answers" src="https://img.shields.io/badge/FAQ-0d2f66?style=for-the-badge"></a>
+  <a href="https://discord.gg/fzK3xddtrM"><img alt="UndefinedLab on Discord" src="https://img.shields.io/badge/Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white"></a>
+</p>
 
-[![UndefinedLab on Discord](https://img.shields.io/badge/discord-UndefinedLab-5865F2?logo=discord&logoColor=white)](https://discord.gg/fzK3xddtrM)
+<p align="center">
+  Windows · macOS · Linux · Android · iPhone and iPad · Docker &nbsp;|&nbsp; 21 languages &nbsp;|&nbsp; free, <a href="LICENSE">GPL-3.0</a>
+</p>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="site/assets/shots/home-dark.webp">
-  <img src="site/assets/shots/home-light.webp" alt="PS3Upload's Home screen: a connected PS3 with its temperatures, and the way to everything else">
-</picture>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="site/assets/shots/home-dark.webp">
+    <img src="site/assets/shots/home-light.webp" alt="PS3Upload's Home screen: a connected PS3 with its temperatures, and the way to everything else" width="880">
+  </picture>
+</p>
 
-> **Early version.** So far it was tried on one real PS3, a Slim (CECH-2501A) with custom firmware 4.93: opening
+<table>
+  <tr>
+    <td width="42%"><picture><source media="(prefers-color-scheme: dark)" srcset="site/assets/shots/games-dark.webp"><img src="site/assets/shots/games-light.webp" alt="Games: large pictures, and how much room each one takes"></picture></td>
+    <td width="42%"><picture><source media="(prefers-color-scheme: dark)" srcset="site/assets/shots/play-dark.webp"><img src="site/assets/shots/play-light.webp" alt="Play: the PS3's picture with sound, full screen and Stop"></picture></td>
+    <td width="16%"><img src="site/assets/shots/phone-play-upright.webp" alt="On a phone: the picture above, a full controller below"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Your games</b>, and the room they take</td>
+    <td align="center"><b>Play</b> and control the PS3 from here</td>
+    <td align="center"><b>On a phone</b></td>
+  </tr>
+</table>
+
+<p align="center"><sub>The games in these pictures are made up.</sub></p>
+
+> **Early version, not released yet.** So far it was tried on one real PS3, a Slim (CECH-2501A) with custom firmware 4.93: opening
 > PS3Upload, sending files and copying them back, installing a package, the games list, temperatures, the fan target,
 > seeing and controlling the menu, and Remote Play in the menu. **Not tried yet:** PS3HEN, games in Remote Play, backing
-> up saves and putting them back, starting PS3Upload with the PS3, copying a disc game's folder, and the phone apps with
-> a real PS3. Copy your saves somewhere safe first.
+> up saves and putting them back, starting PS3Upload with the PS3, copying a disc game's folder,
+> copying from one drive of the PS3 to another, and the phone apps with a real PS3. Copy your saves somewhere safe first.
 
 ## What it does
 
@@ -70,7 +100,8 @@ settings after confirmation and restarts the console; nothing else in its system
 
 A PS3 with custom firmware (Cobra) or PS3HEN, on the same network as your computer or phone.
 
-Take two files from the [releases](https://github.com/phantomptr/ps3upload/releases): the one for the PS3, and the one for
+**There is no release yet.** Once there is one, take two files from the
+[releases](https://github.com/phantomptr/ps3upload/releases): the one for the PS3, and the one for
 your computer or phone (the [FAQ](FAQ.md#which-file-do-i-download) lists them).
 
 1. Copy `PS3Upload.pkg` to a FAT32 USB drive and plug it into the PS3.
