@@ -44,7 +44,7 @@ const want = (name) => !only.length || only.some((o) => name.startsWith(o));
 
   for (const theme of ["dark", "light"]) {
     const page = await open(theme, wide);
-    for (const screen of ["home", "games", "saves", "files", "console"]) {
+    for (const screen of ["home", "games", "saves", "console"]) {
       if (want(screen)) { await go(page, screen, screen === "games" ? 2000 : 1300); await shot(page, `${screen}-${theme}`); }
     }
     if (want("play")) { await play(page); await shot(page, `play-${theme}`); await stop(page); }
@@ -56,7 +56,7 @@ const want = (name) => !only.length || only.some((o) => name.startsWith(o));
     await small.context().close();
   }
   if (want("phone-play")) {
-    for (const [name, viewport] of [["upright", { width: 390, height: 844 }], ["side", { width: 844, height: 390 }]]) {
+    for (const [name, viewport] of [["upright", { width: 390, height: 844 }]]) {
       const small = await open("dark", { ...phone, viewport });
       await play(small);
       await small.waitForTimeout(2500); // the bar over the picture hides

@@ -5,7 +5,7 @@ as a black shape with white gaps, and the name in Titan One (branding/fonts, SIL
     branding/icon.svg, icon-dark.svg, logo.svg, logo-dark.svg    the masters
     client/public/icon.svg, client/src-tauri/icons/*             the app
     ps3/setup/ICON0.PNG, files/PIC1.PNG                          the PS3's menu: the picture, and what is behind it
-    logo.png                                                     the README
+    logo.png, site/assets/logo.png                               the README, the website (then run site-shots.py)
 
 Needs rsvg-convert (brew install librsvg) and fontTools, and client/node_modules for the app's icons:
 
@@ -27,21 +27,20 @@ BLACK, WHITE = "#141416", "#ffffff"
 
 
 def mark(ink, paper):
-    """Drawn in 34..226 x 60..180, like PS4Upload's."""
-    return f"""<ellipse cx="131" cy="182" rx="94" ry="3.5" fill="{ink}" opacity="0.9"/>
+    """The first, curved PS3, lying flat. Drawn in 34..226 x 58..184, like the marks of the other apps."""
+    return f"""<ellipse cx="131" cy="180" rx="94" ry="3.5" fill="{ink}" opacity="0.9"/>
   <g fill="{ink}">
-    <path d="M34 94 C74 73 156 73 196 94 L226 70 C186 49 104 49 64 70 Z"/>
-    <path d="M34 101 C74 80 156 80 196 101 L196 117 L34 117 Z"/>
-    <path d="M201 100 L226 80 L226 97 L201 117 Z"/>
-    <path d="M34 123 L196 123 L196 149 L34 149 Z"/>
-    <path d="M201 122 L226 102 L226 128 L201 148 Z"/>
-    <path d="M46 155 L186 155 L180 170 L52 170 Z"/>
-    <path d="M192 160 L216 141 L211 152 L187 171 Z"/>
+    <path d="M36 101 Q115 63 194 101 L224 77 Q145 39 66 77 Z"/>
+    <path d="M34 109 Q115 69 196 109 L196 126 L34 126 Z"/>
+    <path d="M201 107 L226 86 L226 104 L201 125 Z"/>
+    <path d="M44 132 L188 132 L188 162 Q188 168 182 168 L50 168 Q44 168 44 162 Z"/>
+    <path d="M193 137 L218 116 L218 141 Q218 145 215 147.5 L193 166 Z"/>
   </g>
-  <rect x="104" y="134.3" width="66" height="3.4" rx="1.7" fill="{paper}"/>
-  <circle cx="183" cy="136" r="2.4" fill="{paper}"/>
-  <circle cx="46" cy="136" r="2" fill="{paper}"/>
-  <circle cx="54" cy="136" r="2" fill="{paper}"/>"""
+  <rect x="112" y="142" width="64" height="3.4" rx="1.7" fill="{paper}"/>
+  <rect x="56" y="152" width="9" height="5" rx="1.5" fill="{paper}"/>
+  <rect x="69" y="152" width="9" height="5" rx="1.5" fill="{paper}"/>
+  <circle cx="180" cy="117" r="2.4" fill="{paper}"/>
+  <circle cx="171" cy="117" r="2.4" fill="{paper}"/>"""
 
 
 def icon(ink, paper):
@@ -112,10 +111,11 @@ def console(gap):
     """The mark, lit: the disc slot and the lamp shine blue."""
     lit = mark("url(#shell)", gap).split("</g>")[0].split("\n", 1)[1] + "</g>"
     return lit + """
-  <rect x="104" y="134" width="66" height="4" rx="2" fill="#1f7bff"/>
-  <circle cx="183" cy="136" r="3" fill="#1f7bff"/>
-  <circle cx="46" cy="136" r="2.2" fill="#0d3f8f"/>
-  <circle cx="54" cy="136" r="2.2" fill="#0d3f8f"/>"""
+  <rect x="112" y="141.7" width="64" height="4" rx="2" fill="#1f7bff"/>
+  <rect x="56" y="152" width="9" height="5" rx="1.5" fill="#0d3f8f"/>
+  <rect x="69" y="152" width="9" height="5" rx="1.5" fill="#0d3f8f"/>
+  <circle cx="180" cy="117" r="3" fill="#1f7bff"/>
+  <circle cx="171" cy="117" r="2.2" fill="#0d3f8f"/>"""
 
 
 def menu_picture():
@@ -184,6 +184,7 @@ def main():
     png(menu_background(), ROOT / "ps3/setup/files/PIC1.PNG", 1920)
     logo_png = f'<rect x="24" y="44" width="100%" height="100%" rx="20" fill="{WHITE}"/>'
     png(logo(BLACK, WHITE).replace("\n  <ellipse", f"\n  {logo_png}\n  <ellipse", 1), ROOT / "logo.png", 1000)
+    png(icon(BLACK, WHITE), ROOT / "site/assets/logo.png", 160)
     with tempfile.TemporaryDirectory() as t:
         png(icon(BLACK, WHITE), f"{t}/icon.png", 1024)
         subprocess.run(["npx", "tauri", "icon", f"{t}/icon.png", "-o", f"{t}/out"], cwd=ROOT / "client", check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

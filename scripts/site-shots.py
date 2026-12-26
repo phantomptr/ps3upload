@@ -5,7 +5,8 @@
 
 The real page, engine and helper run against console-testbed's pretend PS3 (TESTBED, else ../console-testbed). The
 games' pictures and the browser driver come from PS5Upload (PS5UPLOAD, else ../ps5upload). Needs Chrome, ffmpeg and
-Pillow. Writes site/assets/shots/*.webp, and the picture for links (site/assets/og.jpg), in about a minute.
+Pillow. Writes site/assets/shots/*.webp, the picture for links (site/assets/og.jpg) and GitHub's
+(branding/social-preview.png, which its owner uploads in the repository's Settings), in about a minute.
 """
 import os
 import pathlib
@@ -106,6 +107,9 @@ class Shots(pretend.test_play.Whole):
             if file.stem == "home-dark":
                 im.resize((1200, 750), Image.LANCZOS).save(ROOT / "site/assets/og.jpg", quality=88)
             print(file.stem, im.size, (OUT / f"{file.stem}.webp").stat().st_size // 1024, "KiB")
+        page = (ROOT / "branding/social-preview.html").as_uri()
+        shoot = "(async()=>{const b=await require('playwright').chromium.launch({channel:'chrome'});const p=await b.newPage({viewport:{width:1280,height:640}});await p.goto(process.argv[1]);await p.waitForTimeout(500);await p.screenshot({path:process.argv[2]});await b.close()})()"
+        subprocess.run(["node", "-e", shoot, page, str(ROOT / "branding/social-preview.png")], env=env, timeout=60, check=True)
 
 
 NAMES = sys.argv[1:]
