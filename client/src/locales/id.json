@@ -214,6 +214,7 @@
   "disc_drive": "Taruh di",
   "disc_kind": "Jenis {name}",
   "disc_too_big": "{name} lebih besar dari 4 GB, yang tidak bisa ditampung flashdisk USB untuk PS3. Pilih drive internal.",
+  "disc_split": "Drive USB untuk PS3 memuat file hingga 4 GB. PS3Upload mengirim image ini dalam beberapa bagian, yang dianggap satu oleh PS3.",
   "no_room": "Perlu {size}, sedangkan yang kosong di sana {free}.",
   "send_disc": "Kirim image disk",
   "send_disc_body": "Pilih file .iso game PS3, PS2, atau PS1, atau film. PS3Upload mengenali isinya dan menaruhnya di folder yang tepat. Game PS1 juga memerlukan file .cue-nya.",

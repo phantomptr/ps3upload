@@ -214,6 +214,7 @@
   "disc_drive": "存放位置",
   "disc_kind": "{name} 的类型",
   "disc_too_big": "{name} 大于 4 GB，供 PS3 使用的 USB 驱动器存不下。请选择内置硬盘。",
+  "disc_split": "PS3 的 USB 驱动器只能存放不超过 4 GB 的文件。PS3Upload 会把这个镜像分成几部分发送，PS3 会将它们当作一个镜像。",
   "no_room": "需要 {size}，但那里只有 {free} 可用。",
   "send_disc": "发送光盘镜像",
   "send_disc_body": "选择 PS3、PS2 或 PS1 游戏或影片的 .iso 文件。PS3Upload 会识别它的类型并放入正确的文件夹。PS1 游戏还需要 .cue 文件。",

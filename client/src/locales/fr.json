@@ -214,6 +214,7 @@
   "disc_drive": "La mettre sur",
   "disc_kind": "Type de {name}",
   "disc_too_big": "{name} dépasse 4 Go, ce qu'une clé USB pour la PS3 ne peut pas contenir. Choisissez le disque interne.",
+  "disc_split": "Une clé USB pour la PS3 accepte des fichiers jusqu'à 4 GB. PS3Upload envoie cette image en plusieurs parties, que la PS3 traite comme une seule.",
   "no_room": "Il faut {size}, et il y a {free} libres à cet endroit.",
   "send_disc": "Envoyer une image disque",
   "send_disc_body": "Choisissez le fichier .iso d'un jeu PS3, PS2 ou PS1, ou d'un film. PS3Upload détecte ce que c'est et le place dans le bon dossier. Un jeu PS1 a aussi besoin de son fichier .cue.",

@@ -214,6 +214,7 @@
   "disc_drive": "Ablegen auf",
   "disc_kind": "Art von {name}",
   "disc_too_big": "{name} ist größer als 4 GB; so viel fasst ein USB-Laufwerk für die PS3 nicht. Wähle das interne Laufwerk.",
+  "disc_split": "Ein USB-Laufwerk für die PS3 fasst Dateien bis 4 GB. PS3Upload sendet dieses Image in Teilen, die die PS3 als eines nimmt.",
   "no_room": "Dafür werden {size} gebraucht, dort sind {free} frei.",
   "send_disc": "Disc-Image senden",
   "send_disc_body": "Wähle eine .iso-Datei eines PS3-, PS2- oder PS1-Spiels oder eines Films. PS3Upload erkennt, was es ist, und legt es in den richtigen Ordner. Ein PS1-Spiel braucht auch seine .cue-Datei.",

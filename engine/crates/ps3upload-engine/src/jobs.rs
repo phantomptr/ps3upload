@@ -60,6 +60,8 @@ pub struct Options {
     pub verify: bool,
     /// Start installing the package once it is there (one `.pkg` file).
     pub install: bool,
+    /// A disc image goes in parts, `.iso.0`, `.iso.1`..., which the PS3 takes as one: FAT32 has no file over 4 GB.
+    pub split: bool,
     /// A copy on the PS3: what was copied goes away once all of it is there.
     pub moves: bool,
 }

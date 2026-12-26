@@ -70,7 +70,8 @@ export function DiscDialog({
 
   const room = drives.find((d) => d.path === drive)?.free;
   const total = (rows ?? []).reduce((sum, r) => sum + r.entry.size, 0);
-  const large = drive.startsWith("/dev_hdd") ? undefined : rows?.find((r) => r.entry.size > MOST);
+  const large = drive.startsWith("/dev_hdd") ? undefined : rows?.find((r) => r.entry.size > MOST && !/\.iso$/i.test(r.entry.name));
+  const split = !drive.startsWith("/dev_hdd") && !!rows?.some((r) => r.entry.size > MOST);
   const full = room !== undefined && room > 0 && total > room;
 
   const send = () =>
@@ -81,7 +82,7 @@ export function DiscDialog({
         for (const kind of new Set(rows.map((r) => r.kind))) {
           const there = await api.files(console, `${drive}/${FOLDERS[kind]}`).catch(() => ({ entries: [] }));
           const names = new Set(there.entries.map((e) => e.name.toLowerCase()));
-          same.push(...rows.filter((r) => r.kind === kind && names.has(r.entry.name.toLowerCase())).map((r) => r.entry.name));
+          same.push(...rows.filter((r) => r.kind === kind && ["", ".0"].some((end) => names.has(r.entry.name.toLowerCase() + end))).map((r) => r.entry.name));
         }
         setTaken(same);
         if (same.length > 0) return;
@@ -175,6 +176,7 @@ export function DiscDialog({
             </select>
           </label>
           <Check label={t("opt_verify")} checked={verify} onChange={setVerify} />
+          {split && !large && <p className="mt-2 text-(--muted)">{t("disc_split")}</p>}
           {large && <p role="alert" className="mt-2 text-(--warn)">{t("disc_too_big", { name: large.entry.name })}</p>}
           {full && !large && <p role="alert" className="mt-2 text-(--warn)">{t("no_room", { size: size(total), free: size(room) })}</p>}
           {taken.length > 0 && (

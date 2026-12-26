@@ -214,6 +214,7 @@
   "disc_drive": "Konulacağı yer",
   "disc_kind": "{name} türü",
   "disc_too_big": "{name} 4 GB'tan büyük; PS3 için hazırlanan bir USB sürücü bunu alamaz. Dahili sürücüyü seç.",
+  "disc_split": "PS3 için bir USB sürücüsü en fazla 4 GB'lık dosya alır. PS3Upload bu imajı parçalar hâlinde gönderir; PS3 bunları tek parça olarak görür.",
   "no_room": "Bunun için {size} gerekiyor, orada {free} boş yer var.",
   "send_disc": "Disk imajı gönder",
   "send_disc_body": "PS3, PS2 veya PS1 oyununun ya da bir filmin .iso dosyasını seç. PS3Upload ne olduğunu anlar ve doğru klasöre koyar. PS1 oyunu için .cue dosyası da gerekir.",

@@ -20,7 +20,8 @@ struct Inside {
     data_at: u64,
     start: u64,
     size: u64,
-    cipher: Cipher,
+    /// `None`: a piece of a plain file.
+    cipher: Option<Cipher>,
 }
 
 impl Source {
@@ -30,7 +31,7 @@ impl Source {
 
     pub async fn inside(
         path: &Path,
-        cipher: Cipher,
+        cipher: Option<Cipher>,
         data_at: u64,
         start: u64,
         size: u64,
@@ -63,7 +64,9 @@ impl Source {
         };
         let n = self.file.read(&mut buf[..most]).await?;
         if let Some(i) = &self.inside {
-            i.cipher.apply(i.start + self.at, &mut buf[..n]);
+            if let Some(cipher) = &i.cipher {
+                cipher.apply(i.start + self.at, &mut buf[..n]);
+            }
         }
         self.at += n as u64;
         Ok(n)
@@ -95,7 +98,8 @@ mod tests {
         std::fs::write(file.path(), raw).unwrap();
         let p = Package::read(&mut std::fs::File::open(file.path()).unwrap()).unwrap();
         let b = &p.items[1];
-        let mut s = Source::inside(file.path(), p.cipher, p.data_at, b.at, b.size).await.unwrap();
+        let mut s =
+            Source::inside(file.path(), Some(p.cipher), p.data_at, b.at, b.size).await.unwrap();
         assert_eq!(s.state().await.unwrap().0, 70_001);
         for from in [0, 1, 33_333, 70_000, 70_001] {
             s.seek(from as u64).await.unwrap();
@@ -104,5 +108,15 @@ mod tests {
             assert!(got == body[from..]);
             assert_eq!(s.read(&mut [0; 9]).await.unwrap(), 0); // not into what follows it
         }
+    }
+
+    #[tokio::test]
+    async fn reads_a_piece_of_a_plain_file() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(file.path(), b"0123456789").unwrap();
+        let mut s = Source::inside(file.path(), None, 0, 4, 4).await.unwrap();
+        let mut got = [0; 4];
+        s.read_exact(&mut got).await.unwrap();
+        assert_eq!((&got, s.read(&mut [0; 9]).await.unwrap()), (b"4567", 0));
     }
 }

@@ -920,6 +920,18 @@ class Installs(Helper):
         self.assertEqual(self.ask("GET", f"{at}/status")["disc"], {"what": "ps1", "path": "/dev_hdd0/PSXISO/cd.bin"})
         self.ask("POST", f"{at}/disc", {"path": None})
         self.assertEqual(self.ask("GET", f"{at}/status")["disc"], {"what": "none", "path": None})
+        # In parts for a USB drive; those of a larger one with that name go.
+        usb = self.root / "dev_usb000/PS3ISO"
+        usb.mkdir()
+        for n in (1, 2, 4):
+            (usb / f"My Game.iso.{n}").write_bytes(b"old")
+        (self.t / "My Game.iso").write_bytes(disc)
+        j = self.send(self.t / "My Game.iso", "/dev_usb000/PS3ISO", split=True, verify=True)
+        self.assertEqual((j["status"], j["files_total"]), ("done", 1), j)
+        self.assertEqual(sorted(p.name for p in usb.iterdir()), ["My Game.iso.0", "My Game.iso.4"])
+        self.assertEqual((usb / "My Game.iso.0").read_bytes(), disc)
+        self.ask("POST", f"{at}/disc", {"path": "/dev_usb000/PS3ISO/My Game.iso.0"})
+        self.ask("POST", f"{at}/disc", {"path": None})
         # What may be tidied up, and nothing else.
         self.hdd("packages/old.pkg").write_bytes(b"12345")
         self.hdd("packages/x.iso.ps3up1-1").write_bytes(b"1")

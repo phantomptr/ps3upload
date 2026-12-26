@@ -111,8 +111,8 @@ Copying a folder this way was not tried on a real PS3 yet.
 
 Yes: **Upload & Install > Choose a disc image**. PS3Upload finds out what it is and puts it into the folder for it (`PS3ISO`,
 `PS2ISO`, `PSXISO`, `DVDISO` or `BDISO`). In **Games** you then put it into the PS3's drive or start it. This needs custom
-firmware with Cobra; PS2 images do not work with PS3HEN. A copy that is still encrypted cannot start: PS3Upload says so. Send
-images over 4 GB to the internal drive. None of this was tried on a real PS3 yet.
+firmware with Cobra; PS2 images do not work with PS3HEN. A copy that is still encrypted cannot start: PS3Upload says so. An
+image over 4 GB goes onto a USB drive in parts, which the PS3 takes as one. None of this was tried on a real PS3 yet.
 
 ## It says that it cannot start a game
 

@@ -1493,7 +1493,12 @@ async fn transfer_add(State(app): State<App>, Json(input): Json<TransferInput>) 
             let name = from.file_name().and_then(|n| n.to_str());
             let name = name.ok_or_else(|| bad("Choose a file or folder"))?;
             options.install &= meta.is_file() && name.to_ascii_lowercase().ends_with(".pkg");
-            let dest = paths::join(&paths::clean(&into)?, name);
+            let image = meta.is_file() && name.to_ascii_lowercase().ends_with(".iso");
+            let large = meta.len() > paths::FAT32_MAX_FILE && paths::is_fat(&into);
+            options.split = image && (large || options.split);
+            let into = paths::clean(&into)?;
+            // In parts it is several files in that folder.
+            let dest = if options.split { into } else { paths::join(&into, name) };
             (source, paths::check_change(&dest)?)
         }
         Kind::Download => {

@@ -214,6 +214,7 @@
   "disc_drive": "Ide kerüljön",
   "disc_kind": "{name} típusa",
   "disc_too_big": "{name} nagyobb 4 GB-nál, ezt a PS3-hoz használható USB-meghajtó nem tudja tárolni. Válaszd a belső meghajtót.",
+  "disc_split": "A PS3-hoz való USB-meghajtón legfeljebb 4 GB-os fájl fér el. A PS3Upload részekben küldi el ezt a képfájlt, a PS3 pedig egynek veszi őket.",
   "no_room": "Ehhez {size} kell, ott pedig {free} szabad.",
   "send_disc": "Lemezkép küldése",
   "send_disc_body": "Válaszd ki egy PS3-, PS2- vagy PS1-játék vagy egy film .iso fájlját. A PS3Upload kideríti, mi az, és a megfelelő mappába teszi. Egy PS1-játékhoz a .cue fájlja is kell.",

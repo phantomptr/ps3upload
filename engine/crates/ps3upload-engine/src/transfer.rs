@@ -274,12 +274,17 @@ async fn upload(handle: &Handle, ftp: &mut Ftp, console: &Console) -> Step<Optio
             .await
             .map_err(|e| failed(e.to_string()))?
             .map_err(|e| failed(format!("{}: {e}", source.display())))?;
-        handle.set_plan(plan);
+        let name = source.file_name().and_then(|n| n.to_str()).unwrap_or("disc.iso");
+        let split = options.split && is_file(&plan);
+        handle.set_plan(if split { walk::in_parts(&plan, name) } else { plan });
     }
     if let Some(restore) = handle.edit(|j| j.restore.clone()) {
         return put_back(handle, ftp, &source, &dest, restore).await;
     }
     let is_file = send_tree(handle, ftp, &source, &dest, options).await?;
+    if options.split {
+        forget_later_parts(handle, ftp, &dest).await?;
+    }
     if options.install && is_file {
         let addr = address(&console.host, console.http_port).await.map_err(failed)?;
         WebMan::new(addr)
@@ -293,6 +298,23 @@ async fn upload(handle: &Handle, ftp: &mut Ftp, console: &Console) -> Step<Optio
             })?;
     }
     Ok(None)
+}
+
+/// Another image with this name may have had more parts: the PS3 would take them for parts of this one.
+async fn forget_later_parts(handle: &Handle, ftp: &mut Ftp, dest: &str) -> Step<()> {
+    let plan = handle.edit(|j| j.plan.clone()).unwrap_or_default();
+    let last = plan.files.last().and_then(|f| f.rel.rsplit_once('.'));
+    let Some((name, Ok(last))) = last.map(|(name, n)| (name, n.parse::<u32>())) else {
+        return Ok(());
+    };
+    for n in last + 1..32 {
+        let path = paths::join(dest, &format!("{name}.{n}"));
+        if ftp.size(&path).await?.is_none() {
+            break;
+        }
+        ftp.delete_file(&path).await?;
+    }
+    Ok(())
 }
 
 /// A save's backup: all of it goes into a folder of its own, then the save that is there is moved aside and the
@@ -665,8 +687,12 @@ async fn send_file(
     let io = |e: std::io::Error| failed(format!("{}: {e}", from.display()));
     let inside = handle.edit(|j| {
         let plan = j.plan.as_ref()?;
-        let (file, package) = (plan.files.get(index)?, plan.package.as_ref()?);
-        Some((package.cipher.clone(), package.data_at, file.inside?, file.size, file.modified))
+        let file = plan.files.get(index)?;
+        let (cipher, data_at) = match &plan.package {
+            Some(package) => (Some(package.cipher.clone()), package.data_at),
+            None => (None, 0), // a part of a disc image
+        };
+        Some((cipher, data_at, file.inside?, file.size, file.modified))
     });
     let mut file = match &inside {
         Some((cipher, data_at, start, size, _)) => {
@@ -677,7 +703,7 @@ async fn send_file(
     let (size, modified) = file.state().await.map_err(io)?;
     if inside.is_some_and(|(.., planned)| planned != modified) {
         // Another package may have other files in other places.
-        return Err(failed("The package was changed since this install started. Start it again"));
+        return Err(failed("This file was changed since the transfer started. Start it again"));
     }
     // Changed since the plan was made: what is on the PS3 already is of the old file.
     let changed = handle.edit(|j| {

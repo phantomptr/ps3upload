@@ -147,6 +147,26 @@ pub async fn remote(ftp: &mut Ftp, source: &str) -> Result<Plan, WalkError> {
     Ok(plan)
 }
 
+/// As large as others make them: a whole number of what the PS3 reads at once, under 4 GB.
+const PART: u64 = 0xFFFF_0000;
+
+/// One file as parts: `name.0`, `name.1`...
+pub fn in_parts(plan: &Plan, name: &str) -> Plan {
+    parts_of(plan, name, PART)
+}
+
+fn parts_of(plan: &Plan, name: &str, most: u64) -> Plan {
+    let Some(file) = plan.files.first() else { return plan.clone() };
+    let part = |n: u64| PlanFile {
+        rel: format!("{name}.{n}"),
+        size: most.min(file.size - n * most),
+        modified: file.modified,
+        inside: Some(n * most),
+        keep: false,
+    };
+    Plan { files: (0..file.size.div_ceil(most).max(1)).map(part).collect(), ..Plan::default() }
+}
+
 /// When a file on the PS3 was changed, by the PS3's clock; 0 when its folder does not say.
 pub async fn modified_there(ftp: &mut Ftp, file: &str) -> Result<u64, FtpError> {
     let list = ftp.list(paths::parent(file)).await?;
@@ -198,6 +218,29 @@ pub fn free_name(dir: &Path, name: &str, promised: &[String]) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_in_parts() {
+        let one = |size| Plan {
+            files: vec![PlanFile { size, modified: 7, ..PlanFile::default() }],
+            ..Plan::default()
+        };
+        let parts: Vec<_> = parts_of(&one(25), "a.iso", 10)
+            .files
+            .into_iter()
+            .map(|f| (f.rel, f.size, f.inside))
+            .collect();
+        assert_eq!(
+            parts,
+            [
+                ("a.iso.0".into(), 10, Some(0)),
+                ("a.iso.1".into(), 10, Some(10)),
+                ("a.iso.2".into(), 5, Some(20))
+            ]
+        );
+        assert_eq!(parts_of(&one(20), "a.iso", 10).files.len(), 2);
+        assert_eq!(in_parts(&one(20), "a.iso").files.len(), 1);
+    }
 
     #[test]
     fn plans_a_folder() {

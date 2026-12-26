@@ -214,6 +214,7 @@
   "disc_drive": "保存先",
   "disc_kind": "{name} の種類",
   "disc_too_big": "{name} は 4 GB を超えるため、PS3 用の USB ドライブには入りません。内蔵ドライブを選んでください。",
+  "disc_split": "PS3 用の USB ドライブに置けるファイルは 4 GB までです。PS3Upload はこのイメージを分割して送り、PS3 は 1 つのものとして扱います。",
   "no_room": "{size} 必要ですが、空きは {free} です。",
   "send_disc": "ディスクイメージを送る",
   "send_disc_body": "PS3、PS2、PS1 のゲームや映画の .iso ファイルを選んでください。PS3Upload が中身を判別して、正しいフォルダーに入れます。PS1 のゲームには .cue ファイルも必要です。",

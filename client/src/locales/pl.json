@@ -214,6 +214,7 @@
   "disc_drive": "Umieść na",
   "disc_kind": "Rodzaj: {name}",
   "disc_too_big": "{name} ma więcej niż 4 GB, a tyle nie zmieści się na dysku USB dla PS3. Wybierz dysk wewnętrzny.",
+  "disc_split": "Dysk USB dla PS3 mieści pliki do 4 GB. PS3Upload wysyła ten obraz w częściach, które PS3 traktuje jako całość.",
   "no_room": "Potrzeba {size}, a wolne jest tam {free}.",
   "send_disc": "Wyślij obraz płyty",
   "send_disc_body": "Wybierz plik .iso z grą na PS3, PS2 lub PS1 albo z filmem. PS3Upload sprawdzi, co to jest, i umieści go we właściwym folderze. Gra na PS1 potrzebuje też pliku .cue.",

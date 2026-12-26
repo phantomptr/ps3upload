@@ -214,6 +214,7 @@
   "disc_drive": "放置位置",
   "disc_kind": "{name} 的類型",
   "disc_too_big": "{name} 大於 4 GB，PS3 用的 USB 磁碟機存不下。請選擇內建硬碟。",
+  "disc_split": "PS3 的 USB 隨身碟只能存放 4 GB 以下的檔案。PS3Upload 會把這個映像檔分成幾個部分傳送，PS3 會將它們視為同一個。",
   "no_room": "需要 {size}，但那裡只剩 {free} 可用。",
   "send_disc": "傳送光碟映像檔",
   "send_disc_body": "選擇 PS3、PS2 或 PS1 遊戲或影片的 .iso 檔案。PS3Upload 會辨識內容並放進正確的資料夾。PS1 遊戲還需要 .cue 檔案。",

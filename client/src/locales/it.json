@@ -214,6 +214,7 @@
   "disc_drive": "Mettila su",
   "disc_kind": "Tipo di {name}",
   "disc_too_big": "{name} supera i 4 GB, che un'unità USB per la PS3 non può contenere. Scegli l'unità interna.",
+  "disc_split": "Un'unità USB per la PS3 contiene file fino a 4 GB. PS3Upload invia questa immagine in più parti, che la PS3 tratta come una sola.",
   "no_room": "Servono {size}, e lì ci sono {free} liberi.",
   "send_disc": "Invia un'immagine disco",
   "send_disc_body": "Scegli il file .iso di un gioco PS3, PS2 o PS1 o di un film. PS3Upload capisce di cosa si tratta e lo mette nella cartella giusta. Un gioco PS1 ha bisogno anche del suo file .cue.",

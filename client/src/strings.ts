@@ -228,6 +228,7 @@ export const en = {
   disc_drive: "Put it on",
   disc_kind: "Kind of {name}",
   disc_too_big: "{name} is larger than 4 GB, which a USB drive for the PS3 cannot hold. Choose the internal drive.",
+  disc_split: "A USB drive for the PS3 holds files of up to 4 GB. PS3Upload sends this image in parts, which the PS3 takes as one.",
   no_room: "This needs {size}, and {free} are free there.",
   send_disc: "Send a disc image",
   send_disc_body: "Choose an .iso file of a PS3, PS2 or PS1 game or a film. PS3Upload finds out what it is and puts it into the right folder. A PS1 game also needs its .cue file.",

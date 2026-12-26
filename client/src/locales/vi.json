@@ -214,6 +214,7 @@
   "disc_drive": "Đặt vào",
   "disc_kind": "Loại của {name}",
   "disc_too_big": "{name} lớn hơn 4 GB, ổ USB dùng cho PS3 không chứa được. Hãy chọn ổ trong.",
+  "disc_split": "Ổ USB cho PS3 chỉ chứa được tệp tối đa 4 GB. PS3Upload gửi ảnh đĩa này thành nhiều phần, PS3 sẽ coi chúng là một.",
   "no_room": "Cần {size}, nhưng ở đó chỉ còn trống {free}.",
   "send_disc": "Gửi ảnh đĩa",
   "send_disc_body": "Chọn tệp .iso của trò chơi PS3, PS2 hoặc PS1, hay của một bộ phim. PS3Upload nhận biết đó là gì và đặt vào đúng thư mục. Trò chơi PS1 còn cần tệp .cue.",
