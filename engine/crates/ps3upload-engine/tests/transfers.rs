@@ -188,15 +188,13 @@ async fn late_delete(rename_works: bool) {
     let rig = Rig::new().await;
     let faults = &rig.ps3.state.faults;
     faults.no_rename.store(!rename_works, SeqCst);
-    faults.late_delete_ms.store(2300, SeqCst);
-    faults.upload_delay_ms.store(5, SeqCst);
+    faults.late_delete_in_next.store(true, SeqCst);
     faults.cut_upload_after.store(2_000_000, SeqCst);
     let data = bytes(6_000_000);
     let from = rig.file("a", &data);
     let id = rig.upload(&from, PKG, Options::default());
     let view = rig.over(&id).await;
     assert_eq!((view.status, view.message), (Status::Done, None));
-    tokio::time::sleep(Duration::from_millis(2500)).await;
     assert_eq!(rig.on_ps3(PKG), data);
     assert!(rig.temporary(DIR).is_empty());
     let log = rig.ps3.log();

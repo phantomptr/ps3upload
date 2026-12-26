@@ -29,6 +29,8 @@ pub struct Faults {
     /// After a cut, the broken upload's file is deleted this much later, by path, like webMAN's
     /// thread that only notices when its receive times out.
     pub late_delete_ms: AtomicU64,
+    /// The same, but at the worst moment: as soon as the next upload has begun to arrive.
+    pub late_delete_in_next: AtomicBool,
     /// A cut leaves the partial file (the PS3 saw a clean end).
     pub cut_keeps_file: AtomicBool,
     /// Slows uploads down: pause per 64 KiB.
@@ -49,6 +51,7 @@ pub struct State {
     /// Every FTP command and web request, in order.
     pub log: Mutex<Vec<String>>,
     slots: Semaphore,
+    doomed: Mutex<Option<PathBuf>>,
 }
 
 pub struct FakePs3 {
@@ -85,6 +88,7 @@ impl FakePs3 {
             password,
             log: Mutex::default(),
             slots: Semaphore::new(2),
+            doomed: Mutex::default(),
         });
         let ftp = TcpListener::bind((Ipv4Addr::LOCALHOST, ftp_port)).await?;
         let http = TcpListener::bind((Ipv4Addr::LOCALHOST, http_port)).await?;
@@ -296,6 +300,10 @@ async fn store(
         }
         f.write_all(&buf[..n]).await.ok()?;
         got += n as i64;
+        let doomed = st.doomed.lock().unwrap().take();
+        if let Some(doomed) = doomed {
+            let _ = fs::remove_file(doomed).await;
+        }
         let delay = faults.upload_delay_ms.load(SeqCst);
         if delay > 0 {
             tokio::time::sleep(Duration::from_millis(delay)).await;
@@ -307,7 +315,9 @@ async fn store(
             if !faults.cut_keeps_file.load(SeqCst) {
                 let late = Duration::from_millis(faults.late_delete_ms.load(SeqCst));
                 let path = path.to_path_buf();
-                if late.is_zero() {
+                if faults.late_delete_in_next.load(SeqCst) {
+                    *st.doomed.lock().unwrap() = Some(path);
+                } else if late.is_zero() {
                     let _ = fs::remove_file(path).await;
                 } else {
                     tokio::spawn(async move {
