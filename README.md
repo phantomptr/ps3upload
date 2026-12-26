@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://phantomptr.github.io/ps3upload/">
+  <a href="https://ps3upload.phantomptr.com/">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="branding/logo-dark.svg">
       <img src="branding/logo.svg" alt="PS3Upload" width="440">
@@ -10,7 +10,7 @@
 <h3 align="center">Send games and files to your jailbroken PS3, control it, and look after it.<br>From your computer, phone or browser.</h3>
 
 <p align="center">
-  <a href="https://phantomptr.github.io/ps3upload/"><img alt="Website" src="https://img.shields.io/badge/Website-1769ff?style=for-the-badge"></a>
+  <a href="https://ps3upload.phantomptr.com/"><img alt="Website" src="https://img.shields.io/badge/Website-1769ff?style=for-the-badge"></a>
   <a href="#get-started"><img alt="Get started" src="https://img.shields.io/badge/Get_started-0d2f66?style=for-the-badge"></a>
   <a href="FAQ.md"><img alt="Questions and answers" src="https://img.shields.io/badge/FAQ-0d2f66?style=for-the-badge"></a>
   <a href="https://discord.gg/fzK3xddtrM"><img alt="UndefinedLab on Discord" src="https://img.shields.io/badge/Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white"></a>

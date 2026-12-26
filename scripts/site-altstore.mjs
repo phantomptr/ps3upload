@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Writes site/altstore.json: the iPhone source (AltStore, SideStore, Feather) at the website's own
-// address, https://phantomptr.github.io/ps3upload/altstore.json. Run by .github/workflows/pages.yml.
+// address, https://ps3upload.phantomptr.com/altstore.json. Run by .github/workflows/pages.yml.
 //
 // It is a copy of the newest promoted release's altstore.json (scripts/release/gen-altstore-source.py).
 // When that can't be had, the copy the site serves now is kept: a source that disappears makes
@@ -12,7 +12,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const out = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "site", "altstore.json");
 const SOURCES = [
   "https://github.com/phantomptr/ps3upload/releases/latest/download/altstore.json",
-  "https://phantomptr.github.io/ps3upload/altstore.json",
+  "https://ps3upload.phantomptr.com/altstore.json",
 ];
 
 /** Where an iPhone app file may come from: this project's own releases. */

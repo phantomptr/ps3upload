@@ -70,4 +70,5 @@ Phones, Docker and copies that run without installing are updated by hand.
   ```
 - **The Docker image** is private after its first push: GitHub > Packages > ps3upload-engine-webui > Package settings >
   Change visibility.
-- **The website's address.** At the domain's DNS: a CNAME record `ps3upload` that points to `phantomptr.github.io`.
+- **The website's address** is https://ps3upload.phantomptr.com: a CNAME record `ps3upload` at the domain's DNS points to
+  `phantomptr.github.io`, and the name is set in the repository's Pages settings (done 2026-12-26).
