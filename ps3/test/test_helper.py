@@ -23,7 +23,7 @@ import urllib.request
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import pretend_disc  # noqa: E402
-VERSION = "0.0.12"
+VERSION = "0.0.13"
 
 
 def package(content_id, kind, files):

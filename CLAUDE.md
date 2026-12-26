@@ -40,6 +40,9 @@ want PS3Upload to rely on them.
 - After changing `ps3/`, raise the `VERSION` in that program: only a newer one replaces what runs.
 - `tests/pretend_ps3.py`: the real engine against console-testbed's pretend PS3 (another project's, made
   from webMAN's source on its own). Run it after changing transfers; about 45 s.
+- `tests/pretend_menu.py`: the real engine, helper and play plugin against console-testbed's PS3 menu (states and times as
+  measured, disc images, power cuts, drives pulled out; what froze the real PS3 fails). 20 s. Run it after changing `ps3/`,
+  `copy.rs`, `transfer.rs`, `games.rs` or `discs.rs`; new measurements from the real PS3 go to that project's session.
 - `docs/WEBMAN.md`: how webMAN really behaves. Read it before changing `ftp.rs` or `transfer.rs`.
   New findings go there, and into the fake PS3 when they matter for safety.
 - `docs/LESSONS.md`: what the siblings learned the hard way, what is done here and what is left, and

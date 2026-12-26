@@ -42,7 +42,7 @@
 #include "sum.h"
 
 #ifndef VERSION /* the tests build an old one */
-#define VERSION "0.0.12"
+#define VERSION "0.0.13"
 #endif
 
 SYS_MODULE_INFO(ps3upload_helper, 0, 0, 1);
@@ -385,8 +385,10 @@ static void do_stor(session *c)
 			have = 0;
 		}
 	}
-	/* The PS3 may start this one by itself: a power cut must not leave half of it under its name. */
-	if (strncmp(c->path, BOOT_LOADER, sizeof(BOOT_LOADER) - 1) == 0 && sysLv2FsFsync(fd) != 0 && !problem)
+	/* The PS3 may start the first one by itself, and a save takes the place of the one that was there: a power cut must
+	 * not leave half of it under its name. */
+	if ((strncmp(c->path, BOOT_LOADER, sizeof(BOOT_LOADER) - 1) == 0 || is_or_in(c->path, "/dev_hdd0/tmp/ps3upload/restore"))
+	    && sysLv2FsFsync(fd) != 0 && !problem)
 		problem = "451 The drive did not take it";
 	if (sysLv2FsClose(fd) != 0 && !problem)
 		problem = "451 The file could not be finished";

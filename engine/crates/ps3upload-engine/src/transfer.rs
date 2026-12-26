@@ -372,6 +372,11 @@ pub async fn send_tree(
     }
 
     let mut known: HashMap<String, HashMap<String, Entry>> = HashMap::new();
+    let doubtful = match options.existing {
+        Existing::SkipSameSize => first, // theirs may differ, and stays
+        Existing::Replace if options.verify => 0,
+        Existing::Replace => first_doubtful(&plan, first),
+    };
     for index in order(handle, first, plan.files.len()) {
         let file = &plan.files[index];
         check(handle)?;
@@ -395,7 +400,11 @@ pub async fn send_tree(
                 walk::modified_ms(&m) == file.modified
                     && (file.inside.is_some() || m.len() == file.size)
             };
-            if now.is_none_or(same) {
+            let gone = now.is_none();
+            let unchanged = now.is_none_or(same);
+            // Sent before a break, and perhaps never written to the drive: a power cut leaves the right size.
+            let looks = index >= doubtful && !gone && !file.keep && ftp.can_sum();
+            if unchanged && (!looks || arrived_right(handle, ftp, index, &from, &to).await?) {
                 continue;
             }
         }
@@ -428,6 +437,33 @@ pub async fn send_tree(
     }
     handle.save();
     Ok(is_file)
+}
+
+/// From here on the finished files are read again after a break: the last ones that arrived, which the PS3 may not have
+/// written to its drive yet when its power went.
+fn first_doubtful(plan: &Plan, next: usize) -> usize {
+    let mut bytes = 0;
+    let mut recent = |f: &PlanFile| {
+        bytes += f.size;
+        bytes <= TAIL_SUM_BROKEN
+    };
+    // The one before the break always.
+    let count = plan.files[..next].iter().rev().take_while(|f| recent(f)).count().max(1);
+    next.saturating_sub(count)
+}
+
+/// Compares a finished file on the PS3 with the one here.
+async fn arrived_right(
+    handle: &Handle,
+    ftp: &mut Ftp,
+    index: usize,
+    from: &Path,
+    to: &str,
+) -> Step<bool> {
+    let io = |e: std::io::Error| failed(format!("{}: {e}", from.display()));
+    let (mut file, _) = open_source(handle, index, from).await.map_err(io)?;
+    let (size, _) = file.state().await.map_err(io)?;
+    same_file(handle, ftp, to, size, &mut file).await
 }
 
 /// The unfinished file, then those not sent yet, then the finished ones once more: someone may have
@@ -675,6 +711,29 @@ async fn same_content(
     Ok(same && at == end)
 }
 
+/// What a file of the plan is read from; for a part of a larger file also when that was changed last.
+async fn open_source(
+    handle: &Handle,
+    index: usize,
+    from: &Path,
+) -> std::io::Result<(Source, Option<u64>)> {
+    let inside = handle.edit(|j| {
+        let plan = j.plan.as_ref()?;
+        let file = plan.files.get(index)?;
+        let (cipher, data_at) = match &plan.package {
+            Some(package) => (Some(package.cipher.clone()), package.data_at),
+            None => (None, 0), // a part of a disc image
+        };
+        Some((cipher, data_at, file.inside?, file.size, file.modified))
+    });
+    Ok(match inside {
+        Some((cipher, data_at, start, size, modified)) => {
+            (Source::inside(from, cipher, data_at, start, size).await?, Some(modified))
+        }
+        None => (Source::open(from).await?, None),
+    })
+}
+
 async fn send_file(
     handle: &Handle,
     ftp: &mut Ftp,
@@ -685,23 +744,9 @@ async fn send_file(
     verify: bool,
 ) -> Step<()> {
     let io = |e: std::io::Error| failed(format!("{}: {e}", from.display()));
-    let inside = handle.edit(|j| {
-        let plan = j.plan.as_ref()?;
-        let file = plan.files.get(index)?;
-        let (cipher, data_at) = match &plan.package {
-            Some(package) => (Some(package.cipher.clone()), package.data_at),
-            None => (None, 0), // a part of a disc image
-        };
-        Some((cipher, data_at, file.inside?, file.size, file.modified))
-    });
-    let mut file = match &inside {
-        Some((cipher, data_at, start, size, _)) => {
-            Source::inside(from, cipher.clone(), *data_at, *start, *size).await.map_err(io)?
-        }
-        None => Source::open(from).await.map_err(io)?,
-    };
+    let (mut file, planned) = open_source(handle, index, from).await.map_err(io)?;
     let (size, modified) = file.state().await.map_err(io)?;
-    if inside.is_some_and(|(.., planned)| planned != modified) {
+    if planned.is_some_and(|planned| planned != modified) {
         // Another package may have other files in other places.
         return Err(failed("This file was changed since the transfer started. Start it again"));
     }
