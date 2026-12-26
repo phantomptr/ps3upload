@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import type { Status } from "./api";
 import { findings } from "./screens/Health";
+import { nextLook } from "./status";
 
 const status = (more: Partial<Status>, cpu = 60): Status => ({
   helper: "0.0.12", webman: null, firmware: null, game: null, uptime: null, runtime: null,
@@ -27,4 +28,14 @@ test("says what is wrong, the worst first", () => {
 test("what an old helper does not say is not judged", () => {
   const all = findings(status({ clock: null, starts_with_ps3: null, volumes: [] }), undefined, null);
   expect(all).toHaveLength(2);
+});
+
+test("asks again soon when an answer is missing or a name is not known yet", () => {
+  const usual = nextLook(status({}), 0);
+  expect(nextLook(null, 1)).toBeLessThan(3000);
+  expect(nextLook(status({}), 2)).toBe(usual);
+  const game = (id: string | null) => status({ running: { state: "game", id, title: null } });
+  expect(nextLook(game(null), 0)).toBeGreaterThan(8000);
+  expect(nextLook(game(null), 0)).toBeLessThan(usual);
+  expect(nextLook(game("BLUS30000"), 0)).toBe(usual);
 });
