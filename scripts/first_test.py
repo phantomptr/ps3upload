@@ -4,8 +4,8 @@
     python3 scripts/first_test.py            finds the PS3, then looks, shows a message, and sends one file and back
     python3 scripts/first_test.py --mb 100   the same with a larger file, for the speed
 
-It works through the app's own engine, writes only into /dev_hdd0/tmp/ps3upload-test, and removes that again. It
-does not install, restart, pair, or change a setting. The names of games and saves are counted, not shown.
+It works through the app's own engine, writes only into /dev_hdd0/tmp/ps3upload-test, and with a USB drive in the PS3
+into a folder of the same name there, and removes them again. It does not install, restart, pair, or change a setting. The names of games and saves are counted, not shown.
 """
 import argparse
 import hashlib
@@ -110,6 +110,43 @@ def main():
             transfer({"kind": "upload", "source": str(folder), "into": FOLDER})
             return f"{100 / (time.monotonic() - began):.0f} small files a second"
 
+    def seconds(body):
+        began = time.monotonic()
+        job = transfer(body)
+        return job, time.monotonic() - began
+
+    def checked():
+        """The PS3 reads its drive again and adds it up: how fast is that?"""
+        with tempfile.TemporaryDirectory() as t:
+            here = pathlib.Path(t, "to copy", "large.bin")
+            here.parent.mkdir()
+            here.write_bytes(os.urandom(1 << 20) * a.mb)
+            (here.parent / "small.txt").write_text("PS3Upload")
+            body = {"kind": "upload", "source": str(here.parent), "into": FOLDER}
+            plain = seconds(body)[1]
+            full = seconds({**body, "options": {"verify": True}})[1]
+            return f"{a.mb} MB in {plain:.1f} s, with the full check {full:.1f} s"
+
+    def on_the_ps3(into, moves=False):
+        _, took = seconds({"kind": "copy", "source": f"{FOLDER}/to copy", "into": into, "options": {"moves": moves}})
+        there = ask("GET", f"{at}/size?path={urllib.parse.quote(into + '/to copy')}")
+        if (there["bytes"], there["files"]) != (a.mb * (1 << 20) + 9, 2):
+            raise RuntimeError(f"not all of it is there: {there}")
+        return f"{a.mb / took:.1f} MB/s"
+
+    def sizes():
+        games = ask("GET", f"{at}/games")
+        began, total, longest = time.monotonic(), 0, 0
+        for g in games:
+            one = time.monotonic()
+            total += ask("GET", f"{at}/size?path={urllib.parse.quote(g['path'])}")["bytes"]
+            longest = max(longest, time.monotonic() - one)
+        return f"{len(games)} games, {total / 1e9:.1f} GB, counted in {time.monotonic() - began:.1f} s, the slowest in {longest:.1f} s"
+
+    def usb():
+        drives = [v["path"] for v in ask("GET", f"{at}/status")["volumes"] if v["path"].startswith("/dev_usb")]
+        return drives[0] + "/ps3upload-test" if drives else None
+
     def message():
         ask("POST", f"{at}/notify", {"message": "PS3Upload: the test works. ÄÖÜ é ñ あ"})
         return "look at the TV: is it there, with all its letters?"
@@ -127,13 +164,23 @@ def main():
         return f"{len(games)} games and apps ({pictures} pictures in the first {len(games[:5])}), {len(s['saves'])} saves of {len(s['users'])} users"
 
     if step("look", look):
+        stick = usb()
         step("message", message)
         step("games and saves", titles)
         try:
             step("one file there and back", there_and_back)
             step("many small files", many)
+            step("the size of the games", sizes)
+            if step("the full check", checked):
+                step("a copy on the internal drive", lambda: on_the_ps3(f"{FOLDER}/copy"))
+                if stick:
+                    step("a copy to the USB drive", lambda: on_the_ps3(stick))
+                    step("moved to the USB drive", lambda: on_the_ps3(stick, moves=True))
+                else:
+                    print("no     USB drive in the PS3: copying to one was not tried")
         finally:
-            step("clean up", lambda: ask("POST", f"{at}/delete", {"path": FOLDER}) == {} and "the test folder is gone")
+            for folder in filter(None, (FOLDER, stick)):
+                step(f"clean up {folder}", lambda: ask("POST", f"{at}/delete", {"path": folder}) is not None and "gone")
         step("look again", look)
     print("Bug report:", ask("POST", "/report")["path"])
     if failed:
