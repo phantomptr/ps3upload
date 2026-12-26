@@ -107,6 +107,24 @@ class Play(unittest.TestCase):
         s.sendall(b"SLOTS\n")
         self.assertTrue(f.readline().startswith(b"ERROR"))  # and what was asked in the middle is not answered late
 
+    def test_every_point_comes_in_turn(self):
+        s, f = socket.create_connection(("127.0.0.1", self.port), timeout=5), None
+        f = s.makefile("rb")
+        f.readline()
+        seen = []
+        for _ in range(36):
+            s.sendall(b"SCREEN\n")
+            head = f.readline().split()
+            seen.append(tuple(map(int, head[3:])))
+            while n := struct.unpack(">H", f.read(2))[0]:
+                f.read(n)
+        self.assertEqual({p[1] for p in seen}, {3})
+        for start in range(0, 19):  # whenever somebody begins to look
+            self.assertEqual(len(set(seen[start:start + 18])), 18)
+        self.assertTrue(all(a[2:] == b[2:] for a, b in zip(seen, seen[1:]) if b[0] == 1))  # both halves have the same ones
+        f.close()
+        s.close()
+
     def test_the_screen_changes_places(self):
         self.picture(640, 360, 3)  # nothing of a place that is wiped by now
 
@@ -130,7 +148,7 @@ class Play(unittest.TestCase):
         def ask():
             s.sendall(b"SCREEN\n")
             head = f.readline()
-            if head != b"SCREEN 0 0 0\n":
+            if head != b"SCREEN 0 0 0 0 0 0\n":
                 while n := struct.unpack(">H", f.read(2))[0]:
                     f.read(n)
             return int(head.split()[1])
@@ -158,7 +176,7 @@ class Play(unittest.TestCase):
     def test_an_odd_screen(self):
         s, f = self.connect()
         s.sendall(b"SCREEN\nSCREEN\n")
-        self.assertEqual([f.readline(), f.readline()], ["SCREEN 0 0 0\n"] * 2)
+        self.assertEqual([f.readline(), f.readline()], ["SCREEN 0 0 0 0 0 0\n"] * 2)
         f.close()
         s.close()
 
@@ -180,7 +198,7 @@ class Play(unittest.TestCase):
     def connect(self):
         s = socket.create_connection(("127.0.0.1", self.port), timeout=5)
         f = s.makefile("r")
-        self.assertEqual(f.readline(), "PS3Upload play 0.0.18\n")
+        self.assertEqual(f.readline(), "PS3Upload play 0.0.19\n")
         return s, f
 
     def said(self):
@@ -561,7 +579,7 @@ class Whole(unittest.TestCase):
         start = time.monotonic()
         for i in range(20):
             got = page.next()
-            self.assertEqual((got[0], struct.unpack(">HH", got[1:5]), got[6:8], got[-2:]), (4, (640, 360), b"\xff\xd8", b"\xff\xd9"))
+            self.assertEqual((got[0], struct.unpack(">HH", got[1:5]), got[6], got[9:11], got[-2:]), (4, (640, 360), 2, b"\xff\xd8", b"\xff\xd9"))
             self.assertEqual(got[5], (first := got[5] if i == 0 else 1 - first))
             if i == 5:  # the buttons go through while it runs
                 page.send(bytes([0x10, 0x40, 0, 128, 128, 128, 128]))

@@ -8,6 +8,7 @@ import {
   Maximize,
   Minimize,
   MonitorPlay,
+  SlidersHorizontal,
   Square,
   Volume2,
   VolumeX,
@@ -19,6 +20,7 @@ import { place } from "../format";
 import { notify } from "../notices";
 import { DrawnController, TouchController, useTouchScreen, useUpright } from "../Controller";
 import { KEYS, noTouch, padState, REST } from "../pad";
+import { type Look, PLAIN, savedLook, saveLook, type Size } from "../picture";
 import { Player, readMenu, readPacket } from "../stream";
 import { t } from "../strings";
 import { Button, Card, Confirm, Notice, Page, Spinner } from "../ui";
@@ -45,7 +47,9 @@ export function Play({ console }: { console: Console }) {
   const [state, setState] = useState<State>("off");
   const [want, setWant] = useState<Want>("menu");
   const [picture, setPicture] = useState(false);
-  const [shown, setShown] = useState(false);
+  /** Of the PS3's picture; null before the first one. */
+  const [size, setSize] = useState<Size | null>(null);
+  const shown = !!size;
   const [inGame, setInGame] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [padName, setPadName] = useState<string | null>(null);
@@ -55,7 +59,7 @@ export function Play({ console }: { console: Console }) {
   const [pairOpen, setPairOpen] = useState(false);
   const socket = useRef<WebSocket | null>(null);
   const player = useRef<Player | null>(null);
-  const canvas = useRef<HTMLCanvasElement>(null);
+  const screen = useRef<HTMLDivElement>(null);
   const touch = useRef(noTouch());
   const [sent, setSent] = useState<Uint8Array>(REST);
   const tell = useRef(() => {});
@@ -70,7 +74,7 @@ export function Play({ console }: { console: Console }) {
     setState("off");
     setSent(REST);
     setPicture(false);
-    setShown(false);
+    setSize(null);
     setInGame(false);
   }, []);
   useEffect(() => stop, [stop]);
@@ -84,8 +88,8 @@ export function Play({ console }: { console: Console }) {
     }
     setWant(want);
     setState("connecting");
-    if (want !== "control" && canvas.current) {
-      player.current = new Player(canvas.current, () => setShown(true));
+    if (want !== "control" && screen.current) {
+      player.current = new Player(screen.current, setSize);
     }
     const s = new WebSocket(api.playUrl(console.id, want));
     s.binaryType = "arraybuffer";
@@ -202,12 +206,12 @@ export function Play({ console }: { console: Console }) {
         {note && <Notice>{note}</Notice>}
 
         <Stage
-          canvas={canvas}
+          screen={screen}
           player={player}
           state={state}
           want={want}
           picture={picture}
-          shown={shown}
+          size={size}
           name={console.name}
           pad={fingers ? pad : null}
           onStop={stop}
@@ -327,6 +331,7 @@ export function Play({ console }: { console: Console }) {
               <div className="space-y-2 text-xs leading-relaxed text-(--muted)">
                 <p>{t("play_picture_hint")}</p>
                 <p>{t("play_menu_hint")}</p>
+                <p>{t("play_edges")}</p>
                 <p>{t("play_new")}</p>
               </div>
             </Card>
@@ -360,6 +365,58 @@ function Words({ busy, children }: { busy?: boolean; children: ReactNode }) {
   );
 }
 
+/** How the picture is made larger and what its colours are like: seen at once, and kept. */
+function Tuning({ look, slow, onLook, onClose }: { look: Look; slow: boolean; onLook: (look: Look) => void; onClose: () => void }) {
+  const slider = (key: "sharpen" | "brightness" | "contrast" | "colour", from: number) => (
+    <label key={key} className="block">
+      <span className="flex justify-between text-xs">
+        {t(`look_${key}`)}
+        <span className="text-white/60 tabular-nums">{look[key]}</span>
+      </span>
+      <input
+        type="range"
+        tabIndex={-1}
+        min={from}
+        max={from < 0 ? 50 : 100}
+        value={look[key]}
+        onChange={(e) => onLook({ ...look, [key]: Number(e.target.value) })}
+        // The arrow keys belong to the PS3.
+        onPointerUp={(e) => e.currentTarget.blur()}
+        className="w-full accent-white"
+      />
+    </label>
+  );
+  return (
+    <div role="group" aria-label={t("look_title")} className="absolute end-3 top-16 z-30 max-h-[calc(100%-5rem)] w-72 max-w-[calc(100%-1.5rem)] space-y-3 overflow-y-auto rounded-2xl bg-black/80 p-4 text-sm text-white backdrop-blur-md">
+      <div className="grid grid-cols-3 gap-1 rounded-full bg-white/10 p-1">
+        {(["smart", "sharp", "off"] as const).map((enhance) => (
+          <button
+            key={enhance}
+            type="button"
+            tabIndex={-1}
+            aria-pressed={look.enhance === enhance}
+            onClick={() => onLook({ ...look, enhance })}
+            className="min-h-8 rounded-full px-2 text-xs font-medium aria-pressed:bg-white aria-pressed:text-black"
+          >
+            {t(`look_${enhance}`)}
+          </button>
+        ))}
+      </div>
+      <p className="text-xs text-white/65">{t(look.enhance === "smart" && slow ? "look_slow" : `look_${look.enhance}_about`)}</p>
+      {look.enhance !== "off" && slider("sharpen", 0)}
+      {(["brightness", "contrast", "colour"] as const).map((key) => slider(key, -50))}
+      <div className="flex justify-between">
+        <button type="button" tabIndex={-1} className="min-h-8 rounded-full px-3 text-xs hover:bg-white/15" onClick={() => onLook(PLAIN)}>
+          {t("look_reset")}
+        </button>
+        <button type="button" tabIndex={-1} className="min-h-8 rounded-full bg-white/15 px-3 text-xs hover:bg-white/25" onClick={onClose}>
+          {t("close")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 const VOLUME = "ps3upload.volume";
 const savedVolume = () => {
   const saved = Number.parseFloat(localStorage.getItem(VOLUME) ?? "1");
@@ -368,23 +425,24 @@ const savedVolume = () => {
 
 /** The picture, with its controls on top of it. They go away while nobody moves the mouse. */
 function Stage({
-  canvas,
+  screen,
   player,
   state,
   want,
   picture,
-  shown,
+  size,
   name,
   pad,
   onStop,
   children,
 }: {
-  canvas: RefObject<HTMLCanvasElement | null>;
+  /** Where the picture goes. */
+  screen: RefObject<HTMLDivElement | null>;
   player: RefObject<Player | null>;
   state: State;
   want: Want;
   picture: boolean;
-  shown: boolean;
+  size: Size | null;
   name: string;
   /** For fingers: the controller is drawn on the full screen. */
   pad: ComponentProps<typeof DrawnController> | null;
@@ -398,7 +456,10 @@ function Stage({
   const [awake, setAwake] = useState(true);
   const [rate, setRate] = useState(0);
   const sleep = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const playing = state === "on" && picture && shown;
+  const playing = state === "on" && picture && !!size;
+  const [look, setLook] = useState(savedLook);
+  const [tuning, setTuning] = useState(false);
+  const [slow, setSlow] = useState(false);
   const upright = useUpright();
   const byTouch = full && !!pad;
   /** Upright the picture is at the top, and the controller has the rest. */
@@ -419,6 +480,14 @@ function Stage({
   }, [player, volume, muted, state]);
 
   useEffect(() => {
+    player.current?.setLook(look);
+    saveLook(look);
+  }, [player, look, state]);
+  useEffect(() => {
+    if (!playing) setTuning(false);
+  }, [playing]);
+
+  useEffect(() => {
     if (!playing) return;
     let before = player.current?.shown ?? 0;
     let at = performance.now();
@@ -426,6 +495,7 @@ function Stage({
       const [now, count] = [performance.now(), player.current?.shown ?? 0];
       setRate(Math.round(((count - before) * 1000) / (now - at)));
       [before, at] = [count, now];
+      setSlow(player.current?.smart === false);
     }, 1000);
     return () => clearInterval(timer);
   }, [player, playing]);
@@ -462,7 +532,7 @@ function Stage({
   };
 
   const photo = () =>
-    canvas.current?.toBlob(async (png) => {
+    player.current?.canvas.toBlob(async (png) => {
       if (!png) return;
       try {
         notify({ tone: "good", title: t("play_photo_saved"), body: place((await api.capture(png)).path) });
@@ -473,20 +543,18 @@ function Stage({
 
   const round =
     "grid size-10 shrink-0 place-items-center rounded-full bg-black/45 text-white backdrop-blur-md transition-colors hover:bg-black/70";
+  // As wide as the page, unless it gets too high for the window. In the picture's own shape nothing is cut off.
+  const shape = playing && size.w !== 720 ? size.w / size.h : 16 / 9;
   return (
     <div
       ref={box}
+      style={full ? undefined : { aspectRatio: shape, width: `min(100%, calc(75dvh * ${shape}))` }}
       // Under fingers that play, the bar would come up all the time: there a button opens it.
       onPointerMove={byTouch ? undefined : wake}
       onPointerDown={byTouch ? undefined : wake}
-      className={`overflow-hidden ${full ? "fixed inset-0 z-50 bg-black" : "relative aspect-video max-h-[70vh] min-h-64 w-full rounded-(--radius-panel) border border-(--glass-edge)"} ${playing ? "bg-black" : "waves"} ${playing && !awake ? "cursor-none" : ""} ${state === "off" ? "grid place-items-center max-sm:aspect-auto" : ""}`}
+      className={`overflow-hidden ${full ? "fixed inset-0 z-50 bg-black" : `relative mx-auto border border-(--glass-edge) ${playing ? "rounded-lg" : "min-h-64 w-full rounded-(--radius-panel)"}`} ${playing ? "bg-black" : "waves"} ${playing && !awake ? "cursor-none" : ""} ${state === "off" ? "grid place-items-center max-sm:aspect-auto" : ""}`}
     >
-      <canvas
-        ref={canvas}
-        width={480}
-        height={272}
-        className={`absolute inset-x-0 w-full object-contain ${under ? "top-(--safe-top) h-[56.667vw]" : "inset-y-0 h-full"} ${playing ? "" : "invisible"}`}
-      />
+      <div ref={screen} className={`absolute inset-x-0 ${under ? "top-(--safe-top) h-[56.667vw]" : "inset-y-0"} ${playing ? "" : "invisible"}`} />
       {under ? <div className="absolute inset-x-0 top-(--safe-top) h-[56.667vw]">{children}</div> : children}
       {byTouch && state === "on" && (
         <TouchController
@@ -539,6 +607,9 @@ function Stage({
           )}
           {(playing || byTouch) && (
             <>
+              <button type="button" tabIndex={-1} disabled={!playing} className={`${round} disabled:hidden`} aria-label={t("look_title")} aria-expanded={tuning} title={t("look_title")} onClick={() => setTuning(!tuning)}>
+                <SlidersHorizontal size={18} />
+              </button>
               <button type="button" tabIndex={-1} disabled={!playing} className={`${round} disabled:hidden`} aria-label={t("play_photo")} title={t("play_photo")} onClick={photo}>
                 <Camera size={18} />
               </button>
@@ -565,6 +636,7 @@ function Stage({
           </button>
         </div>
       )}
+      {tuning && <Tuning look={look} slow={slow} onLook={setLook} onClose={() => setTuning(false)} />}
     </div>
   );
 }

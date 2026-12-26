@@ -21,7 +21,8 @@ want PS3Upload to rely on them.
   computer. Read `docs/LOADERS.md` first.
 - Never connect to 9021 to look for a PS3: other consoles' loaders take any connection as something
   to run. The loader says who it is on 9141.
-- Remote Play: `ps3upload-core/src/premo.rs`, `ps3upload-engine/src/play.rs`, `client/src/stream.ts`. Never
+- Remote Play: `ps3upload-core/src/premo.rs`, `ps3upload-engine/src/play.rs`, `client/src/stream.ts`; the picture made larger:
+  `picture.ts` (WebGL 2), the menu put together from thirds: `menu.ts`. Never
   write to the PS3's settings (`xRegistry`, pairing: `scripts/pair_ps3.py --pair`) without the owner at the PS3.
   `tests/pretend_play.py`: the real engine, helper and plugin against console-testbed's pretend Remote Play, 50 s.
 - Same systems as the siblings (owner, 2026-12-24): Windows, macOS, Linux (x64 and ARM), Android, iPhone, Docker.

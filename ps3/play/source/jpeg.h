@@ -1,5 +1,5 @@
 /* Makes a JPEG of a picture that comes sixteen lines at a time, so that the menu fits through the PS3's Wi-Fi:
- * a picture of 640x360 takes 460 KB as it is, and about a tenth of that so. The plainest kind of JPEG: colours at
+ * half a picture of 640x360 takes 230 KB as it is, and less than a tenth of that so. The plainest kind of JPEG: colours at
  * half the size, one table for the losses and one pair of code tables, both from the standard, for everything.
  *
  * What is ready goes out in parts: two bytes with the length, then the data. A length of 0 ends the picture. */
@@ -14,12 +14,12 @@ static const u8 zigzag[64] = {
 	35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51,
 	58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63
 };
-/* What each of the 64 numbers is divided by, in zigzag order (the standard's table at 70 %). */
+/* What each of the 64 numbers is divided by, in zigzag order (the standard's table at 88 %). */
 static const u8 losses[64] = {
-	10, 7, 7, 8, 7, 6, 10, 8, 8, 8, 11, 10, 10, 11, 14, 24,
-	16, 14, 13, 13, 14, 29, 21, 22, 17, 24, 35, 31, 37, 36, 34, 31,
-	34, 33, 38, 43, 55, 47, 38, 41, 52, 41, 33, 34, 48, 65, 49, 52,
-	57, 59, 62, 62, 62, 37, 46, 68, 73, 67, 60, 72, 55, 61, 62, 59
+	4, 3, 3, 3, 3, 2, 4, 3, 3, 3, 4, 4, 4, 4, 6, 10,
+	6, 6, 5, 5, 6, 12, 8, 9, 7, 10, 14, 12, 15, 14, 14, 12,
+	14, 13, 15, 17, 22, 19, 15, 16, 21, 16, 13, 14, 19, 26, 20, 21,
+	23, 24, 25, 25, 25, 15, 18, 27, 29, 27, 24, 29, 22, 24, 25, 24
 };
 /* The standard's codes for brightness: how many of each length, then what they mean. */
 static const u8 dc_codes[16 + 12] = {
@@ -42,10 +42,10 @@ static const u8 ac_codes[16 + 162] = {
 };
 /* The same as `losses`, to multiply with: 2^20 / (loss * 32 * what `waves` leaves in at that place). */
 static const u16 keeps[64] = {
-	3277, 3375, 3375, 3135, 2433, 4180, 2787, 2260, 2260, 3483, 2979, 2009, 1920, 1826, 2341, 1738,
-	1477, 1523, 1641, 1817, 2979, 2088, 1432, 1140, 1394, 1045, 859, 1953, 3210, 1213, 939, 899,
-	820, 967, 1149, 2762, 1557, 986, 933, 799, 682, 1130, 2595, 2674, 1073, 642, 851, 990,
-	1595, 1712, 977, 856, 977, 2730, 2582, 1133, 1056, 1773, 2519, 1554, 2748, 3598, 3540, 7296
+	8192, 7875, 7875, 8360, 5677, 12540, 6967, 6027, 6027, 9289, 8192, 5023, 4799, 5023, 5461, 4171,
+	3937, 3555, 4266, 4725, 6951, 5046, 3759, 2787, 3386, 2508, 2148, 5046, 7918, 3118, 2280, 2322,
+	1990, 2455, 2910, 6986, 3892, 2439, 2365, 2048, 1689, 2896, 6587, 6493, 2710, 1604, 2085, 2452,
+	3952, 4208, 2422, 2123, 2422, 6734, 6598, 2854, 2657, 4399, 6298, 3858, 6871, 9144, 8778, 17936
 };
 
 static struct {

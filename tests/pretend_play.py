@@ -67,7 +67,8 @@ class Play(test_play.Whole):
         self.assertEqual(self.said("ready"), [{"type": "ready", "picture": True, "why": None}])
         self.assertEqual((self.rp.sessions, len(self.said("reset")), self.said("error")), (3, 2, []))
         self.assertNotIn("video: a damaged picture", self.rp.log)
-        self.assertFalse([x for x in self.rp.log if "refused" in x], self.rp.log)
+        # A real PS3 takes the wish for a better picture (2026-12-26); this one may not know it, and plays on.
+        self.assertFalse([x for x in self.rp.log if "refused" in x and "/ctrl" not in x], self.rp.log)
         self.assertTrue(all(x[5:] in self.rp.video for x in self.pictures()))
         self.assertTrue(all(x[5:] in self.rp.audio for x in self.got if isinstance(x, bytes) and x[0] == 3))
         times = [t for x, t in zip(self.got, self.at) if isinstance(x, bytes) and x[0] < 3]

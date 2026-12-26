@@ -1,4 +1,6 @@
 /** What the engine sends to the Play screen (engine: play.rs), and how to decode it. */
+import { type Field, MenuPicture } from "./menu";
+import { type Look, Screen, type Size } from "./picture";
 
 export interface Packet {
   kind: "part" | "whole" | "sound";
@@ -16,12 +18,7 @@ export function readPacket(raw: ArrayBuffer): Packet | null {
   return { kind, time, data: new Uint8Array(raw, 5) };
 }
 
-export interface Menu {
-  /** 0: a game has the screen. */
-  width: number;
-  height: number;
-  /** It has the even (0) or the odd (1) lines. */
-  first: number;
+export interface Menu extends Field {
   /** These lines: half of the height. */
   jpeg: Blob;
 }
@@ -32,8 +29,11 @@ export function readMenu(raw: ArrayBuffer): Menu | null {
   const view = new DataView(raw);
   if (view.getUint8(0) !== 4) return null;
   const [width, height] = [view.getUint16(1), view.getUint16(3)];
-  const first = raw.byteLength > 5 ? view.getUint8(5) : 0;
-  return { width, height, first, jpeg: new Blob([new Uint8Array(raw, Math.min(6, raw.byteLength))], { type: "image/jpeg" }) };
+  const at = (n: number) => (n < raw.byteLength ? view.getUint8(n) : 0);
+  const [first, step, right, down] = [at(5) & 1, at(6), at(7), at(8)];
+  // Nothing outside of the picture, whatever comes.
+  if (width && (step < 1 || step > 4 || right >= step || down >= step)) return null;
+  return { width, height, first, step, right, down, jpeg: new Blob([new Uint8Array(raw, Math.min(9, raw.byteLength))], { type: "image/jpeg" }) };
 }
 
 /** What a decoder needs to know, from the settings (SPS) in H.264 data with start codes. Not told the size, Android
@@ -90,7 +90,7 @@ export function aacConfig(data: Uint8Array): AudioDecoderConfig {
   return adts ? base : { ...base, description: new Uint8Array([0x11, 0x90]) };
 }
 
-/** Shows the picture on a canvas and plays the sound. `needWhole` until a picture that stands alone. */
+/** Shows the picture in `host` and plays the sound. */
 export class Player {
   private video: VideoDecoder | null = null;
   private audio: AudioDecoder | null = null;
@@ -98,8 +98,13 @@ export class Player {
   private volume: GainNode | null = null;
   private soundAt = 0;
   private stopped = false;
-  private menu: Menu | null = null;
+  private menu: MenuPicture | null = null;
+  private waiting: Menu[] = [];
   private drawing = false;
+  private readonly screen: Screen;
+  /** Turns a JPEG into numbers. */
+  private reader: CanvasRenderingContext2D | null = null;
+  private size: Size = { w: 0, h: 0 };
   /** Pictures shown so far. */
   shown = 0;
 
@@ -108,15 +113,34 @@ export class Player {
   }
 
   constructor(
-    private readonly canvas: HTMLCanvasElement,
-    private readonly onFirst: () => void,
+    host: HTMLElement,
+    /** The first picture, and every one of another size. */
+    private readonly onSize: (size: Size) => void,
   ) {
+    this.screen = new Screen(host);
     // Made while the click that started it still counts, or the browser keeps it silent.
     if (typeof AudioDecoder !== "undefined") {
       this.sound = new AudioContext({ sampleRate: 48000 });
       this.volume = this.sound.createGain();
       this.volume.connect(this.sound.destination);
     }
+  }
+
+  get canvas() {
+    return this.screen.canvas;
+  }
+  /** Whether this device manages the best way of making the picture larger. */
+  get smart() {
+    return this.screen.smart;
+  }
+  setLook(look: Look) {
+    this.screen.look = look;
+  }
+
+  private paint(picture: VideoFrame | ImageData, w: number, h: number, menu?: MenuPicture) {
+    this.screen.show(picture, { w, h }, menu);
+    this.shown += 1;
+    if (this.size.w !== w || this.size.h !== h) this.onSize((this.size = { w, h }));
   }
 
   /** 0 to 1. The ear hears the square of it as even steps. */
@@ -132,29 +156,27 @@ export class Player {
 
   /** The menu's picture: no decoder, no sound. */
   async show(menu: Menu) {
-    this.menu = menu.width > 0 ? menu : null;
+    if (menu.width === 0) return;
+    this.waiting.push(menu);
     if (this.drawing) return;
     this.drawing = true;
-    // One after the other; when this device is slow, only the newest.
-    while (this.menu && !this.stopped) {
-      const { width, height, first, jpeg } = this.menu;
-      this.menu = null;
-      const picture = await createImageBitmap(jpeg).catch(() => null);
-      if (picture && !this.stopped) {
-        const { canvas } = this;
-        const g = canvas.getContext("2d");
-        if (canvas.width !== width || canvas.height !== height) {
-          canvas.width = width;
-          canvas.height = height;
-          g?.drawImage(picture, 0, 0, width, height); // the other lines are not here yet
+    // One after the other. When this device is slow, some are left out: the next ones have the same points again.
+    while (this.waiting.length > 0 && !this.stopped) {
+      if (this.waiting.length > 4) this.waiting.splice(0, 2);
+      const field = this.waiting.shift()!;
+      const lines = await createImageBitmap(field.jpeg).catch(() => null);
+      if (lines && !this.stopped && lines.width === field.width && lines.height === field.height / 2) {
+        this.reader ??= document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+        const g = this.reader;
+        if (g) {
+          if (g.canvas.width !== lines.width || g.canvas.height !== lines.height) [g.canvas.width, g.canvas.height] = [lines.width, lines.height];
+          g.drawImage(lines, 0, 0);
+          if (!this.menu?.fits(field)) this.menu = new MenuPicture(field.width, field.height, field.step);
+          this.menu.add(field, g.getImageData(0, 0, lines.width, lines.height).data);
+          this.paint(new ImageData(this.menu.coarse, field.width, field.height), field.width, field.height, this.menu);
         }
-        for (let y = 0; 2 * y + first < height; y++) {
-          g?.drawImage(picture, 0, y, width, 1, 0, 2 * y + first, width, 1);
-        }
-        this.shown += 1;
-        this.onFirst();
       }
-      picture?.close();
+      lines?.close();
     }
     this.drawing = false;
   }
@@ -168,6 +190,7 @@ export class Player {
   stop() {
     this.stopped = true;
     this.reset();
+    this.screen.remove();
     if (this.audio?.state !== "closed") this.audio?.close();
     this.audio = null;
     void this.sound?.close();
@@ -178,17 +201,10 @@ export class Player {
     if (!this.video) {
       const config = kind === "whole" ? avcConfig(data) : null;
       if (!config) return;
-      const g = this.canvas.getContext("2d");
       const decoder = new VideoDecoder({
         output: (frame) => {
-          if (this.canvas.width !== frame.displayWidth || this.canvas.height !== frame.displayHeight) {
-            this.canvas.width = frame.displayWidth;
-            this.canvas.height = frame.displayHeight;
-          }
-          g?.drawImage(frame, 0, 0);
+          if (!this.stopped) this.paint(frame, frame.displayWidth, frame.displayHeight);
           frame.close();
-          this.shown += 1;
-          this.onFirst();
         },
         // Damaged data: it goes on with the next whole picture.
         error: () => {

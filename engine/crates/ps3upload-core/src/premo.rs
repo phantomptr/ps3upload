@@ -235,6 +235,8 @@ pub struct Session {
     auth: String,
     /// The good-bye has a signature of its own.
     end_auth: String,
+    /// So has the wish for a better picture.
+    rate_auth: String,
     pub video_codec: String,
     pub audio_codec: String,
     pub resolution: String,
@@ -257,6 +259,10 @@ async fn request(at: SocketAddr, head: &str) -> Result<(BufReader<TcpStream>, An
 
 /// Changes the key for the signature of the good-bye.
 const END_MARK: [u8; 4] = [b's', b'e', b's', 0x84];
+/// The same for a change of the bitrate.
+const RATE_MARK: [u8; 4] = [b'c', b'h', b'a', 0x7F];
+/// Bits per second: the most that devices ask for.
+const BEST_RATE: u32 = 1_024_000;
 
 const AGENT: &str = "User-Agent: premo/1.0.0 libhttp/1.0.0\r\n";
 
@@ -300,13 +306,17 @@ impl Session {
             return Err(PremoError::Protocol("no session number"));
         }
         let keys = Keys::new(paired, &nonce);
-        let mut end = paired.clone();
-        (0..4).for_each(|i| end.key[i] ^= END_MARK[i]);
+        let marked = |mark: [u8; 4]| {
+            let mut other = paired.clone();
+            (0..4).for_each(|i| other.key[i] ^= mark[i]);
+            Keys::new(&other, &nonce).auth(&paired.mac)
+        };
         Ok(Self {
             at,
             id,
             auth: keys.auth(&paired.mac),
-            end_auth: Keys::new(&end, &nonce).auth(&paired.mac),
+            end_auth: marked(END_MARK),
+            rate_auth: marked(RATE_MARK),
             keys,
             video_codec: text("PREMO-Video-Codec", "AVC"),
             audio_codec: text("PREMO-Audio-Codec", "M4A"),
@@ -359,6 +369,25 @@ impl Session {
         let start = tokio::time::Instant::now();
         let stream = Pad::connect(self.at).await?;
         Ok(Pad { at: self.at, stream, head, sent: 0, events: 0, last: [0; 7], start })
+    }
+
+    /// Asks for the best picture the PS3 makes: it offers 128 to 1024 kbit/s and starts with 512. Seen on a PS3
+    /// (2026-12-26): up to a quarter more for each picture of the menu. 480x272 is the largest size it offers.
+    pub async fn best_rate(&self) -> Result<()> {
+        let head = format!(
+            "GET /sce/premo/session/ctrl HTTP/1.1\r\nHost: {}\r\n{AGENT}Mode: change-bitrate\r\n\
+             Bitrate: {BEST_RATE}\r\nMax-Bitrate: {BEST_RATE}\r\nPREMO-Auth: {}\r\nSessionID: {}\r\n\
+             Connection: close\r\n\r\n",
+            self.at, self.rate_auth, self.id
+        );
+        for turn in 1.. {
+            match request(self.at, &head).await {
+                Ok((_, answer)) => return answer.ok().map(|_| ()),
+                Err(e) if turn == STREAM_TRIES => return Err(e),
+                Err(_) => sleep(STREAM_AGAIN).await,
+            }
+        }
+        unreachable!()
     }
 
     /// Says good-bye, so that the PS3 is free for the next one.
@@ -616,6 +645,7 @@ mod tests {
     struct Seen {
         searched: AtomicBool,
         videos: AtomicU32,
+        rates: AtomicU32,
         ended: AtomicBool,
     }
 
@@ -663,6 +693,15 @@ mod tests {
                         let no =
                             "HTTP/1.1 403 Forbidden\r\nPREMO-Application-Reason: 80029841\r\n\r\n";
                         s.write_all(no.as_bytes()).await.unwrap();
+                    }
+                    "/sce/premo/session/ctrl" if head.contains("Mode: change-bitrate\r\n") => {
+                        let rate = Paired { key: *b"\x02H\x12\x17ared secret!", ..PAIRED };
+                        let signed = head.contains(&Keys::new(&rate, &nonce).auth(&PAIRED.mac));
+                        assert!(signed && head.contains("\r\nBitrate: 1024000\r\n"));
+                        // The first one is dropped, like the others.
+                        if seen.rates.fetch_add(1, SeqCst) > 0 {
+                            s.write_all(b"HTTP/1.1 200 OK\r\n\r\n").await.unwrap();
+                        }
                     }
                     "/sce/premo/session/ctrl" if head.contains(&good_bye) => {
                         seen.ended.store(true, SeqCst);
@@ -737,6 +776,7 @@ mod tests {
         assert_eq!((s.mode.as_str(), s.resolution.as_str()), ("VSH", "480x272"));
 
         let mut video = s.video().await.unwrap();
+        s.best_rate().await.unwrap();
         let first = [&[0, 0, 0, 1, 0x67][..], &[9; 60]].concat();
         assert_eq!(
             video.next().await.unwrap(),

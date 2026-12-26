@@ -42,9 +42,9 @@ test("what the decoders need to know", () => {
 });
 
 test("the menu's picture", async () => {
-  const raw = new Uint8Array([4, 0, 2, 0, 4, 1, 0xff, 0xd8, 0xff, 0xd9]).buffer;
+  const raw = new Uint8Array([4, 0, 2, 0, 4, 1, 3, 2, 0, 0xff, 0xd8, 0xff, 0xd9]).buffer;
   const menu = readMenu(raw)!;
-  expect([menu.width, menu.height, menu.first, menu.jpeg.type]).toEqual([2, 4, 1, "image/jpeg"]);
+  expect([menu.width, menu.height, menu.first, menu.step, menu.right, menu.down, menu.jpeg.type]).toEqual([2, 4, 1, 3, 2, 0, "image/jpeg"]);
   expect([...new Uint8Array(await menu.jpeg.arrayBuffer())]).toEqual([0xff, 0xd8, 0xff, 0xd9]);
   expect(readMenu(new Uint8Array([4, 0, 0, 0, 0]).buffer)!.width).toBe(0);
   // Cut off, or something else.

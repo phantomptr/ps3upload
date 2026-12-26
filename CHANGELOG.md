@@ -43,6 +43,9 @@ and updating the app from inside itself on Windows and Linux. Please report what
 - Or play through the PS3's own Remote Play, with sound: pair this computer once on the Play page (the PS3 restarts),
   then one press opens Remote Play on the PS3, and Stop closes it. Volume, full screen and saving a picture are on the
   picture. Tried in the PS3's menu only, not in games.
+- A clear picture on a large screen: PS3Upload draws letters, icons and edges anew in a higher resolution, on your device.
+  **Picture** on top of it has Smart, Sharp and Original, sharpness, brightness, contrast and colour.
+- The menu's picture shows the whole screen, and gets as sharp as on the TV when the menu stands still for some seconds.
 - Drop packages, files or a game folder on the window to send them.
 - Search with ⌘K or Ctrl K, a bell that keeps what was done or went wrong, and your games with large pictures.
 - On a computer PS3Upload updates itself when you press the button in Help.

@@ -140,8 +140,10 @@ Built, tested on the computer from the page to the plugin's own source, **not on
 - **The menu's picture without any pairing** (`SCREEN`, play plugin 0.0.3): the plugin reads the picture out of the
   video memory, as webMAN MOD does for its screenshots: the memory is at 0xC0000000 for the XMB, the place of the
   shown picture at 0x60201104, its size from `paf`. Every third point of every other line of a 1080p picture, the even and
-  the odd lines in turn, as a JPEG of about 10 KB; the page puts them together. Only reads, only in the menu; in a game
-  it says so. **On a PS3 (2026-12-24, 1080p): right and clean, 11 pictures a second.** The place at 0x60201104 changes
+  the odd lines in turn, as a JPEG of about 15 KB. Since play 0.0.19 another third with every pair (`SCREEN` says which), so
+  that the page has all points of a menu that stands still after 18 pictures (`client/src/menu.ts`): seen on a PS3
+  (2026-12-26), its smallest letters are as on the TV, also with the waves behind them, at 7.6 pictures a second. Only reads,
+  only in the menu; in a game it says so. While Remote Play waits on the PS3, its screen is 720x480. **On a PS3 (2026-12-24, 1080p): right and clean, 11 pictures a second.** The place at 0x60201104 changes
   with every picture of the XMB, and the old one is wiped at once: ask for it before and after every line. Measured
   there: a read takes 0.6 microseconds for 4 bytes and 0.9 for 8, wherever it is, and 2 to 4 threads together are not
   faster; a whole 640x360 takes 143 ms to read and 17 ms to make a JPEG of. So only fewer points make it faster, or
@@ -172,6 +174,10 @@ as it was, or the saved original is written back over it (the file is never empt
   shows in the picture after about 0.1 s. Without a new session every 19 s its picture was damaged after about 30 s;
   the change takes up to 0.8 s. A connection to port 9293 that hangs up at once ends Remote Play there with error
   80010235: never only look whether that port is open. Games in Remote Play were not tried.
+- What the PS3 says about its Remote Play (2026-12-26, that PS3): sizes 320x240, 432x240, 480x272, so **480x272 is all there
+  is**; 128 to 1024 kbit/s, 512 to begin with; 30 pictures a second at most. `best_rate` asks for 1024 (`Mode:
+  change-bitrate`, signed with a mark of its own; the first request is often dropped): up to a quarter more for each
+  picture of the menu. The picture is the middle 90 % of the TV's, in both directions: compare a picture of both.
 - PS3Upload opens **Network > Remote Play** itself (plugin: `REMOTE open|close|ask`): it tells the menu's
   explore_plugin to go to `seg_premo` and open it, only in a quiet menu, and closes it with Circle when it was the one
   that opened it. Seen on that PS3: open in 1.4 s, closed in 1.5 s, a picture 5 s after the press on **Remote

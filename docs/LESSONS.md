@@ -67,6 +67,14 @@ Asked on 2026-12-24: PS4Upload, PS5Upload, NS2Upload, AVA1 and Console-TestBed.
 - From a second review, also changed: the helper stays loaded while the menu may still call it back or reads the path of a
   package; one change of plugins at a time; memory is left for a game; a loader's file is forced onto the drive.
 
+## From the work on the picture (2026-12-26)
+
+- Try it on what a real PS3 sent before anything is tuned: made-up waves led to filters that spoiled real letters. Record
+  first (the page's own messages), then compare off the console.
+- An engine that is killed leaves Remote Play open on the PS3. Its waiting screen looks like another TV mode (720x480).
+- Measured against full pictures: the network (Anime4K, x2 twice) beats FSR 1 and the browser in the menu by 2 to 3 dB,
+  below 2 ms for a picture on an M1 Max. A device that needs more than 28 ms gets less to do.
+
 ## From the first look at the phone apps (2026-12-26, iPhone, iPad and Android in a simulator and an emulator)
 
 - Tell `VideoDecoder` the size of the picture: Android takes 1280 x 720 when it is not told, and a picture of 480 x 272 then

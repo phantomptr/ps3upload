@@ -1,0 +1,576 @@
+/** Makes the PS3's small picture (480 x 272, the menu's 640 x 360) fit for a large screen, on this device's graphics
+ *  chip (WebGL 2), as each picture is drawn.
+ *
+ *  - `smart`: a small neural network doubles it, once or twice (Anime4K's upscaler, shaders/upscale.glsl; MIT, bloc97,
+ *    LICENSES/Anime4K-MIT.txt). It was made for drawings: letters and icons get clean edges.
+ *  - `sharp`: AMD FidelityFX Super Resolution 1, as in PS5Upload (EASU and RCAS from ffx_fsr1.h; MIT, Advanced Micro
+ *    Devices, LICENSES/FidelityFX-FSR-MIT.txt).
+ *  - `off`: as it comes; the browser makes it larger.
+ */
+import type { MenuPicture } from "./menu";
+import network from "./shaders/upscale.glsl?raw";
+
+export type Enhance = "smart" | "sharp" | "off";
+export interface Look {
+  enhance: Enhance;
+  /** 0 to 100. */
+  sharpen: number;
+  /** -50 to 50; 0: as it comes. */
+  brightness: number;
+  contrast: number;
+  colour: number;
+}
+export const PLAIN: Look = { enhance: "smart", sharpen: 40, brightness: 0, contrast: 0, colour: 0 };
+
+const KEY = "ps3upload.look";
+/** What was chosen last; anything odd is as at first. */
+export function readLook(raw: string | null): Look {
+  let was: Partial<Record<keyof Look, unknown>> = {};
+  try {
+    was = (JSON.parse(raw ?? "{}") as typeof was | null) ?? {};
+  } catch {
+    // Not ours.
+  }
+  const number = (key: "sharpen" | "brightness" | "contrast" | "colour", from: number, to: number) => {
+    const n = was[key];
+    return typeof n === "number" && Number.isFinite(n) ? Math.min(to, Math.max(from, Math.round(n))) : PLAIN[key];
+  };
+  return {
+    enhance: (["smart", "sharp", "off"] as const).find((e) => e === was.enhance) ?? PLAIN.enhance,
+    sharpen: number("sharpen", 0, 100),
+    brightness: number("brightness", -50, 50),
+    contrast: number("contrast", -50, 50),
+    colour: number("colour", -50, 50),
+  };
+}
+export const savedLook = () => readLook(localStorage.getItem(KEY));
+export const saveLook = (look: Look) => localStorage.setItem(KEY, JSON.stringify(look));
+
+export interface Size {
+  w: number;
+  h: number;
+}
+
+/** Four times a side is all there is to win; the screen does the rest. */
+const MOST = 4;
+/** The size to draw a `from` picture in, for `box` points of the screen. Never smaller than it is. */
+export function drawnSize(from: Size, box: Size): Size {
+  const by = Math.min(MOST, Math.max(1, Math.min(box.w / from.w, box.h / from.h)));
+  return { w: Math.round(from.w * by), h: Math.round(from.h * by) };
+}
+
+export interface Step {
+  /** Names of the textures it reads. */
+  reads: string[];
+  writes: string;
+  /** Its size, in sizes of the picture. */
+  by: number;
+  code: string;
+}
+
+/** The passes of a network in mpv's format for shaders. */
+export function steps(text: string): Step[] {
+  return text
+    .split("//!DESC")
+    .slice(1)
+    .map((part) => {
+      const lines = part.split("\n").slice(1);
+      const words = (name: string) => lines.filter((l) => l.startsWith(`//!${name} `)).map((l) => l.slice(name.length + 4).trim());
+      return {
+        reads: words("BIND"),
+        writes: words("SAVE")[0] ?? "MAIN",
+        by: / 2 \*$/.test(words("WIDTH")[0] ?? "") ? 2 : 1,
+        code: lines.filter((l) => !l.startsWith("//!")).join("\n"),
+      };
+    });
+}
+
+const WHOLE = `#version 300 es
+in vec2 p;
+out vec2 uv;
+void main() {
+  uv = p * 0.5 + 0.5;
+  gl_Position = vec4(p, 0.0, 1.0);
+}`;
+
+/** What mpv gives a shader of its own, for ours. */
+const stepCode = ({ reads, code }: Step) => `#version 300 es
+precision highp float;
+precision highp int;
+in vec2 uv;
+out vec4 o;
+${reads
+  .map(
+    (n) => `uniform sampler2D ${n}_raw;
+uniform vec2 ${n}_size;
+#define ${n}_pt (1.0 / ${n}_size)
+#define ${n}_pos uv
+#define ${n}_tex(at) texture(${n}_raw, at)
+#define ${n}_texOff(by) texture(${n}_raw, uv + (by) / ${n}_size)`,
+  )
+  .join("\n")}
+${code}
+void main() { o = hook(); }`;
+
+/** EASU: larger along the edges in the picture, not across them. */
+const EASU = `#version 300 es
+precision highp float;
+out vec4 o;
+uniform sampler2D t;
+uniform vec2 scale; // input size / output size
+uniform ivec2 maxp; // input size - 1
+
+vec3 at(ivec2 q) { return texelFetch(t, clamp(q, ivec2(0), maxp), 0).rgb; }
+float luma(vec3 c) { return c.b * 0.5 + (c.r * 0.5 + c.g); }
+
+void set(inout vec2 dir, inout float len, float w, float lA, float lB, float lC, float lD, float lE) {
+  float dc = lD - lC;
+  float cb = lC - lB;
+  float lenX = max(abs(dc), abs(cb));
+  lenX = lenX > 0.0 ? 1.0 / lenX : 0.0;
+  float dirX = lD - lB;
+  dir.x += dirX * w;
+  lenX = clamp(abs(dirX) * lenX, 0.0, 1.0);
+  lenX *= lenX;
+  len += lenX * w;
+  float ec = lE - lC;
+  float ca = lC - lA;
+  float lenY = max(abs(ec), abs(ca));
+  lenY = lenY > 0.0 ? 1.0 / lenY : 0.0;
+  float dirY = lE - lA;
+  dir.y += dirY * w;
+  lenY = clamp(abs(dirY) * lenY, 0.0, 1.0);
+  lenY *= lenY;
+  len += lenY * w;
+}
+
+void tap(inout vec3 aC, inout float aW, vec2 off, vec2 dir, vec2 len2, float lob, float clp, vec3 c) {
+  vec2 v = vec2(off.x * dir.x + off.y * dir.y, off.x * (-dir.y) + off.y * dir.x) * len2;
+  float d2 = min(v.x * v.x + v.y * v.y, clp);
+  float wB = 2.0 / 5.0 * d2 - 1.0;
+  float wA = lob * d2 - 1.0;
+  wB *= wB;
+  wA *= wA;
+  wB = 25.0 / 16.0 * wB - (25.0 / 16.0 - 1.0);
+  float w = wB * wA;
+  aC += c * w;
+  aW += w;
+}
+
+void main() {
+  vec2 pp = gl_FragCoord.xy * scale - 0.5;
+  vec2 fp = floor(pp);
+  pp -= fp;
+  ivec2 f0 = ivec2(fp);
+  //    b c
+  //  e f g h
+  //  i j k l
+  //    n o
+  vec3 b = at(f0 + ivec2(0, -1)), c = at(f0 + ivec2(1, -1));
+  vec3 e = at(f0 + ivec2(-1, 0)), f = at(f0), g = at(f0 + ivec2(1, 0)), h = at(f0 + ivec2(2, 0));
+  vec3 i = at(f0 + ivec2(-1, 1)), j = at(f0 + ivec2(0, 1)), k = at(f0 + ivec2(1, 1)), l = at(f0 + ivec2(2, 1));
+  vec3 n = at(f0 + ivec2(0, 2)), oo = at(f0 + ivec2(1, 2));
+  float bL = luma(b), cL = luma(c), eL = luma(e), fL = luma(f), gL = luma(g), hL = luma(h);
+  float iL = luma(i), jL = luma(j), kL = luma(k), lL = luma(l), nL = luma(n), oL = luma(oo);
+
+  vec2 dir = vec2(0.0);
+  float len = 0.0;
+  set(dir, len, (1.0 - pp.x) * (1.0 - pp.y), bL, eL, fL, gL, jL);
+  set(dir, len, pp.x * (1.0 - pp.y), cL, fL, gL, hL, kL);
+  set(dir, len, (1.0 - pp.x) * pp.y, fL, iL, jL, kL, nL);
+  set(dir, len, pp.x * pp.y, gL, jL, kL, lL, oL);
+
+  vec2 dir2 = dir * dir;
+  float dirR = dir2.x + dir2.y;
+  bool zro = dirR < 1.0 / 32768.0;
+  dirR = zro ? 1.0 : inversesqrt(dirR);
+  dir.x = zro ? 1.0 : dir.x;
+  dir *= dirR;
+  len = len * 0.5;
+  len *= len;
+  float stretch = (dir.x * dir.x + dir.y * dir.y) / max(abs(dir.x), abs(dir.y));
+  vec2 len2 = vec2(1.0 + (stretch - 1.0) * len, 1.0 - 0.5 * len);
+  float lob = 0.5 + ((1.0 / 4.0 - 0.04) - 0.5) * len;
+  float clp = 1.0 / lob;
+
+  vec3 aC = vec3(0.0);
+  float aW = 0.0;
+  tap(aC, aW, vec2(0.0, -1.0) - pp, dir, len2, lob, clp, b);
+  tap(aC, aW, vec2(1.0, -1.0) - pp, dir, len2, lob, clp, c);
+  tap(aC, aW, vec2(-1.0, 1.0) - pp, dir, len2, lob, clp, i);
+  tap(aC, aW, vec2(0.0, 1.0) - pp, dir, len2, lob, clp, j);
+  tap(aC, aW, vec2(0.0, 0.0) - pp, dir, len2, lob, clp, f);
+  tap(aC, aW, vec2(-1.0, 0.0) - pp, dir, len2, lob, clp, e);
+  tap(aC, aW, vec2(1.0, 1.0) - pp, dir, len2, lob, clp, k);
+  tap(aC, aW, vec2(2.0, 1.0) - pp, dir, len2, lob, clp, l);
+  tap(aC, aW, vec2(2.0, 0.0) - pp, dir, len2, lob, clp, h);
+  tap(aC, aW, vec2(1.0, 0.0) - pp, dir, len2, lob, clp, g);
+  tap(aC, aW, vec2(1.0, 2.0) - pp, dir, len2, lob, clp, oo);
+  tap(aC, aW, vec2(0.0, 2.0) - pp, dir, len2, lob, clp, n);
+
+  vec3 mn = min(min(f, g), min(j, k));
+  vec3 mx = max(max(f, g), max(j, k));
+  o = vec4(clamp(aC / aW, mn, mx), 1.0);
+}`;
+
+/** RCAS: as sharp as goes without new edges. The last pass, onto the canvas. */
+const RCAS = `#version 300 es
+precision highp float;
+out vec4 o;
+uniform sampler2D t;
+uniform ivec2 maxp;
+uniform float sharp; // exp2(-stops); 0: leaves it as it is
+uniform vec3 tone; // brightness, contrast, colour
+uniform float real; // 1: the alpha says how much of it are the PS3's own points, which need little of this
+
+vec3 at(ivec2 q) { return texelFetch(t, clamp(q, ivec2(0), maxp), 0).rgb; }
+float luma(vec3 c) { return c.b * 0.5 + (c.r * 0.5 + c.g); }
+
+void main() {
+  // Rows count from the top in every texture here, and from the bottom on the canvas.
+  ivec2 q = ivec2(int(gl_FragCoord.x), maxp.y - int(gl_FragCoord.y));
+  //   b
+  // d e f
+  //   h
+  vec3 b = at(q + ivec2(0, -1)), d = at(q + ivec2(-1, 0)), e = at(q);
+  vec3 f = at(q + ivec2(1, 0)), h = at(q + ivec2(0, 1));
+  float bL = luma(b), dL = luma(d), eL = luma(e), fL = luma(f), hL = luma(h);
+  float nz = 0.25 * (bL + dL + fL + hL) - eL;
+  float range = max(max(max(bL, dL), max(eL, fL)), hL) - min(min(min(bL, dL), min(eL, fL)), hL);
+  nz = range > 0.0 ? clamp(abs(nz) / range, 0.0, 1.0) : 0.0;
+  nz = -0.5 * nz + 1.0;
+  vec3 mn4 = min(min(b, d), min(f, h));
+  vec3 mx4 = max(max(b, d), max(f, h));
+  vec3 hitMin = mn4 / max(4.0 * mx4, vec3(1.0 / 32768.0));
+  vec3 hitMax = (1.0 - mx4) / min(4.0 * mn4 - 4.0, vec3(-1.0 / 32768.0));
+  vec3 lobeRGB = max(-hitMin, hitMax);
+  float lobe = max(-(0.25 - 1.0 / 16.0), min(max(max(lobeRGB.r, lobeRGB.g), lobeRGB.b), 0.0)) * sharp;
+  lobe *= nz * (1.0 - 0.75 * real * texelFetch(t, clamp(q, ivec2(0), maxp), 0).a);
+  float rcpL = 1.0 / (4.0 * lobe + 1.0);
+  vec3 c = clamp((lobe * (b + d + f + h) + e) * rcpL, 0.0, 1.0);
+  c = (c - 0.5) * tone.y + 0.5 + tone.x;
+  c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, tone.z);
+  // Half a step of noise that stands still: the dark, soft waves behind the menu show no edges then.
+  float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
+  o = vec4(clamp(c + grain / 255.0, 0.0, 1.0), 1.0);
+}`;
+
+/** The menu: its fine points where it stands still, the enlarged coarse picture elsewhere. How still goes along in `a`. */
+const SETTLE = `#version 300 es
+precision highp float;
+in vec2 uv;
+out vec4 o;
+uniform sampler2D t;
+uniform sampler2D fine;
+uniform sampler2D still;
+uniform vec2 shift; // of the coarse points, in sizes of the picture
+void main() {
+  float sure = smoothstep(0.35, 1.0, texture(still, uv).r);
+  o = vec4(mix(texture(t, uv - shift).rgb, texture(fine, uv).rgb, sure), sure);
+}`;
+
+interface Texture extends Size {
+  tex: WebGLTexture;
+  frame: WebGLFramebuffer;
+  fine: boolean;
+}
+
+interface Program {
+  program: WebGLProgram;
+  at: (name: string) => WebGLUniformLocation | null;
+}
+
+/** Milliseconds for one picture. The PS3 sends 30 a second: slower than this, and the network gets less to do. */
+const TOO_SLOW = 28;
+
+/** Draws onto one canvas. Throws where there is no WebGL 2. */
+export class Painter {
+  private readonly gl: WebGL2RenderingContext;
+  private readonly input: WebGLTexture;
+  private readonly textures = new Map<string, Texture>();
+  private readonly programs = new Map<string, Program>();
+  private readonly net = steps(network);
+  private readonly fine: WebGLTexture;
+  private readonly still: WebGLTexture;
+  /** How often the network may double the picture; less on a device that is too slow for it. */
+  private doubles: number;
+  private readonly times: number[] = [];
+
+  constructor(readonly canvas: HTMLCanvasElement) {
+    // The drawing stays, for "Save this picture".
+    const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: true });
+    if (!gl) throw new Error("no WebGL 2");
+    this.gl = gl;
+    // The network counts with numbers below 0 and above 1.
+    this.doubles = gl.getExtension("EXT_color_buffer_float") || gl.getExtension("EXT_color_buffer_half_float") ? 2 : 0;
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    this.input = this.texture(gl.LINEAR);
+    this.fine = this.texture(gl.LINEAR);
+    this.still = this.texture(gl.LINEAR);
+  }
+
+  get lost() {
+    return this.gl.isContextLost();
+  }
+
+  /** Whether this device is fast enough for the network, as far as is known. */
+  get smart() {
+    return this.doubles > 0;
+  }
+
+  /** `menu`: `picture` is its coarse one, and it has the fine points too. */
+  draw(picture: TexImageSource, from: Size, box: Size, look: Look, menu?: MenuPicture) {
+    const { gl } = this;
+    const start = performance.now();
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.input);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, picture);
+    const out = look.enhance === "off" ? from : drawnSize(from, box);
+    let now: { tex: WebGLTexture } & Size = { tex: this.input, ...from };
+    if (look.enhance === "smart") {
+      for (let n = 0; n < this.doubles && out.w > now.w * 1.15; n++) now = this.double(now, n);
+    }
+    // EASU is good for twice the size at a time.
+    for (let n = 0; look.enhance !== "off" && out.w > now.w * 1.02; n++) {
+      const to = out.w > now.w * 2.2 ? { w: now.w * 2, h: now.h * 2 } : out;
+      now = this.easu(now, to, `easu${n}`);
+    }
+    if (menu && menu.step > 1) now = this.settle(now, menu);
+    if (this.canvas.width !== now.w || this.canvas.height !== now.h) {
+      this.canvas.width = now.w;
+      this.canvas.height = now.h;
+    }
+    const { program, at } = this.program("rcas", RCAS);
+    gl.useProgram(program);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, now.w, now.h);
+    gl.bindTexture(gl.TEXTURE_2D, now.tex);
+    gl.uniform1i(at("t"), 0);
+    gl.uniform2i(at("maxp"), now.w - 1, now.h - 1);
+    gl.uniform1f(at("sharp"), look.enhance === "off" ? 0 : 2 ** ((look.sharpen / 100) * 2 - 2) * Math.min(1, look.sharpen / 20));
+    gl.uniform1f(at("real"), menu && menu.step > 1 ? 1 : 0);
+    gl.uniform3f(at("tone"), look.brightness / 100, 1 + look.contrast / 100, 1 + look.colour / 50);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    if (look.enhance === "smart" && this.doubles > 0) this.time(start);
+  }
+
+  /** When the graphics chip needs too long, picture after picture, it gets less to do. */
+  private time(start: number) {
+    const { gl, times } = this;
+    const done = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (!done) return;
+    gl.flush();
+    const look = () => {
+      if (gl.isContextLost()) return;
+      const state = gl.clientWaitSync(done, 0, 0);
+      if (state === gl.TIMEOUT_EXPIRED && performance.now() - start < 250) return void setTimeout(look, 1);
+      gl.deleteSync(done);
+      times.push(performance.now() - start);
+      if (times.length < 45) return;
+      const middle = times.toSorted((a, b) => a - b)[22]!;
+      times.length = 0;
+      if (middle > TOO_SLOW) this.doubles -= 1;
+    };
+    setTimeout(look, 0);
+  }
+
+  /** Gives the graphics chip's memory back at once. */
+  release() {
+    this.gl.getExtension("WEBGL_lose_context")?.loseContext();
+  }
+
+  private double(main: { tex: WebGLTexture } & Size, turn: number) {
+    const { gl } = this;
+    const named = new Map([["MAIN", main]]);
+    this.net.forEach((step, i) => {
+      const last = step.writes === "MAIN";
+      const to = this.into(`${step.writes}${turn}`, { w: main.w * step.by, h: main.h * step.by }, !last);
+      const { program, at } = this.program(`net${i}`, () => stepCode(step));
+      gl.useProgram(program);
+      step.reads.forEach((name, unit) => {
+        const from = named.get(name)!;
+        gl.activeTexture(gl.TEXTURE0 + unit);
+        gl.bindTexture(gl.TEXTURE_2D, from.tex);
+        gl.uniform1i(at(`${name}_raw`), unit);
+        gl.uniform2f(at(`${name}_size`), from.w, from.h);
+      });
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      named.set(step.writes, to);
+    });
+    gl.activeTexture(gl.TEXTURE0);
+    return named.get("MAIN")!;
+  }
+
+  private easu(from: { tex: WebGLTexture } & Size, size: Size, name: string) {
+    const { gl } = this;
+    const { program, at } = this.program("easu", EASU);
+    const to = this.into(name, size, false);
+    gl.useProgram(program);
+    gl.bindTexture(gl.TEXTURE_2D, from.tex);
+    gl.uniform1i(at("t"), 0);
+    gl.uniform2f(at("scale"), from.w / size.w, from.h / size.h);
+    gl.uniform2i(at("maxp"), from.w - 1, from.h - 1);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    return to;
+  }
+
+  private settle(from: { tex: WebGLTexture } & Size, menu: MenuPicture) {
+    const { gl } = this;
+    const { program, at } = this.program("settle", SETTLE);
+    const size = { w: menu.fineWidth, h: menu.fineHeight };
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.fine);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, size.w, size.h, 0, gl.RGBA, gl.UNSIGNED_BYTE, menu.fine);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, this.still);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, menu.width, menu.height, 0, gl.RED, gl.UNSIGNED_BYTE, menu.still);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    gl.activeTexture(gl.TEXTURE0);
+    const to = this.into("settled", size, false);
+    gl.useProgram(program);
+    gl.bindTexture(gl.TEXTURE_2D, from.tex);
+    gl.uniform1i(at("t"), 0);
+    gl.uniform1i(at("fine"), 1);
+    gl.uniform1i(at("still"), 2);
+    gl.uniform2f(at("shift"), menu.shift[0] / size.w, menu.shift[1] / size.h);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    return to;
+  }
+
+  private texture(filter: number) {
+    const { gl } = this;
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return tex;
+  }
+
+  /** A texture of this size to draw into, ready for it. */
+  private into(name: string, { w, h }: Size, fine: boolean): Texture {
+    const { gl } = this;
+    let to = this.textures.get(name);
+    if (!to || to.w !== w || to.h !== h) {
+      if (to) {
+        gl.deleteTexture(to.tex);
+        gl.deleteFramebuffer(to.frame);
+      }
+      to = { tex: this.texture(fine ? gl.NEAREST : gl.LINEAR), frame: gl.createFramebuffer(), w, h, fine };
+      gl.texStorage2D(gl.TEXTURE_2D, 1, fine ? gl.RGBA16F : gl.RGBA8, w, h);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, to.frame);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, to.tex, 0);
+      this.textures.set(name, to);
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, to.frame);
+    gl.viewport(0, 0, w, h);
+    return to;
+  }
+
+  private program(name: string, code: string | (() => string)): Program {
+    const known = this.programs.get(name);
+    if (known) return known;
+    const { gl } = this;
+    const program = gl.createProgram();
+    for (const [kind, text] of [
+      [gl.VERTEX_SHADER, WHOLE],
+      [gl.FRAGMENT_SHADER, typeof code === "string" ? code : code()],
+    ] as const) {
+      const shader = gl.createShader(kind)!;
+      gl.shaderSource(shader, text);
+      gl.compileShader(shader);
+      gl.attachShader(program, shader);
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS) && !gl.isContextLost()) {
+        throw new Error(`${name}: ${gl.getShaderInfoLog(shader)}`);
+      }
+      gl.deleteShader(shader);
+    }
+    gl.bindAttribLocation(program, 0, "p");
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS) && !gl.isContextLost()) {
+      throw new Error(`${name}: ${gl.getProgramInfoLog(program)}`);
+    }
+    const places = new Map<string, WebGLUniformLocation | null>();
+    const at = (n: string) => {
+      if (!places.has(n)) places.set(n, gl.getUniformLocation(program, n));
+      return places.get(n)!;
+    };
+    const made = { program, at };
+    this.programs.set(name, made);
+    return made;
+  }
+}
+
+/** A canvas that fills `host`, and what is drawn on it. Without WebGL 2 the picture is shown as it comes. */
+export class Screen {
+  canvas: HTMLCanvasElement;
+  look = savedLook();
+  private painter: Painter | null = null;
+  private box: Size = { w: 0, h: 0 };
+  private readonly watch: ResizeObserver;
+
+  constructor(private readonly host: HTMLElement) {
+    this.canvas = this.fresh(true);
+    this.watch = new ResizeObserver(() => this.measure());
+    this.watch.observe(host);
+    this.measure();
+  }
+
+  /** False on a device that is too slow for the network, or has no WebGL 2. */
+  get smart() {
+    return this.painter?.smart ?? false;
+  }
+
+  show(picture: VideoFrame | ImageData, size: Size, menu?: MenuPicture) {
+    // The PS3's 720 x 480 are for a wide screen: its points are not square.
+    this.canvas.style.objectFit = size.w === 720 ? "fill" : "";
+    // The graphics chip was taken away (sleep, a new driver): once more from the start.
+    if (this.painter?.lost) this.canvas = this.fresh(true);
+    if (this.painter) {
+      try {
+        return this.painter.draw(picture, size, this.box, this.look, menu);
+      } catch {
+        // A shader this device does not take. A canvas keeps its kind, so a new one.
+        this.painter.release();
+        this.canvas = this.fresh(false);
+      }
+    }
+    const { canvas } = this;
+    if (canvas.width !== size.w || canvas.height !== size.h) [canvas.width, canvas.height] = [size.w, size.h];
+    const g = canvas.getContext("2d");
+    if (picture instanceof ImageData) g?.putImageData(picture, 0, 0);
+    else g?.drawImage(picture, 0, 0);
+  }
+
+  remove() {
+    this.watch.disconnect();
+    this.painter?.release();
+    this.painter = null;
+    this.canvas.remove();
+  }
+
+  private measure() {
+    const { clientWidth, clientHeight } = this.host;
+    this.box = { w: clientWidth * devicePixelRatio, h: clientHeight * devicePixelRatio };
+  }
+
+  private fresh(graphics: boolean) {
+    const canvas = document.createElement("canvas");
+    canvas.className = "absolute inset-0 h-full w-full object-contain";
+    this.painter = null;
+    if (graphics) {
+      try {
+        this.painter = new Painter(canvas);
+      } catch {
+        // No WebGL 2 here.
+      }
+    }
+    this.host.replaceChildren(canvas);
+    return canvas;
+  }
+}

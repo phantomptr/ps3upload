@@ -3,8 +3,10 @@
  *
  *   PAD b1 b2 ps lx ly rx ry   seven hex bytes: the state of a controller of our own. No answer.
  *   SCREEN                     every other line of the menu's picture, made smaller, the even and the odd ones in turn:
- *                              "SCREEN <width> <height> <first line>", then a JPEG of half that height in parts, each
- *                              after its length (two bytes), up to one of length 0. "SCREEN 0 0 0" and nothing more: a
+ *                              "SCREEN <width> <height> <first line> <step> <right> <down>", then a JPEG of half that
+ *                              height in parts, each after its length (two bytes), up to one of length 0. Of <step>
+ *                              points and lines of the screen it has one, <right> and <down> from the first; another
+ *                              one after each pair. "SCREEN 0 0 0 0 0 0" and nothing more: a
  *                              game has the screen, or gets it soon. Only reads. PAD is still heard while it goes over, and one more
  *                              SCREEN: it is answered next.
  *   PAIRED                     the devices paired for Remote Play, from the PS3's settings file. Read only:
@@ -38,7 +40,7 @@
 #include "jpeg.h"
 #include "menu.h"
 
-#define VERSION "0.0.18"
+#define VERSION "0.0.19"
 #define PORT 9142
 #ifndef TCP_NODELAY
 #define TCP_NODELAY 1
@@ -230,9 +232,14 @@ static void do_pad(const char *text)
 #define WIDEST 640
 
 /* One picture on its way; `row` == `height`: none. */
-static struct { u32 size, pitch, step, width, height, row; } picture;
+static struct { u32 size, pitch, step, width, height, row, right, down; } picture;
 /* The line the next one starts with, and whether it was asked for already. */
 static u32 odd, wanted;
+/* Of every `step` points and lines only one is read: each time a pair of pictures is through, another one. Whoever puts
+ * them together has all points of a menu that stands still. The middle comes first, then what is far from the last. */
+static u32 turn;
+static const u8 thirds[9][2] = { { 1, 1 }, { 0, 0 }, { 2, 2 }, { 2, 0 }, { 0, 2 }, { 1, 0 }, { 1, 2 }, { 0, 1 }, { 2, 1 } };
+static const u8 halves[4][2] = { { 0, 0 }, { 1, 1 }, { 1, 0 }, { 0, 1 } };
 
 static int send_all(s32 s, const void *data, u32 size)
 {
@@ -274,7 +281,7 @@ static u32 shown_now(void)
 static int screen_begin(s32 s)
 {
 	u32 width, height, depth = 0;
-	char line[40];
+	char line[64];
 
 	memset(&picture, 0, sizeof(picture));
 	if (!menu_is_calm())
@@ -294,9 +301,19 @@ static int screen_begin(s32 s)
 			picture.height = height / picture.step & ~1u;
 			odd = !odd;
 			picture.row = odd;
+			if (!odd)
+				turn++;
+			if (picture.step == 3) {
+				picture.right = thirds[turn % 9][0];
+				picture.down = thirds[turn % 9][1];
+			} else if (picture.step == 2) {
+				picture.right = halves[turn % 4][0];
+				picture.down = halves[turn % 4][1];
+			}
 		}
 	}
-	if (send_all(s, line, snprintf(line, sizeof(line), "SCREEN %u %u %u\n", picture.width, picture.height, picture.row)) != 0)
+	if (send_all(s, line, snprintf(line, sizeof(line), "SCREEN %u %u %u %u %u %u\n", picture.width, picture.height, picture.row,
+	    picture.step, picture.right, picture.down)) != 0)
 		return -1;
 	if (picture.height)
 		jpeg_begin(s, picture.width, picture.height / 2);
@@ -317,7 +334,7 @@ static void read_line(u32 row, u32 *to)
 		start = shown_now();
 		if (!start)
 			break;
-		at = start + row * picture.step * picture.pitch;
+		at = start + (row * picture.step + picture.down) * picture.pitch + picture.right * 4;
 		/* 0.6 microseconds each, and nearly twice that for 8 bytes; more threads do not help (measured on a PS3). */
 		for (x = 0; x < picture.width; x++, at += picture.step * 4) {
 			if (x % 64 == 63 && !still_calm())

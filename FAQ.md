@@ -37,8 +37,12 @@ Through the PS3's own Remote Play. On the **Play** page press **Pair this comput
 to the PS3's settings and restarts the PS3, after asking you. After that, **Remote Play** opens it on the PS3 by itself.
 When the PS3 never had a Remote Play device, pair a PSP or PS Vita there once first.
 
-The picture is 480 x 272, which is all the PS3 sends, and it pauses for a moment about every 19 seconds. It was tried in
+The PS3 sends 480 x 272 at most, and leaves out the outer edge of the TV's picture. PS3Upload draws it anew in a higher
+resolution: **Picture** on top of it has the settings. It pauses for a moment about every 19 seconds. It was tried in
 the PS3's menu only; many PS3 games do not allow Remote Play at all.
+
+**Want to see the whole menu, as sharp as on the TV?** Press **Menu picture** instead. It needs no pairing, but it is slower
+and has no sound. It gets sharp when the menu stands still for some seconds.
 
 ## The PS3 says error 80010235
 

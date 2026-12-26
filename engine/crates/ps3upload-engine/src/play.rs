@@ -8,7 +8,8 @@
 //! `ready` once, then `reset` (the picture starts anew, also about every 20 s) or `error` (it is over); and binary: a kind (1
 //! picture, 2 a picture that needs no other before it, 3 sound), the PS3's clock (4 bytes), the data; or 4,
 //! width and height of the menu's picture (2 bytes each; 0: a game has the screen), 0 or 1 (it has the even or
-//! the odd lines of it), and these lines as a JPEG of half that height.
+//! the odd lines of it), how many points and lines of the screen there are for each of its own and which of them this one
+//! is (across, down), and these lines as a JPEG of half that height. `menu.ts` puts them together.
 
 use std::collections::VecDeque;
 use std::net::SocketAddr;
@@ -109,17 +110,25 @@ impl Plugin {
         self.to.lock().await.write_all(format!("{line}\n").as_bytes()).await
     }
 
-    /// Every other line of the menu: its width and height, then 0 or 1 for the first line, and a JPEG.
+    /// Every other line of the menu: its width and height, then what the page is told about it, and a JPEG.
     async fn menu(&mut self) -> Result<(u16, u16, Vec<u8>), String> {
         if !std::mem::take(&mut self.asked) {
             self.send("SCREEN").await.map_err(|e| e.to_string())?;
         }
         let line = self.line().await?;
         let words: Vec<&str> = line.split(' ').collect();
-        let ["SCREEN", w, h, first @ ("0" | "1")] = words[..] else {
+        let ["SCREEN", w, h, first, step, right, down] = words[..] else {
             return Err("The PS3 answered something else than a picture".into());
         };
-        let (Ok(w), Ok(h)) = (w.parse::<u16>(), h.parse::<u16>()) else {
+        let small = |n: &str| n.parse::<u8>();
+        let (Ok(w), Ok(h), Ok(first), Ok(step), Ok(right), Ok(down)) = (
+            w.parse::<u16>(),
+            h.parse::<u16>(),
+            small(first),
+            small(step),
+            small(right),
+            small(down),
+        ) else {
             return Err("The PS3 answered something else than a picture".into());
         };
         if w == 0 {
@@ -128,7 +137,7 @@ impl Plugin {
         // Asked for now, the next one follows without a pause.
         self.send("SCREEN").await.map_err(|e| e.to_string())?;
         self.asked = true;
-        let mut data = vec![u8::from(first == "1")];
+        let mut data = vec![first, step, right, down];
         // It comes in parts, each after its length, up to an empty one.
         let parts = async {
             loop {
@@ -406,6 +415,13 @@ impl Live {
         match streams.await {
             Ok((video, audio, pad)) => {
                 let _ = store::save(&last_session(), &session.good_bye(), false);
+                // The picture need not wait for it: the PS3 often drops the first request.
+                let better = session.clone();
+                tokio::spawn(async move {
+                    if let Err(e) = better.best_rate().await {
+                        log::note(&format!("The PS3 keeps its usual bitrate: {e}"));
+                    }
+                });
                 Ok(Self { since, session, video, audio, pad })
             }
             Err(e) => {
