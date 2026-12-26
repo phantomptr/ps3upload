@@ -420,7 +420,9 @@ struct StatusView {
 async fn status(State(app): State<App>, Path(id): Path<String>) -> Api<StatusView> {
     let c = reach(&app, &id)?;
     let mut ftp = connect(&c).await?;
-    let busy = || app.queue.views().iter().any(|j| j.console == id && !j.status.is_over());
+    // A paused one does not use the helper: it goes on with the new one.
+    let uses = |s| matches!(s, JobStatus::Running | JobStatus::Queued);
+    let busy = || app.queue.views().iter().any(|j| j.console == id && uses(j.status));
     if ftp.helper().is_some_and(helper::has_newer) && !busy() {
         // The loader stops the old one and starts ours. Should that fail, the old one may still run.
         ftp.quit().await;

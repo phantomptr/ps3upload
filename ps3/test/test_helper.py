@@ -569,7 +569,13 @@ class Helper(unittest.TestCase):
         ask, c, got, plugin, in_app = self.with_a_loader(running=old, app_installed=True)
         self.assertEqual(ask("GET", f"/consoles/{c}/files?path=/dev_hdd0")["path"], "/dev_hdd0")  # an old one works too
         self.assertEqual(got, [])
-        self.assertEqual(ask("GET", f"/consoles/{c}/status")["helper"], VERSION)
+        with tempfile.NamedTemporaryFile(suffix=".bin") as f:  # a paused transfer does not hold it up
+            os.truncate(f.name, 300 << 20)
+            id = ask("POST", "/transfers", {"kind": "upload", "console": c, "source": f.name, "into": "/dev_hdd0/packages"})["id"]
+            ask("POST", f"/transfers/{id}/pause")
+            while next(j for j in ask("GET", "/transfers") if j["id"] == id)["status"] != "paused":
+                time.sleep(0.02)
+            self.assertEqual(ask("GET", f"/consoles/{c}/status")["helper"], VERSION)
         self.assertEqual(got, [plugin])
         self.assertEqual(in_app.read_bytes(), (HERE / "../dist/loader.sprx").read_bytes())
         self.assertEqual([f.name for f in in_app.parent.iterdir()], ["loader.sprx"])
