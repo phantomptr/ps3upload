@@ -119,6 +119,11 @@ u32 fake_memory(u32 at)
 	y = at / screen[2];
 	if (at % 4 || x >= screen[0] || y >= screen[1])
 		abort(); /* outside of the picture */
+	if (getenv("FAKE_POINTS")) { /* no two points beside each other are the same: 1 of so many across and down */
+		u32 step = atoi(getenv("FAKE_POINTS"));
+
+		return wiped ? 0xFF000000 : 0xFF000000 | (40 + x % step * 80) << 16 | (40 + y % step * 80) << 8 | 100;
+	}
 	return wiped ? 0xFF000000 : 0xFF000000 | (x * 255 / screen[0]) << 16 | (y * 255 / screen[1]) << 8 | (x < screen[0] / 2 ? 40 : 200);
 }
 

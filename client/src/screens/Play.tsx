@@ -274,7 +274,7 @@ export function Play({ console }: { console: Console }) {
             {state === "off" && (
               <Card icon={Link2} title={t("pair_title")}>
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="min-w-0 flex-1 text-sm text-(--muted)">
+                  <div className="min-w-48 flex-1 text-sm text-(--muted)">
                     {pairing ? (
                       <>
                         <p>{t(pairing.paired ? "pair_count" : "pair_none", { count: pairing.paired })}</p>
@@ -366,7 +366,9 @@ function Words({ busy, children }: { busy?: boolean; children: ReactNode }) {
 }
 
 /** How the picture is made larger and what its colours are like: seen at once, and kept. */
-function Tuning({ look, slow, onLook, onClose }: { look: Look; slow: boolean; onLook: (look: Look) => void; onClose: () => void }) {
+type Missing = "smart" | "all" | null;
+
+function Tuning({ look, missing, onLook, onClose }: { look: Look; missing: Missing; onLook: (look: Look) => void; onClose: () => void }) {
   const slider = (key: "sharpen" | "brightness" | "contrast" | "colour", from: number) => (
     <label key={key} className="block">
       <span className="flex justify-between text-xs">
@@ -388,23 +390,29 @@ function Tuning({ look, slow, onLook, onClose }: { look: Look; slow: boolean; on
   );
   return (
     <div role="group" aria-label={t("look_title")} className="absolute end-3 top-16 z-30 max-h-[calc(100%-5rem)] w-72 max-w-[calc(100%-1.5rem)] space-y-3 overflow-y-auto rounded-2xl bg-black/80 p-4 text-sm text-white backdrop-blur-md">
-      <div className="grid grid-cols-3 gap-1 rounded-full bg-white/10 p-1">
-        {(["smart", "sharp", "off"] as const).map((enhance) => (
-          <button
-            key={enhance}
-            type="button"
-            tabIndex={-1}
-            aria-pressed={look.enhance === enhance}
-            onClick={() => onLook({ ...look, enhance })}
-            className="min-h-8 rounded-full px-2 text-xs font-medium aria-pressed:bg-white aria-pressed:text-black"
-          >
-            {t(`look_${enhance}`)}
-          </button>
-        ))}
-      </div>
-      <p className="text-xs text-white/65">{t(look.enhance === "smart" && slow ? "look_slow" : `look_${look.enhance}_about`)}</p>
-      {look.enhance !== "off" && slider("sharpen", 0)}
-      {(["brightness", "contrast", "colour"] as const).map((key) => slider(key, -50))}
+      {missing === "all" ? (
+        <p className="text-xs">{t("look_plain")}</p>
+      ) : (
+        <>
+          <div className="grid grid-cols-3 gap-1 rounded-full bg-white/10 p-1">
+            {(["smart", "sharp", "off"] as const).map((enhance) => (
+              <button
+                key={enhance}
+                type="button"
+                tabIndex={-1}
+                aria-pressed={look.enhance === enhance}
+                onClick={() => onLook({ ...look, enhance })}
+                className="min-h-8 rounded-full px-2 text-xs font-medium aria-pressed:bg-white aria-pressed:text-black"
+              >
+                {t(`look_${enhance}`)}
+              </button>
+            ))}
+          </div>
+          <p className="text-xs text-white/65">{t(look.enhance === "smart" && missing ? "look_slow" : `look_${look.enhance}_about`)}</p>
+          {look.enhance !== "off" && slider("sharpen", 0)}
+          {(["brightness", "contrast", "colour"] as const).map((key) => slider(key, -50))}
+        </>
+      )}
       <div className="flex justify-between">
         <button type="button" tabIndex={-1} className="min-h-8 rounded-full px-3 text-xs hover:bg-white/15" onClick={() => onLook(PLAIN)}>
           {t("look_reset")}
@@ -459,7 +467,8 @@ function Stage({
   const playing = state === "on" && picture && !!size;
   const [look, setLook] = useState(savedLook);
   const [tuning, setTuning] = useState(false);
-  const [slow, setSlow] = useState(false);
+  /** What the device cannot do. */
+  const [missing, setMissing] = useState<Missing>(null);
   const upright = useUpright();
   const byTouch = full && !!pad;
   /** Upright the picture is at the top, and the controller has the rest. */
@@ -495,7 +504,7 @@ function Stage({
       const [now, count] = [performance.now(), player.current?.shown ?? 0];
       setRate(Math.round(((count - before) * 1000) / (now - at)));
       [before, at] = [count, now];
-      setSlow(player.current?.smart === false);
+      setMissing(player.current?.plain ? "all" : player.current?.smart === false ? "smart" : null);
     }, 1000);
     return () => clearInterval(timer);
   }, [player, playing]);
@@ -552,7 +561,7 @@ function Stage({
       // Under fingers that play, the bar would come up all the time: there a button opens it.
       onPointerMove={byTouch ? undefined : wake}
       onPointerDown={byTouch ? undefined : wake}
-      className={`overflow-hidden ${full ? "fixed inset-0 z-50 bg-black" : `relative mx-auto border border-(--glass-edge) ${playing ? "rounded-lg" : "min-h-64 w-full rounded-(--radius-panel)"}`} ${playing ? "bg-black" : "waves"} ${playing && !awake ? "cursor-none" : ""} ${state === "off" ? "grid place-items-center max-sm:aspect-auto" : ""}`}
+      className={`overflow-hidden ${full ? "fixed inset-0 z-50 bg-black" : `relative mx-auto border border-(--glass-edge) ${playing ? "rounded-lg" : "min-h-64 w-full rounded-(--radius-panel)"}`} ${playing ? "bg-black" : "waves"} ${playing && !awake ? "cursor-none" : ""} ${state === "off" ? "grid place-items-center max-sm:aspect-auto!" : ""}`}
     >
       <div ref={screen} className={`absolute inset-x-0 ${under ? "top-(--safe-top) h-[56.667vw]" : "inset-y-0"} ${playing ? "" : "invisible"}`} />
       {under ? <div className="absolute inset-x-0 top-(--safe-top) h-[56.667vw]">{children}</div> : children}
@@ -636,7 +645,7 @@ function Stage({
           </button>
         </div>
       )}
-      {tuning && <Tuning look={look} slow={slow} onLook={setLook} onClose={() => setTuning(false)} />}
+      {tuning && <Tuning look={look} missing={missing} onLook={setLook} onClose={() => setTuning(false)} />}
     </div>
   );
 }

@@ -541,6 +541,7 @@ export const en = {
   look_sharp_about: "Makes it larger along its edges. Needs less of this device.",
   look_off_about: "What the PS3 sends, only made larger.",
   look_slow: "This device is too slow for Smart, so you see Sharp.",
+  look_plain: "The graphics chip cannot be used here, so the picture is shown as it comes.",
   look_sharpen: "Sharpness",
   look_brightness: "Brightness",
   look_contrast: "Contrast",

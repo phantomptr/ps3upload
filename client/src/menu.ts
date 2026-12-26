@@ -88,6 +88,19 @@ export class MenuPicture {
     return f.width === this.width && f.height === this.height && f.step === this.step;
   }
 
+  /** The fine points as a layer over the coarse picture: to be seen where it stands still. */
+  seeThrough() {
+    const { width, height, step, fine, fineWidth, still } = this;
+    for (let y = 0; y < height * step; y++) {
+      const row = Math.floor(y / step) * width;
+      for (let x = 0; x < fineWidth; x++) {
+        // As in picture.ts: from a third on, more and more.
+        fine[(y * fineWidth + x) * 4 + 3] = (still[row + Math.floor(x / step)]! - 89) * 1.54;
+      }
+    }
+    return fine;
+  }
+
   /** `lines`: RGBA, every other line of the coarse picture. */
   add(f: Field, lines: Uint8ClampedArray) {
     const { width, height, step, coarse } = this;

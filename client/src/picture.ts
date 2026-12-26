@@ -53,10 +53,40 @@ export interface Size {
 
 /** Four times a side is all there is to win; the screen does the rest. */
 const MOST = 4;
-/** The size to draw a `from` picture in, for `box` points of the screen. Never smaller than it is. */
-export function drawnSize(from: Size, box: Size): Size {
-  const by = Math.min(MOST, Math.max(1, Math.min(box.w / from.w, box.h / from.h)));
+/** The size to draw a `from` picture in, for `box` points of the screen. Never smaller than it is, and no side longer
+ *  than `longest`, which is all that this graphics chip takes. */
+export function drawnSize(from: Size, box: Size, longest = Infinity): Size {
+  const by = Math.max(1, Math.min(MOST, box.w / from.w, box.h / from.h, longest / Math.max(from.w, from.h)));
   return { w: Math.round(from.w * by), h: Math.round(from.h * by) };
+}
+
+/** The middle of `box` in the shape of a wide screen. */
+export function wideIn(box: Size) {
+  const w = Math.min(box.w, (box.h * 16) / 9);
+  const h = (w * 9) / 16;
+  return { left: (box.w - w) / 2, top: (box.h - h) / 2, w, h };
+}
+
+/** Milliseconds for one picture. The PS3 sends 30 a second: slower than this, and the network gets less to do. */
+const TOO_SLOW = 28;
+const LOOKED_AT = 45;
+
+/** How often the network may double the picture: less on a device that is too slow for it. */
+export class Pace {
+  private readonly times: number[] = [];
+  constructor(public doubles: number) {}
+
+  /** One picture that was drawn with `doubles` took so long. `hidden`: nobody saw it. Browsers let a page that is not
+   *  seen look at the clock only now and then, so that says nothing about the graphics chip. */
+  took(time: number, doubles: number, hidden: boolean) {
+    // Also those that were on their way when it got less to do.
+    if (hidden || doubles !== this.doubles) return void (this.times.length = 0);
+    this.times.push(time);
+    if (this.times.length < LOOKED_AT) return;
+    const middle = this.times.toSorted((a, b) => a - b)[LOOKED_AT >> 1]!;
+    this.times.length = 0;
+    if (middle > TOO_SLOW && this.doubles > 0) this.doubles -= 1;
+  }
 }
 
 export interface Step {
@@ -265,7 +295,9 @@ uniform sampler2D fine;
 uniform sampler2D still;
 uniform vec2 shift; // of the coarse points, in sizes of the picture
 void main() {
-  float sure = smoothstep(0.35, 1.0, texture(still, uv).r);
+  // Never more than the place itself has: beside a still one there may be old points.
+  float here = texelFetch(still, ivec2(uv * vec2(textureSize(still, 0))), 0).r;
+  float sure = smoothstep(0.35, 1.0, min(here, texture(still, uv).r));
   o = vec4(mix(texture(t, uv - shift).rgb, texture(fine, uv).rgb, sure), sure);
 }`;
 
@@ -280,9 +312,6 @@ interface Program {
   at: (name: string) => WebGLUniformLocation | null;
 }
 
-/** Milliseconds for one picture. The PS3 sends 30 a second: slower than this, and the network gets less to do. */
-const TOO_SLOW = 28;
-
 /** Draws onto one canvas. Throws where there is no WebGL 2. */
 export class Painter {
   private readonly gl: WebGL2RenderingContext;
@@ -292,9 +321,8 @@ export class Painter {
   private readonly net = steps(network);
   private readonly fine: WebGLTexture;
   private readonly still: WebGLTexture;
-  /** How often the network may double the picture; less on a device that is too slow for it. */
-  private doubles: number;
-  private readonly times: number[] = [];
+  private readonly pace: Pace;
+  private readonly longest: number;
 
   constructor(readonly canvas: HTMLCanvasElement) {
     // The drawing stays, for "Save this picture".
@@ -302,7 +330,8 @@ export class Painter {
     if (!gl) throw new Error("no WebGL 2");
     this.gl = gl;
     // The network counts with numbers below 0 and above 1.
-    this.doubles = gl.getExtension("EXT_color_buffer_float") || gl.getExtension("EXT_color_buffer_half_float") ? 2 : 0;
+    this.pace = new Pace(gl.getExtension("EXT_color_buffer_float") || gl.getExtension("EXT_color_buffer_half_float") ? 2 : 0);
+    this.longest = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0);
@@ -318,20 +347,30 @@ export class Painter {
 
   /** Whether this device is fast enough for the network, as far as is known. */
   get smart() {
-    return this.doubles > 0;
+    return this.pace.doubles > 0;
   }
 
   /** `menu`: `picture` is its coarse one, and it has the fine points too. */
   draw(picture: TexImageSource, from: Size, box: Size, look: Look, menu?: MenuPicture) {
-    const { gl } = this;
+    const { gl, pace } = this;
     const start = performance.now();
+    const hidden = document.hidden;
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.input);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, picture);
-    const out = look.enhance === "off" ? from : drawnSize(from, box);
+    const out = look.enhance === "off" ? from : drawnSize(from, box, this.longest);
     let now: { tex: WebGLTexture } & Size = { tex: this.input, ...from };
     if (look.enhance === "smart") {
-      for (let n = 0; n < this.doubles && out.w > now.w * 1.15; n++) now = this.double(now, n);
+      const most = this.longest / 2;
+      for (let n = 0; n < pace.doubles && out.w > now.w * 1.15 && Math.max(now.w, now.h) <= most; n++) {
+        try {
+          now = this.double(now, n);
+        } catch {
+          // A part of the network that this device does not take. The other way still works.
+          pace.doubles = 0;
+          gl.activeTexture(gl.TEXTURE0);
+        }
+      }
     }
     // EASU is good for twice the size at a time.
     for (let n = 0; look.enhance !== "off" && out.w > now.w * 1.02; n++) {
@@ -354,12 +393,13 @@ export class Painter {
     gl.uniform1f(at("real"), menu && menu.step > 1 ? 1 : 0);
     gl.uniform3f(at("tone"), look.brightness / 100, 1 + look.contrast / 100, 1 + look.colour / 50);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    if (look.enhance === "smart" && this.doubles > 0) this.time(start);
+    if (look.enhance === "smart" && pace.doubles > 0) this.time(start, hidden);
   }
 
   /** When the graphics chip needs too long, picture after picture, it gets less to do. */
-  private time(start: number) {
-    const { gl, times } = this;
+  private time(start: number, hidden: boolean) {
+    const { gl, pace } = this;
+    const { doubles } = pace;
     const done = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
     if (!done) return;
     gl.flush();
@@ -368,11 +408,7 @@ export class Painter {
       const state = gl.clientWaitSync(done, 0, 0);
       if (state === gl.TIMEOUT_EXPIRED && performance.now() - start < 250) return void setTimeout(look, 1);
       gl.deleteSync(done);
-      times.push(performance.now() - start);
-      if (times.length < 45) return;
-      const middle = times.toSorted((a, b) => a - b)[22]!;
-      times.length = 0;
-      if (middle > TOO_SLOW) this.doubles -= 1;
+      pace.took(performance.now() - start, doubles, hidden || document.hidden);
     };
     setTimeout(look, 0);
   }
@@ -506,12 +542,21 @@ export class Painter {
   }
 }
 
+/** The canvas in this size, and what draws on it. */
+function context(canvas: HTMLCanvasElement, { w, h }: Size) {
+  if (canvas.width !== w || canvas.height !== h) [canvas.width, canvas.height] = [w, h];
+  return canvas.getContext("2d");
+}
+
 /** A canvas that fills `host`, and what is drawn on it. Without WebGL 2 the picture is shown as it comes. */
 export class Screen {
   canvas: HTMLCanvasElement;
   look = savedLook();
   private painter: Painter | null = null;
+  /** In the page's points. A window that moves to a finer screen keeps this size. */
   private box: Size = { w: 0, h: 0 };
+  /** For the menu without WebGL 2. */
+  private layers: CanvasRenderingContext2D[] = [];
   private readonly watch: ResizeObserver;
 
   constructor(private readonly host: HTMLElement) {
@@ -526,25 +571,61 @@ export class Screen {
     return this.painter?.smart ?? false;
   }
 
+  /** The graphics chip does not help here: the picture is shown as it comes. */
+  get plain() {
+    return !this.painter;
+  }
+
   show(picture: VideoFrame | ImageData, size: Size, menu?: MenuPicture) {
     // The PS3's 720 x 480 are for a wide screen: its points are not square.
-    this.canvas.style.objectFit = size.w === 720 ? "fill" : "";
+    this.wide = size.w === 720;
     // The graphics chip was taken away (sleep, a new driver): once more from the start.
     if (this.painter?.lost) this.canvas = this.fresh(true);
+    this.place();
     if (this.painter) {
+      const box = { w: this.box.w * devicePixelRatio, h: this.box.h * devicePixelRatio };
       try {
-        return this.painter.draw(picture, size, this.box, this.look, menu);
+        return this.painter.draw(picture, size, box, this.look, menu);
       } catch {
         // A shader this device does not take. A canvas keeps its kind, so a new one.
         this.painter.release();
         this.canvas = this.fresh(false);
+        this.place();
       }
     }
-    const { canvas } = this;
-    if (canvas.width !== size.w || canvas.height !== size.h) [canvas.width, canvas.height] = [size.w, size.h];
-    const g = canvas.getContext("2d");
+    if (menu && menu.step > 1 && picture instanceof ImageData) return this.together(picture, menu);
+    const g = context(this.canvas, size);
     if (picture instanceof ImageData) g?.putImageData(picture, 0, 0);
     else g?.drawImage(picture, 0, 0);
+  }
+
+  /** The menu without a graphics chip: the coarse picture where its points are this time, the fine one over it. */
+  private together(coarse: ImageData, menu: MenuPicture) {
+    const size = { w: menu.fineWidth, h: menu.fineHeight };
+    const g = context(this.canvas, size);
+    if (this.layers.length === 0) {
+      this.layers = [0, 1].flatMap(() => document.createElement("canvas").getContext("2d", { willReadFrequently: true }) ?? []);
+    }
+    const [below, above] = this.layers;
+    if (!g || !below || !above) return;
+    context(below.canvas, { w: coarse.width, h: coarse.height });
+    below.putImageData(coarse, 0, 0);
+    context(above.canvas, size);
+    above.putImageData(new ImageData(menu.seeThrough(), size.w, size.h), 0, 0);
+    g.imageSmoothingQuality = "high";
+    // Once in its place, so that the edges are not empty, and then moved.
+    g.drawImage(below.canvas, 0, 0, size.w, size.h);
+    g.drawImage(below.canvas, menu.shift[0], menu.shift[1], size.w, size.h);
+    g.drawImage(above.canvas, 0, 0);
+  }
+
+  private wide = false;
+  private place() {
+    const { style } = this.canvas;
+    const to = this.wide ? wideIn(this.box) : null;
+    const px = (n: number | undefined) => (n === undefined ? "" : `${n}px`);
+    style.objectFit = to ? "fill" : "";
+    [style.left, style.top, style.width, style.height] = [px(to?.left), px(to?.top), px(to?.w), px(to?.h)];
   }
 
   remove() {
@@ -556,7 +637,8 @@ export class Screen {
 
   private measure() {
     const { clientWidth, clientHeight } = this.host;
-    this.box = { w: clientWidth * devicePixelRatio, h: clientHeight * devicePixelRatio };
+    this.box = { w: clientWidth, h: clientHeight };
+    this.place();
   }
 
   private fresh(graphics: boolean) {

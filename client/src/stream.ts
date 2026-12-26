@@ -133,6 +133,10 @@ export class Player {
   get smart() {
     return this.screen.smart;
   }
+  /** Whether the picture is shown as it comes, whatever was chosen. */
+  get plain() {
+    return this.screen.plain;
+  }
   setLook(look: Look) {
     this.screen.look = look;
   }
@@ -162,7 +166,8 @@ export class Player {
     this.drawing = true;
     // One after the other. When this device is slow, some are left out: the next ones have the same points again.
     while (this.waiting.length > 0 && !this.stopped) {
-      if (this.waiting.length > 4) this.waiting.splice(0, 2);
+      // Pairs, for both halves of one; and unevenly, or it could be the same points that are missing every time.
+      if (this.waiting.length > 4) this.waiting.splice(0, 2 * Math.floor(Math.random() * ((this.waiting.length >> 1) + 1)));
       const field = this.waiting.shift()!;
       const lines = await createImageBitmap(field.jpeg).catch(() => null);
       if (lines && !this.stopped && lines.width === field.width && lines.height === field.height / 2) {

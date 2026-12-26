@@ -54,6 +54,34 @@ test("letters stay fine while the light behind them changes", () => {
   expect(usual(p, scene(79))).toBeLessThan(8);
 });
 
+test("on a 720p screen every other point comes, and all of them after 8 times", () => {
+  const p = new MenuPicture(W, H, 2);
+  const halves = [[0, 0], [1, 1], [1, 0], [0, 1]] as const;
+  for (let n = 0; n < 40; n++) {
+    const [right, down] = halves[Math.floor(n / 2) % 4]!;
+    const lines = new Uint8ClampedArray((W * H * 4) / 2).fill(255);
+    for (let y = 0; y < H / 2; y++) for (let x = 0; x < W; x++) lines.fill(letters(x * 2 + right, (2 * y + (n % 2)) * 2 + down), (y * W + x) * 4, (y * W + x) * 4 + 3);
+    p.add({ width: W, height: H, first: n % 2, step: 2, right, down }, lines);
+  }
+  expect(share(p)).toBeGreaterThan(0.99);
+  let sum = 0;
+  for (let y = 0; y < H * 2; y++) for (let x = 0; x < W * 2; x++) sum += Math.abs(p.fine[(y * W * 2 + x) * 4]! - letters(x, y));
+  expect(sum / (W * H * 4)).toBeLessThan(8);
+});
+
+test("without a graphics chip the fine points lie over the coarse picture where it stands still", () => {
+  const p = new MenuPicture(W, H, STEP);
+  const [field, lines] = sent(letters, 4); // the point at the right and at the bottom of its place
+  p.add(field, lines);
+  expect(p.shift).toEqual([1, 1]);
+  expect(p.seeThrough().some((v, i) => i % 4 === 3 && v > 0)).toBe(false);
+  for (let n = 0; n < 60; n++) p.add(...sent(letters, n));
+  p.still[0] = 0;
+  const layer = p.seeThrough();
+  const alpha = (x: number, y: number) => layer[(y * p.fineWidth + x) * 4 + 3];
+  expect([alpha(0, 0), alpha(2, 2), alpha(3, 0), alpha(0, 3)]).toEqual([0, 0, 255, 255]);
+});
+
 test("something that moves is not taken for still", () => {
   const p = new MenuPicture(W, H, STEP);
   for (let n = 0; n < 60; n++) p.add(...sent((x, y) => letters(x + 5 * n, y + n), n));

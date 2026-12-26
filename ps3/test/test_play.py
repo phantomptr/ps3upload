@@ -70,7 +70,8 @@ def cut_off(port):
 
 
 class Play(unittest.TestCase):
-    SCREENS = {"test_a_small_screen": "720 480 3072 4096", "test_an_odd_screen": "1920 1080 7680 268435000"}
+    SCREENS = {"test_a_small_screen": "720 480 3072 4096", "test_an_odd_screen": "1920 1080 7680 268435000", "test_every_point_in_720p": "1280 720 5120 4096"}
+    POINTS = {"test_every_point_comes_in_turn": "3", "test_every_point_in_720p": "2"}
 
     def picture(self, width, height, step, during=b""):
         s = socket.create_connection(("127.0.0.1", self.port), timeout=5)
@@ -108,19 +109,31 @@ class Play(unittest.TestCase):
         self.assertTrue(f.readline().startswith(b"ERROR"))  # and what was asked in the middle is not answered late
 
     def test_every_point_comes_in_turn(self):
+        self.every_point(3)
+
+    def test_every_point_in_720p(self):
+        self.every_point(2)
+
+    def every_point(self, step):
+        turns = 2 * step * step  # two halves of the lines each
         s, f = socket.create_connection(("127.0.0.1", self.port), timeout=5), None
         f = s.makefile("rb")
         f.readline()
         seen = []
-        for _ in range(36):
+        for _ in range(2 * turns):
             s.sendall(b"SCREEN\n")
             head = f.readline().split()
             seen.append(tuple(map(int, head[3:])))
+            jpeg = b""
             while n := struct.unpack(">H", f.read(2))[0]:
-                f.read(n)
-        self.assertEqual({p[1] for p in seen}, {3})
-        for start in range(0, 19):  # whenever somebody begins to look
-            self.assertEqual(len(set(seen[start:start + 18])), 18)
+                jpeg += f.read(n)
+            # It has the points it says: on this screen all of these look the same, and no others do.
+            (red, _), (green, _), _ = Image.open(io.BytesIO(jpeg)).convert("RGB").getextrema()
+            right, down = seen[-1][2:]
+            self.assertTrue(abs(red - 40 - right * 80) < 9 and abs(green - 40 - down * 80) < 9, (red, green, seen[-1]))
+        self.assertEqual({p[1] for p in seen}, {step})
+        for start in range(0, turns + 1):  # whenever somebody begins to look
+            self.assertEqual(len(set(seen[start:start + turns])), turns)
         self.assertTrue(all(a[2:] == b[2:] for a, b in zip(seen, seen[1:]) if b[0] == 1))  # both halves have the same ones
         f.close()
         s.close()
@@ -187,7 +200,7 @@ class Play(unittest.TestCase):
                         str(HERE / "../play/source/main.c"), str(HERE / "play_host.c"), "-o", f"{t.name}/play", "-lpthread"], check=True)
         self.etc = pathlib.Path(t.name) / "dev_flash2/etc"
         self.etc.mkdir(parents=True)
-        self.p = subprocess.Popen([f"{t.name}/play"], env={**os.environ, "FAKE_ROOT": t.name, "FAKE_SCREEN": self.SCREENS.get(self._testMethodName, "1920 1080 7680 65536"), **({"FAKE_SLOW_ACCEPT": "1"} if "hangs_up" in self._testMethodName else {}), **({"FAKE_FLIPS": "3001"} if "places" in self._testMethodName else {})}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.p = subprocess.Popen([f"{t.name}/play"], env={**os.environ, "FAKE_ROOT": t.name, "FAKE_SCREEN": self.SCREENS.get(self._testMethodName, "1920 1080 7680 65536"), **({"FAKE_POINTS": self.POINTS[self._testMethodName]} if self._testMethodName in self.POINTS else {}), **({"FAKE_SLOW_ACCEPT": "1"} if "hangs_up" in self._testMethodName else {}), **({"FAKE_FLIPS": "3001"} if "places" in self._testMethodName else {})}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         self.port = int(self.p.stdout.readline().split()[1])
 
         def stop():

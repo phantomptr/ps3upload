@@ -14,6 +14,7 @@
 use std::collections::VecDeque;
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -27,7 +28,7 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::TcpStream;
 use tokio::sync::{mpsc, watch, Mutex};
-use tokio::task::JoinSet;
+use tokio::task::{AbortHandle, JoinSet};
 use tokio::time::{interval, sleep, sleep_until, timeout, Instant, MissedTickBehavior};
 
 use crate::store::Console;
@@ -402,7 +403,12 @@ struct Live {
     video: premo::Stream,
     audio: premo::Stream,
     pad: premo::Pad,
+    /// Asks for a better picture, again and again; with the session that ends too.
+    better: AbortHandle,
 }
+
+/// A PS3 that does not give a better picture says so in every session.
+static KEEPS_ITS_RATE: AtomicBool = AtomicBool::new(false);
 
 impl Live {
     async fn open(at: SocketAddr, device: &Paired) -> Result<Self, PremoError> {
@@ -416,13 +422,17 @@ impl Live {
             Ok((video, audio, pad)) => {
                 let _ = store::save(&last_session(), &session.good_bye(), false);
                 // The picture need not wait for it: the PS3 often drops the first request.
-                let better = session.clone();
-                tokio::spawn(async move {
-                    if let Err(e) = better.best_rate().await {
-                        log::note(&format!("The PS3 keeps its usual bitrate: {e}"));
+                let asks = session.clone();
+                let better = tokio::spawn(async move {
+                    match asks.best_rate().await {
+                        Err(e) if !KEEPS_ITS_RATE.swap(true, Ordering::Relaxed) => {
+                            log::note(&format!("The PS3 keeps its usual bitrate: {e}"));
+                        }
+                        _ => {}
                     }
-                });
-                Ok(Self { since, session, video, audio, pad })
+                })
+                .abort_handle();
+                Ok(Self { since, session, video, audio, pad, better })
             }
             Err(e) => {
                 session.end().await;
@@ -639,6 +649,7 @@ async fn keep_playing(
             ended = work.join_next() => Some(ended.and_then(Result::ok).unwrap_or_default()),
         };
         work.shutdown().await;
+        now.better.abort();
         now.session.end().await;
         let _ = std::fs::remove_file(last_session());
         short = if start.elapsed() < TOO_SHORT { short + 1 } else { 0 };

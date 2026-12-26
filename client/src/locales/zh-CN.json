@@ -513,6 +513,7 @@
   "look_sharp_about": "沿着边缘放大，对本设备的负担更小。",
   "look_off_about": "PS3 发送的画面，只做放大。",
   "look_slow": "本设备运行“智能”太慢，因此显示的是“锐利”。",
+  "look_plain": "此处无法使用图形芯片，因此画面按收到的原样显示。",
   "look_sharpen": "锐度",
   "look_brightness": "亮度",
   "look_contrast": "对比度",
