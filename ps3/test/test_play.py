@@ -483,8 +483,17 @@ class Whole(unittest.TestCase):
                 if line.startswith("LOAD "):  # the PS3 starts the plugin
                     self.play = self.run_here("play", {"FAKE_ROOT": str(self.root / "ps3"), "FAKE_PORT": str(self.helper + 2), "FAKE_SCREEN": "1280 720 5120 4096"})
         threading.Thread(target=watch, daemon=True).start()
-        p = subprocess.Popen([engine], env={**os.environ, "PS3UPLOAD_PORT": str(self.port), "PS3UPLOAD_STATE_DIR": str(self.root / "state")}, stdout=subprocess.DEVNULL)
-        self.addCleanup(lambda: (p.kill(), p.wait()))
+        self.engine = None
+        self.addCleanup(lambda: (self.engine.kill(), self.engine.wait()))
+        self.start_engine()
+
+    def start_engine(self):
+        """Again: the one that runs is killed, as a phone does it."""
+        if self.engine:
+            self.engine.kill()
+            self.engine.wait()
+        engine = HERE / "../../engine/target/debug/ps3upload-engine"
+        self.engine = subprocess.Popen([engine], env={**os.environ, "PS3UPLOAD_PORT": str(self.port), "PS3UPLOAD_STATE_DIR": str(self.root / "state")}, stdout=subprocess.DEVNULL)
         for _ in range(200):
             try:
                 self.id = self.ask("/consoles", {"host": "127.0.0.1", "helper_port": self.helper})["id"]

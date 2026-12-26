@@ -56,7 +56,8 @@ export function Shell(p: ShellProps) {
   }, []);
   const search = () => setSearching(true);
   return (
-    <div className="flex h-full flex-col">
+    // Nothing beside the camera of a phone on its side, nor under a tablet's status bar. PhoneTop keeps its own distance.
+    <div className="flex h-full flex-col ps-[env(safe-area-inset-left)] pe-[env(safe-area-inset-right)] md:pt-(--safe-top) md:pb-[env(safe-area-inset-bottom)]">
       <PhoneTop {...p} onSearch={search} />
       <div className="flex min-h-0 flex-1">
         <Sidebar {...p} />
@@ -106,8 +107,23 @@ const SECTION =
 
 const NARROW = "ps3upload.sidebar";
 
+/** A phone on its side: too little room for the words of the sidebar. */
+function useShort() {
+  const query = "(max-height: 499px)";
+  const [short, setShort] = useState(() => matchMedia(query).matches);
+  useEffect(() => {
+    const list = matchMedia(query);
+    const changed = () => setShort(list.matches);
+    list.addEventListener("change", changed);
+    return () => list.removeEventListener("change", changed);
+  }, []);
+  return short;
+}
+
 function Sidebar({ screen, version, newer, consoles, console, live, active, onChoose, onAdd }: ShellProps) {
-  const [narrow, setNarrow] = useState(() => localStorage.getItem(NARROW) === "1");
+  const [folded, setNarrow] = useState(() => localStorage.getItem(NARROW) === "1");
+  const short = useShort();
+  const narrow = folded || short;
   const fold = () => {
     localStorage.setItem(NARROW, narrow ? "0" : "1");
     setNarrow(!narrow);
@@ -142,7 +158,7 @@ function Sidebar({ screen, version, newer, consoles, console, live, active, onCh
             </span>
           )}
         </a>
-        {folder}
+        {!short && folder}
       </div>
       {!narrow && <Switcher {...{ consoles, console, live, onChoose, onAdd }} />}
       <nav aria-label={t("nav_label")} className="min-h-0 flex-1 overflow-y-auto px-4 py-3">

@@ -17,6 +17,7 @@ use std::time::Duration;
 
 use aes::cipher::{Block, BlockCipherDecrypt, BlockCipherEncrypt, KeyInit};
 use aes::Aes128;
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpStream, UdpSocket};
@@ -362,10 +363,32 @@ impl Session {
 
     /// Says good-bye, so that the PS3 is free for the next one.
     pub async fn end(&self) {
+        self.good_bye().say().await;
+    }
+
+    pub fn good_bye(&self) -> GoodBye {
+        GoodBye { at: self.at, id: self.id.clone(), auth: self.end_auth.clone() }
+    }
+}
+
+/// All it takes to end one session, also after a restart of the program that played. It opens nothing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GoodBye {
+    pub at: SocketAddr,
+    id: String,
+    auth: String,
+}
+
+impl GoodBye {
+    pub async fn say(&self) {
+        // It may come from a file: nothing in it may become a line of its own.
+        if !self.id.bytes().chain(self.auth.bytes()).all(|b| b.is_ascii_graphic()) {
+            return;
+        }
         let head = format!(
             "GET /sce/premo/session/ctrl HTTP/1.1\r\nHost: {}\r\n{AGENT}Mode: session-term\r\n\
              PREMO-Auth: {}\r\nSessionID: {}\r\nConnection: close\r\n\r\n",
-            self.at, self.end_auth, self.id
+            self.at, self.auth, self.id
         );
         let _ = timeout(Duration::from_secs(2), request(self.at, &head)).await;
     }

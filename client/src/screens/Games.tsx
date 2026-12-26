@@ -104,7 +104,7 @@ export function Games({
       ]}
     />
   );
-  const facts = (g: Game) => [g.id, g.version && t("games_version", { version: g.version })].filter(Boolean).join(" · ");
+  const facts = (g: Game) => [g.id, g.version && `v${g.version}`].filter(Boolean).join(" · ");
 
   return (
     <Page
@@ -210,7 +210,7 @@ export function Games({
                   <p className="line-clamp-2 font-medium break-words" title={g.title}>
                     {g.title}
                   </p>
-                  <p className="mt-0.5 truncate text-xs text-(--muted)">{facts(g)}</p>
+                  <p className="mt-0.5 text-xs text-(--muted)">{facts(g)}</p>
                 </div>
                 {menu(g)}
               </div>

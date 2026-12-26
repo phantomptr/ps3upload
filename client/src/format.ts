@@ -31,6 +31,14 @@ export function baseName(path: string): string {
   return path.split(/[/\\]/).filter(Boolean).pop() ?? path;
 }
 
+/** An iPhone gives an app a folder with a very long name; in its Files app it is called PS3Upload. */
+const OWN = /^.*\/Containers\/Data\/Application\/[^/]+\/Documents(?=\/|$)/;
+
+/** A path of this device, for people. */
+export const place = (path: string) => path.replace(OWN, "PS3Upload");
+/** Nothing above it is the person's. */
+export const isTop = (path: string) => place(path) === "PS3Upload";
+
 export function isPackage(name: string): boolean {
   return name.toLowerCase().endsWith(".pkg");
 }

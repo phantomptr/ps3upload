@@ -2,7 +2,7 @@ import { ArrowUp, File, Folder, FolderKey, Smartphone } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, EngineGone, type LocalEntry, type LocalFolder } from "./api";
 import { android, handOver, handsOver } from "./device";
-import { size } from "./format";
+import { isTop, place, size } from "./format";
 import { t } from "./strings";
 import { ActionError, Button, IconButton, useAction } from "./ui";
 
@@ -120,13 +120,13 @@ export function LocalPicker({
       <div className="mb-2 flex items-center gap-2">
         <IconButton
           label={t("up")}
-          disabled={!folder?.parent}
+          disabled={!folder?.parent || isTop(folder.path)}
           onClick={() => void open(folder!.parent)}
         >
           <ArrowUp size={18} />
         </IconButton>
         <span className="min-w-0 flex-1 truncate text-(--muted)" title={folder?.path}>
-          {folder?.path}
+          {folder && place(folder.path)}
         </span>
       </div>
       <ul className="h-72 overflow-y-auto rounded-lg border border-(--line)">

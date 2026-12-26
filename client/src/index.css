@@ -428,10 +428,21 @@ button:not(:disabled) {
   background-clip: padding-box;
 }
 
+/* Fingers scroll the page itself; a bar would only take room. */
+@media (hover: none) and (pointer: coarse) {
+  * {
+    scrollbar-width: none;
+  }
+  *::-webkit-scrollbar {
+    display: none;
+  }
+}
+
 dialog.sheet {
   margin: auto;
   width: min(36rem, calc(100vw - 2rem));
-  max-height: calc(100dvh - 3rem);
+  /* In the middle, so what the top needs the bottom gets too. */
+  max-height: calc(100dvh - 2 * max(1.5rem, var(--safe-top) + 0.25rem));
   border: 1px solid var(--glass-edge);
   border-radius: var(--radius-panel);
   background: linear-gradient(var(--color-float), var(--color-float)), var(--atmosphere-base);

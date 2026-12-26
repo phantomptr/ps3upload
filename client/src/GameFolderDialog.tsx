@@ -7,7 +7,7 @@ import {
   type PackageBuild,
   Refused,
 } from "./api";
-import { size } from "./format";
+import { place, size } from "./format";
 import { tellWhenBuilt } from "./notices";
 import { LocalPicker } from "./LocalPicker";
 import { t } from "./strings";
@@ -350,7 +350,7 @@ function Build({ build, onStop }: { build: PackageBuild | null; onStop: () => vo
       ) : (
         <p role="status" className={`break-words ${build.state === "failed" ? "text-(--bad)" : ""}`}>
           {build.package
-            ? t("game_folder_built", { path: build.package.path, size: size(build.package.bytes) })
+            ? t("game_folder_built", { path: place(build.package.path), size: size(build.package.bytes) })
             : (build.error ?? t("game_folder_build_stopped"))}
         </p>
       )}

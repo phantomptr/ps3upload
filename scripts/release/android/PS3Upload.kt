@@ -21,12 +21,15 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
+import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import org.json.JSONArray
 import java.net.HttpURLConnection
 import java.net.URL
@@ -86,6 +89,22 @@ class PageApp(private val activity: Activity) {
     if (c.size < 3) return
     saved(activity).edit().putInt("bars", Color.rgb(c[0], c[1], c[2])).putBoolean("dark", dark).apply()
     activity.runOnUiThread { showBars(activity) }
+  }
+
+  /** The PS3's picture has the whole screen: no bars, and it stays on, since a controller does not touch it. */
+  @JavascriptInterface
+  fun play(on: Boolean) = activity.runOnUiThread {
+    val bars = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+    if (on) {
+      activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+      activity.window.decorView.setBackgroundColor(Color.BLACK)
+      bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+      bars.hide(WindowInsetsCompat.Type.systemBars())
+    } else {
+      activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+      bars.show(WindowInsetsCompat.Type.systemBars())
+      showBars(activity)
+    }
   }
 
   /** A transfer runs: Android stops an app that is not in front, unless it has a service. */

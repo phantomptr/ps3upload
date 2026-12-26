@@ -189,7 +189,6 @@ const en = {
   games_reading: "Reading what is on the PS3…",
   games_extra: "Updates and data",
   games_extra_body: "Updates, and what disc games installed. Without its own data a disc game installs it again.",
-  games_version: "Version {version}",
   games_remove_ask: "Delete “{name}” from the PS3?",
   games_remove_body:
     "The game's folder is deleted. Saves stay. The PS3's menu can go on showing it with an empty picture until you delete it there too.",

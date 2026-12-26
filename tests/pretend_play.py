@@ -136,6 +136,14 @@ class Play(test_play.Whole):
         self.assertIn("Another computer", other.next()["text"])
         self.assertEqual(self.said("error"), [])
 
+    def test_closed_in_the_middle(self):
+        self.play()
+        self.until(lambda: len(self.pictures()) > 30)
+        self.start_engine()
+        self.assertTrue(self.rp.now)  # the PS3 still has it
+        page = self.page(True)
+        self.assertEqual(page.next(), {"type": "ready", "picture": True, "why": None})
+
     def test_a_session_nobody_ended(self):
         (self.root / "ps3/dev_flash2/etc/xRegistry.sys").write_bytes(settings_file([ME]))
         self.rp = RemotePlay([ME], self.helper + 3, masks=MASKS).start()

@@ -36,15 +36,51 @@ export function readMenu(raw: ArrayBuffer): Menu | null {
   return { width, height, first, jpeg: new Blob([new Uint8Array(raw, Math.min(6, raw.byteLength))], { type: "image/jpeg" }) };
 }
 
-/** `avc1.PPCCLL` from the settings (SPS) in H.264 data with start codes. */
-export function avcCodec(data: Uint8Array): string | null {
+/** What a decoder needs to know, from the settings (SPS) in H.264 data with start codes. Not told the size, Android
+ *  takes 1280 x 720, and the picture sits in a corner of that. */
+export function avcConfig(data: Uint8Array): VideoDecoderConfig | null {
   for (let i = 0; i + 6 < data.length; i++) {
     if (data[i] === 0 && data[i + 1] === 0 && data[i + 2] === 1 && (data[i + 3]! & 31) === 7) {
       const hex = [...data.subarray(i + 4, i + 7)].map((b) => b.toString(16).padStart(2, "0"));
-      return `avc1.${hex.join("")}`;
+      const codec = `avc1.${hex.join("")}`;
+      const size = avcSize(data.subarray(i + 4, i + 4 + 256));
+      return size ? { codec, codedWidth: size[0], codedHeight: size[1] } : { codec };
     }
   }
   return null;
+}
+
+/** Width and height, before anything is cut off at the edges. Null for the profiles with colours of their own, which
+ *  the PS3 does not send, and for damaged data. */
+function avcSize(raw: Uint8Array): [number, number] | null {
+  if (![66, 77, 88].includes(raw[0]!)) return null;
+  // Every third byte of 0, 0, 3 is only there so that nothing looks like a start code.
+  const sps = raw.filter((b, i) => !(b === 3 && raw[i - 1] === 0 && raw[i - 2] === 0));
+  let at = 24;
+  const bit = () => (sps[at >> 3]! >> (7 - (at++ & 7))) & 1;
+  const number = () => {
+    let zeros = 0;
+    while (at < sps.length * 8 && !bit()) zeros++;
+    let value = 1;
+    for (let i = 0; i < zeros && i < 24; i++) value = value * 2 + bit();
+    return value - 1;
+  };
+  number(); // its own number
+  number(); // of pictures, for counting
+  const order = number();
+  if (order === 0) number();
+  else if (order === 1) {
+    bit();
+    number();
+    number();
+    for (let n = number(); n > 0 && at < sps.length * 8; n--) number();
+  }
+  number(); // pictures to refer to
+  bit();
+  const width = (number() + 1) * 16;
+  const rows = number() + 1;
+  const height = rows * 16 * (bit() ? 1 : 2);
+  return at <= sps.length * 8 && width <= 1920 && height <= 1088 ? [width, height] : null;
 }
 
 /** AAC comes with a header of its own (ADTS) or bare; bare needs the settings from here. */
@@ -140,8 +176,8 @@ export class Player {
 
   private takePicture({ kind, time, data }: Packet) {
     if (!this.video) {
-      const codec = kind === "whole" ? avcCodec(data) : null;
-      if (!codec) return;
+      const config = kind === "whole" ? avcConfig(data) : null;
+      if (!config) return;
       const g = this.canvas.getContext("2d");
       const decoder = new VideoDecoder({
         output: (frame) => {
@@ -159,7 +195,7 @@ export class Player {
           if (this.video === decoder) this.video = null;
         },
       });
-      decoder.configure({ codec, optimizeForLatency: true });
+      decoder.configure({ ...config, optimizeForLatency: true });
       this.video = decoder;
     }
     this.video.decode(

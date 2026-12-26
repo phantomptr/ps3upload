@@ -12,11 +12,14 @@
 
 use std::collections::VecDeque;
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::ws::{Message, WebSocket};
-use ps3upload_core::premo::{self, Packet, PadState, Paired, PremoError, Session, PAD_AT_REST};
+use ps3upload_core::premo::{
+    self, GoodBye, Packet, PadState, Paired, PremoError, Session, PAD_AT_REST,
+};
 use serde::Serialize;
 use serde_json::json;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -28,7 +31,7 @@ use tokio::time::{interval, sleep, sleep_until, timeout, Instant, MissedTickBeha
 
 use crate::store::Console;
 use crate::transfer::{address, connect};
-use crate::{helper, log};
+use crate::{helper, log, store};
 
 const FOLDER: &str = "/dev_hdd0/tmp/ps3upload";
 const FILE: &str = "/dev_hdd0/tmp/ps3upload/play.sprx";
@@ -342,6 +345,23 @@ fn premo_port(c: &Console) -> u16 {
     }
 }
 
+/// How to end the session that runs. When PS3Upload is closed in the middle of it (a phone does that to apps), the
+/// PS3 goes on with it and lets nobody else in: the next start ends it first.
+fn last_session() -> PathBuf {
+    store::default_dir().join("remote-play.json")
+}
+
+/// Ends the session this PS3Upload left open there, if there is one.
+async fn end_the_last(at: SocketAddr) -> bool {
+    let Some(last) = store::load::<GoodBye>(&last_session()).filter(|l| l.at == at) else {
+        return false;
+    };
+    last.say().await;
+    let _ = std::fs::remove_file(last_session());
+    log::note("Ended a Remote Play session that was left open");
+    true
+}
+
 /// A session with everything open.
 struct Live {
     /// Counts from here for the PS3: the streams may take seconds more.
@@ -361,7 +381,10 @@ impl Live {
             Ok::<_, PremoError>((video, audio, session.pad().await?))
         };
         match streams.await {
-            Ok((video, audio, pad)) => Ok(Self { since, session, video, audio, pad }),
+            Ok((video, audio, pad)) => {
+                let _ = store::save(&last_session(), &session.good_bye(), false);
+                Ok(Self { since, session, video, audio, pad })
+            }
             Err(e) => {
                 session.end().await;
                 Err(e)
@@ -381,6 +404,9 @@ async fn live(
     let at = address(&c.host, premo_port(c)).await?;
     for device in devices {
         let mut try_it = Live::open(at, &device).await;
+        if matches!(try_it, Err(PremoError::Busy)) && end_the_last(at).await {
+            try_it = Live::open(at, &device).await;
+        }
         if let (Err(PremoError::NotRunning(_)), false) = (&try_it, *opened) {
             if let Err(why) = plugin.remote("open").await {
                 log::note(&format!("Remote Play was not opened on the PS3: {why}"));
@@ -575,6 +601,7 @@ async fn keep_playing(
         };
         work.shutdown().await;
         now.session.end().await;
+        let _ = std::fs::remove_file(last_session());
         short = if start.elapsed() < TOO_SHORT { short + 1 } else { 0 };
         let mut next = None;
         for turn in 0..COMES_BACK {

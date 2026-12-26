@@ -1,6 +1,7 @@
 import { Bug, CircleHelp, Download, Palette, Plug, RefreshCw, Settings as Gear } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, type Update } from "../api";
+import { place } from "../format";
 import { FIXED, href, SCREENS, SECTIONS } from "../nav";
 import { t } from "../strings";
 import { type Theme, THEMES } from "../theme";
@@ -26,7 +27,7 @@ export function BugReport() {
         <p role="status" className="mt-3 break-words">
           {saved && (
             <>
-              {t("report_saved", { path: saved })}{" "}
+              {t("report_saved", { path: place(saved) })}{" "}
               <a className={LINK} href={`${RELEASES.replace("releases", "issues")}`} target="_blank" rel="noreferrer">
                 {t("report_where")}
               </a>

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { baseName, duration, join, size, stamp } from "./format";
+import { baseName, duration, isTop, join, place, size, stamp } from "./format";
 
 test("sizes", () => {
   expect(size(0)).toBe("0 B");
@@ -21,4 +21,7 @@ test("paths", () => {
   expect(join("/", "dev_hdd0")).toBe("/dev_hdd0");
   expect(baseName("C:\\Games\\a.pkg")).toBe("a.pkg");
   expect(baseName("/a/b/")).toBe("b");
+  const own = "/private/var/mobile/Containers/Data/Application/DC75D93A-3BA4/Documents";
+  expect([place(own), place(`${own}/a/b.pkg`), place("/Users/me/Documents/x")]).toEqual(["PS3Upload", "PS3Upload/a/b.pkg", "/Users/me/Documents/x"]);
+  expect([isTop(own), isTop(`${own}/a`), isTop("/Users/me/Documents")]).toEqual([true, false, false]);
 });

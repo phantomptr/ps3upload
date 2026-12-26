@@ -10,7 +10,7 @@ import {
   X,
 } from "lucide-react";
 import { api, type Console, type Transfer } from "../api";
-import { baseName, duration, size } from "../format";
+import { baseName, duration, place, size } from "../format";
 import { t } from "../strings";
 import { ActionError, Button, Empty, IconButton, Page, Spinner, useAction } from "../ui";
 import { go } from "../nav";
@@ -159,7 +159,7 @@ function Item({
             {name}
           </div>
           <div className="truncate text-xs text-(--muted)" title={job.dest}>
-            {t("to", { path: job.dest })}
+            {t("to", { path: place(job.dest) })}
             {console && ` · ${console.name}`}
           </div>
         </div>

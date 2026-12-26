@@ -14,6 +14,8 @@ import {
 } from "lucide-react";
 import { type ComponentProps, type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { api, type Console, errorText, type RemotePairing } from "../api";
+import { android, apple, keepScreenOn } from "../device";
+import { place } from "../format";
 import { notify } from "../notices";
 import { DrawnController, TouchController, useTouchScreen, useUpright } from "../Controller";
 import { KEYS, noTouch, padState, REST } from "../pad";
@@ -237,7 +239,8 @@ export function Play({ console }: { console: Console }) {
           ) : state === "connecting" ? (
             <Words busy>{t(want === "remote" ? "play_connecting_remote" : "play_connecting")}</Words>
           ) : !picture ? (
-            <Words>{t("play_on")}</Words>
+            // The controller may cover the page, and with it why there is no picture.
+            <Words>{note ?? t("play_on")}</Words>
           ) : (
             !shown && <Words busy={!inGame}>{t(inGame ? "play_in_game" : "play_waiting")}</Words>
           )}
@@ -442,13 +445,19 @@ function Stage({
   useEffect(() => {
     if (state !== "connecting" || !fingers) return;
     setFull(true);
-    void box.current?.requestFullscreen?.().catch(() => undefined);
+    if (!apple()) void box.current?.requestFullscreen?.().catch(() => undefined);
   }, [state, fingers]);
-  /** iPhone has no full screen for this: then it fills the window. */
+  useEffect(() => (state === "on" ? keepScreenOn() : undefined), [state]);
+  useEffect(() => {
+    android()?.play?.(full);
+    return () => android()?.play?.(false);
+  }, [full]);
+  /** An iPhone or iPad would put a cross of its own over L1 and L2: there it fills the window, as where there is no
+   *  full screen. */
   const toggleFull = () => {
     if (document.fullscreenElement) void document.exitFullscreen();
     else if (full) setFull(false);
-    else if (box.current?.requestFullscreen) void box.current.requestFullscreen().catch(() => setFull(true));
+    else if (box.current?.requestFullscreen && !apple()) void box.current.requestFullscreen().catch(() => setFull(true));
     else setFull(true);
   };
 
@@ -456,7 +465,7 @@ function Stage({
     canvas.current?.toBlob(async (png) => {
       if (!png) return;
       try {
-        notify({ tone: "good", title: t("play_photo_saved"), body: (await api.capture(png)).path });
+        notify({ tone: "good", title: t("play_photo_saved"), body: place((await api.capture(png)).path) });
       } catch (e) {
         notify({ tone: "bad", title: errorText(e) || t("engine_gone") });
       }
@@ -470,7 +479,7 @@ function Stage({
       // Under fingers that play, the bar would come up all the time: there a button opens it.
       onPointerMove={byTouch ? undefined : wake}
       onPointerDown={byTouch ? undefined : wake}
-      className={`relative overflow-hidden ${full ? "fixed inset-0 z-50 bg-black" : "aspect-video max-h-[70vh] min-h-64 w-full rounded-(--radius-panel) border border-(--glass-edge)"} ${playing ? "bg-black" : "waves"} ${playing && !awake ? "cursor-none" : ""} ${state === "off" ? "grid place-items-center max-sm:aspect-auto" : ""}`}
+      className={`overflow-hidden ${full ? "fixed inset-0 z-50 bg-black" : "relative aspect-video max-h-[70vh] min-h-64 w-full rounded-(--radius-panel) border border-(--glass-edge)"} ${playing ? "bg-black" : "waves"} ${playing && !awake ? "cursor-none" : ""} ${state === "off" ? "grid place-items-center max-sm:aspect-auto" : ""}`}
     >
       <canvas
         ref={canvas}
@@ -490,7 +499,7 @@ function Stage({
       {state !== "off" && (
         // Not reached by the keys that play.
         <div
-          className={`absolute inset-x-0 top-0 z-20 flex items-center gap-2 bg-linear-to-b from-black/60 to-transparent p-3 pb-8 transition-opacity duration-300 ${full ? "pt-[calc(var(--safe-top)+0.75rem)]" : ""} ${(playing || byTouch) && !awake ? "pointer-events-none opacity-0" : ""}`}
+          className={`absolute inset-x-0 top-0 z-20 flex items-center gap-2 bg-linear-to-b from-black/60 to-transparent p-3 pb-8 transition-opacity duration-300 ${full ? "ps-[max(0.75rem,env(safe-area-inset-left))] pe-[max(0.75rem,env(safe-area-inset-right))] pt-[calc(var(--safe-top)+0.75rem)]" : ""} ${(playing || byTouch) && !awake ? "pointer-events-none opacity-0" : ""}`}
         >
           <span className="me-auto flex min-w-0 items-center gap-2 rounded-full bg-black/45 px-3.5 py-2 text-xs font-medium text-white backdrop-blur-md">
             <span className={`size-2 shrink-0 rounded-full ${state === "on" ? "bg-[#32d074]" : "bg-[#ffb340]"}`} />
