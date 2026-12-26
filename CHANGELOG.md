@@ -10,7 +10,8 @@ The first version. So far it was tried on one real PS3 with custom firmware: ope
 sending files and copying them back, installing a package, the games list, temperatures, the fan target, seeing and
 controlling the menu, and Remote Play in the menu. **Not tried yet: PS3HEN, games in Remote Play, backing up saves and
 putting them back, starting with the PS3, copying a disc game's folder, copying from one drive of the PS3 to another,
-starting and closing games, disc images, updates of games, and the phone apps with a real PS3.**
+starting and closing games, disc images, updates of games, the phone apps with a real PS3 (they ran in simulators),
+and updating the app from inside itself on Windows and Linux. Please report what does not work there.**
 
 - Send files and folders to a jailbroken PS3 over the network, pause them and go on later, and copy files back.
 - Before you send something PS3Upload says how much it is and about how long it takes, once it knows how fast your PS3 is.

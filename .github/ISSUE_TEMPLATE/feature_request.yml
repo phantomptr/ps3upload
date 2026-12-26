@@ -30,7 +30,10 @@ body:
       label: Part of the app
       options:
         - Uploads and installs
-        - Files
+        - Files, photos and videos
+        - Games and disc images
+        - Save data
+        - Storage and cleanup
         - Play from the computer
         - Payloads
         - Temperatures, power, starting with the PS3

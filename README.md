@@ -46,8 +46,9 @@
 > PS3Upload, sending files and copying them back, installing a package, the games list, temperatures, the fan target,
 > seeing and controlling the menu, and Remote Play in the menu. **Not tried yet:** PS3HEN, games in Remote Play, backing
 > up saves and putting them back, starting PS3Upload with the PS3, copying a disc game's folder,
-> copying from one drive of the PS3 to another, starting and closing games, disc images, updates of games, and the phone apps
-> with a real PS3. Copy your saves somewhere safe first.
+> copying from one drive of the PS3 to another, starting and closing games, disc images, updates of games, the phone apps
+> with a real PS3 (they ran in simulators), and updating the app from inside itself on Windows and Linux. Please report what
+> does not work there. Copy your saves somewhere safe first.
 
 ## What it does
 

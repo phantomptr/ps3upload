@@ -23,11 +23,17 @@ body:
       options:
         - Starting PS3Upload on the PS3 (three beeps, a message on the TV)
         - Connecting to the PS3
-        - Files
+        - Files, photos and videos
+        - Games and disc images
+        - Updates of games
+        - Save data
+        - Storage and cleanup
         - Payloads
         - Temperatures, restart, turning off
         - Start PS3Upload with the PS3
-        - The app on the computer
+        - The app on a computer
+        - The app on a phone or tablet
+        - Updating PS3Upload from inside the app
         - Something else
     validations:
       required: true

@@ -142,6 +142,9 @@ and starts again. Send or pause your transfers first. Where that button is missi
 take the new file from the [releases](https://github.com/phantomptr/ps3upload/releases). On an iPhone, AltStore and
 SideStore can do it with the source `https://ps3upload.phantomptr.com/altstore.json`.
 
+Updating from inside the app was tried on a Mac, not on Windows or Linux yet. If it does not work, take the new file from the
+releases and tell us.
+
 On the PS3 there is nothing to do: the app brings what runs there up to date by itself.
 
 ## How do I report a problem?
