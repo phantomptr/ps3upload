@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Console, EngineGone, type GameFolder, type LocalEntry, type Transfer } from "./api";
 import { android } from "./device";
 import { DropHere } from "./drop";
@@ -46,6 +46,8 @@ export function App() {
   const [adding, setAdding] = useState(false);
   const [dropped, setDropped] = useState<LocalEntry[] | GameFolder | null>(null);
   const [archive, setArchive] = useState<LocalEntry | null>(null);
+  /** What is offered to send came out of an archive that this window unpacked. */
+  const unpacked = useRef(false);
   const [version, setVersion] = useState<string | null>(null);
   const [newer, setNewer] = useState<string | null>(null);
 
@@ -104,7 +106,8 @@ export function App() {
   const letGo = () => {
     setDropped(null);
     // What was unpacked for this: gone, unless a transfer needs it.
-    void api.endUnpacking().catch(() => undefined);
+    if (unpacked.current) void api.endUnpacking().catch(() => undefined);
+    unpacked.current = false;
   };
   const sent = () => {
     letGo();
@@ -238,6 +241,7 @@ export function App() {
             setDropped([archive]);
           }}
           onFound={(what) => {
+            unpacked.current = true;
             setArchive(null);
             setDropped(what);
           }}

@@ -155,7 +155,9 @@ impl ServerCertVerifier for Sony {
         _: UnixTime,
     ) -> Result<ServerCertVerified, rustls::Error> {
         let name = b".ww.np.dl.playstation.net";
-        let named = certificate.windows(name.len()).any(|w| w == name);
+        // In the signed part only.
+        let signed = der(certificate).and_then(|(inside, _)| der(inside)).map(|(_, body)| body);
+        let named = signed.is_some_and(|s| s.windows(name.len()).any(|w| w == name));
         if named && signed_by_root(certificate, ROOT) {
             Ok(ServerCertVerified::assertion())
         } else {
@@ -358,14 +360,15 @@ impl Updates {
         }
     }
 
-    /// Gets them into `folder`, one after the other. `ready` is told of each that is complete and right.
+    /// Gets them into `folder`, one after the other. `ready` is told of each that is complete and right; when it
+    /// answers no, the rest is left.
     pub fn start(
         &self,
         id: &str,
         title: &str,
         list: Vec<Update>,
         folder: PathBuf,
-        ready: impl Fn(&Path) + Send + Sync + 'static,
+        ready: impl Fn(&Path) -> bool + Send + Sync + 'static,
     ) -> Result<(), String> {
         let mut now = self.0.lock().unwrap();
         if now.as_ref().is_some_and(|f| f.end.lock().unwrap().is_none()) {
@@ -396,7 +399,10 @@ impl Updates {
                 match fetch_one(update, &folder, &fetch).await {
                     Ok(path) => {
                         fetch.files_done.fetch_add(1, Ordering::Relaxed);
-                        ready(&path);
+                        if !ready(&path) {
+                            end = Err(STOPPED.into());
+                            break;
+                        }
                     }
                     Err(why) => {
                         end = Err(why);
@@ -474,9 +480,13 @@ async fn fetch_one(update: &Update, folder: &Path, fetch: &Fetch) -> Result<Path
     let result = loop {
         let before = have;
         let get = async {
-            let mut stream = TcpStream::connect((host, 80)).await?;
-            stream.write_all(request(host, path, have).as_bytes()).await?;
-            let mut answer = Answer::read(stream).await?;
+            let begin = async {
+                let mut stream = TcpStream::connect((host, 80)).await?;
+                stream.write_all(request(host, path, have).as_bytes()).await?;
+                Answer::read(stream).await
+            };
+            // A server that takes the connection and stays silent must not hold this for good.
+            let mut answer = timeout(WAIT, begin).await??;
             if answer.status != if have > 0 { 206 } else { 200 } {
                 return Err(std::io::Error::other(format!("the server said {}", answer.status)));
             }
@@ -618,7 +628,7 @@ mod tests {
         assert_eq!(all[0].version, "01.01");
         let dir = tempfile::tempdir().unwrap();
         let updates = Updates::default();
-        updates.start("BCES00065", "x", all, dir.path().into(), |_| ()).unwrap();
+        updates.start("BCES00065", "x", all, dir.path().into(), |_| true).unwrap();
         while updates.view().unwrap().state == State::Running {
             tokio::time::sleep(Duration::from_millis(200)).await;
         }

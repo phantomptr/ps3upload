@@ -13,6 +13,8 @@ Asked on 2026-12-24: PS4Upload, PS5Upload, NS2Upload, AVA1 and Console-TestBed.
 | A wrong byte in the middle of a file of the right size stayed there unnoticed: the answer to `STOR` has the sum of what was written | `send_bytes`, `ps3/common/sum.h` |
 | Delete an original only after its copy was read back and compared | `copy.rs` |
 | After a pause or a break a copy with the right size can still be wrong (drive pulled out, two transfers with the same goal): a move compares all of it again, and stops when the original changed | `copy.rs`, `test_a_move_that_was_paused_loses_nothing` |
+| What may be tidied up depends on everybody who sends: the helper refuses to delete what another device writes, and a save that was moved aside for a restore counts as needed | `is_in_use` in the helper, `Queue::needs` |
+| What is known of a running game belongs to its process: another game may have started since | `is_settled` in `games.h` |
 | A folder the PS3 could not read to its end must not count as all of it: `MLSD` answers `226 part` | `Listing::whole` |
 | A lost answer to the rename does not say whether it happened: look | `Part::complete` |
 | Treat a lost connection as normal; give up after a time without progress, at once only if the PS3 never answered | `PATIENCE`, `FIRST_TRIES` |

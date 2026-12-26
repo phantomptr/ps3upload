@@ -363,7 +363,8 @@ export const api = {
   loadDisc: (id: string, path: string | null) => call<object>("POST", `${at(id)}/disc`, { path }),
   /** A game's folder or a disc image; `null`: what is in the drive. */
   start: (id: string, path: string | null) => call<object>("POST", `${at(id)}/start`, { path }),
-  closeGame: (id: string) => call<object>("POST", `${at(id)}/close`),
+  /** `game`: the ID of the one that somebody agreed to close; another one stays open. */
+  closeGame: (id: string, game: string | null) => call<object>("POST", `${at(id)}/close`, { id: game }),
   /** Newer updates of a game. The engine asks Sony's server for them. */
   gameUpdates: (id: string, title: string) =>
     call<{ has: string | null; updates: GameUpdate[] }>("GET", `${at(id)}/updates?title=${encodeURIComponent(title)}`),

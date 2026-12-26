@@ -1,5 +1,5 @@
-import { useCallback, useState } from "react";
-import { api, type Console, errorText } from "./api";
+import { useRef, useState } from "react";
+import { api, type Console, errorText, type Running } from "./api";
 import type { Startable } from "./library";
 import { notify } from "./notices";
 import type { Live } from "./status";
@@ -20,62 +20,62 @@ export interface Starter {
 
 /** Starts and closes games on the PS3: one place for all screens, so that only one is asked for at a time. */
 export function useStarter(console: Console | undefined, live: Live): Starter {
-  const [starting, setStarting] = useState<string | null>(null);
-  const [closing, setClosing] = useState(false);
-  /** Something runs already: it has to be closed first. */
-  const [asking, setAsking] = useState<Startable | "close" | null>(null);
+  /** Of which PS3: another one may be chosen before this one has answered. */
+  const [starting, setStarting] = useState<{ on: string; path: string } | null>(null);
+  const [closing, setClosing] = useState<string | null>(null);
+  /** Something runs already: it has to be closed first. `runs` is what the question named. */
+  const [asking, setAsking] = useState<{ on: string; next: Startable | null; runs: Running } | null>(null);
   const running = live.status?.running ?? null;
   const id = console?.id;
-  const { refresh, change } = live;
-  const title = running?.title ?? t("now_unknown");
+  const shown = useRef({ id, live });
+  shown.current = { id, live };
 
-  const close = useCallback(async () => {
-    if (!id) return;
-    setClosing(true);
+  /** Says it at once, unless another PS3 is shown by now. */
+  const tell = (on: string, now: Running) => {
+    if (shown.current.id === on) shown.current.live.change({ running: now });
+  };
+  const close = async (on: string, game: string | null) => {
+    setClosing(on);
     try {
-      await api.closeGame(id);
-      change({ running: { state: "menu", id: null, title: null } });
+      await api.closeGame(on, game);
+      tell(on, { state: "menu", id: null, title: null });
     } finally {
-      setClosing(false);
-      void refresh();
+      setClosing(null);
+      if (shown.current.id === on) void shown.current.live.refresh();
     }
-  }, [id, refresh, change]);
+  };
+  const go = async (on: string, item: Startable) => {
+    setStarting({ on, path: item.path });
+    try {
+      await api.start(on, item.path);
+      tell(on, { state: "game", id: null, title: item.title });
+      notify({ tone: "good", title: t("start_done", { name: item.title }), body: t("start_done_body"), to: "play" });
+    } catch (e) {
+      notify({ tone: "bad", title: t("start_failed", { name: item.title }), body: errorText(e) });
+    } finally {
+      setStarting(null);
+    }
+  };
 
-  const go = useCallback(
-    async (item: Startable) => {
-      if (!id) return;
-      setStarting(item.path);
-      try {
-        await api.start(id, item.path);
-        change({ running: { state: "game", id: null, title: item.title } });
-        notify({ tone: "good", title: t("start_done", { name: item.title }), body: t("start_done_body"), to: "play" });
-      } catch (e) {
-        notify({ tone: "bad", title: t("start_failed", { name: item.title }), body: errorText(e) });
-      } finally {
-        setStarting(null);
-      }
-    },
-    [id, change],
-  );
-
+  const name = asking?.runs.title ?? t("now_unknown");
   return {
     can: !!running,
-    starting,
-    closing,
+    starting: starting && starting.on === id ? starting.path : null,
+    closing: !!closing && closing === id,
     start: (item) => {
-      if (starting) return;
-      if (running?.state === "game") setAsking(item);
-      else void go(item);
+      if (!id || starting) return;
+      if (running?.state === "game") setAsking({ on: id, next: item, runs: running });
+      else void go(id, item);
     },
-    close: () => setAsking("close"),
-    dialog: asking && (
+    close: () => id && running && setAsking({ on: id, next: null, runs: running }),
+    dialog: asking && asking.on === id && (
       <Confirm
-        title={asking === "close" ? t("game_close_ask", { name: title }) : t("start_close_ask", { name: title, next: asking.title })}
+        title={asking.next ? t("start_close_ask", { name, next: asking.next.title }) : t("game_close_ask", { name })}
         body={t("start_close_body")}
-        yes={t(asking === "close" ? "game_close" : "start")}
+        yes={t(asking.next ? "start" : "game_close")}
         onYes={async () => {
-          await close();
-          if (asking !== "close") void go(asking);
+          await close(asking.on, asking.runs.id);
+          if (asking.next) void go(asking.on, asking.next);
         }}
         onClose={() => setAsking(null)}
       />

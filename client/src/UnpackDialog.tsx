@@ -5,10 +5,11 @@ import { isDisc, isPackage, size } from "./format";
 import { t } from "./strings";
 import { ActionError, Button, Dialog, useAction } from "./ui";
 
-/** What is worth sending out of an archive: its packages or disc images, without the text files beside them. */
+/** What is worth sending out of an archive: its packages (with the licences that lie beside them) or disc images,
+ *  without the text files. */
 export function worth(entries: LocalEntry[]): LocalEntry[] {
   const packages = entries.filter((e) => !e.dir && isPackage(e.name));
-  if (packages.length > 0) return packages;
+  if (packages.length > 0) return entries.filter((e) => packages.includes(e) || /\.(rap|rif|edat)$/i.test(e.name));
   const discs = entries.filter((e) => !e.dir && isDisc(e.name));
   return discs.length > 0 ? discs : entries;
 }

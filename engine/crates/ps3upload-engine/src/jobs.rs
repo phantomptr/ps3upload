@@ -583,7 +583,10 @@ impl Queue {
         let of = |j: &mut Job| {
             let mine = j.console == console && needs_source(j.status);
             let part = j.part.as_ref().map(|p| p.path.clone());
+            // The save that a restore took the place of: until the new one is there it is the only one.
+            let aside = j.restore.as_ref().and_then(|r| r.aside.clone());
             let all = part.into_iter().chain(j.leftovers.iter().cloned()).chain(j.own_folder());
+            let all = all.chain(aside);
             let ends = [j.dest.clone(), j.source.clone()];
             if mine {
                 all.chain(ends).collect()
@@ -592,6 +595,19 @@ impl Queue {
             }
         };
         jobs.iter().flat_map(|h| h.edit(of)).collect()
+    }
+
+    /// Whether a transfer changes this place on the PS3 now, or installs something.
+    pub fn works_on(&self, console: &str, path: &str) -> bool {
+        let inside = |a: &str, b: &str| a == b || a.starts_with(&format!("{b}/"));
+        let touches = |p: &str| inside(p, path) || inside(path, p);
+        self.views().iter().any(|j| {
+            j.console == console
+                && j.status == Status::Running
+                && (j.options.install
+                    || j.kind != Kind::Download && touches(&j.dest)
+                    || j.options.moves && touches(&j.source))
+        })
     }
 
     /// Takes a transfer that is over off the list.

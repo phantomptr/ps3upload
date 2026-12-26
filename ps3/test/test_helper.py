@@ -334,7 +334,6 @@ class Helper(unittest.TestCase):
         (self.root / "game_plugin").touch()
         self.err.clear()
         self.assertEqual(f.sendcmd("XGAME ask"), "200 game")
-        self.no(f, "XGAME close", "try again")
         self.no(f, "XGAME start /dev_hdd0/game/BLUS30000", "not in its menu")
         self.no(f, "XGAME disc", "not in its menu")
         self.no(f, "XDISC out", "not in its menu")
@@ -343,11 +342,36 @@ class Helper(unittest.TestCase):
         for _ in range(3):
             self.assertEqual(f.sendcmd("XGAME ask"), "200 game BLUS30000 A Game in two lines")
         self.assertEqual(self.err, ["INFO\n"])  # once
-        self.assertEqual(f.sendcmd("XGAME close"), "200 menu")
+        self.no(f, "XGAME close BLES99999", "Another game runs by now: A Game")
+        self.assertEqual(f.sendcmd("XGAME close BLUS30000"), "200 menu")
         self.assertEqual(self.err, ["INFO\n", "EXIT 0\n"])
         self.assertEqual(f.sendcmd("XGAME ask"), "200 menu")
         (self.root / "no_start").touch()
         self.no(f, "XGAME start /dev_hdd0/game/BLUS30000", "did not start it")
+        # Another game in place of the one it knew: nothing of the old one is said, and closing waits until it runs well.
+        (self.root / "started").touch()
+        self.err.clear()
+        f.sendcmd("XGAME ask")
+        (self.root / "another").touch()
+        self.assertEqual(f.sendcmd("XGAME ask"), "200 game")
+        self.assertEqual(self.err, [])
+        began = time.monotonic()
+        self.assertEqual(f.sendcmd("XGAME close BLUS30000"), "200 menu")
+        self.assertGreater(time.monotonic() - began, 6)
+
+    def test_what_another_device_sends_stays(self):
+        a = self.ftp()
+        a.sendcmd("MKD /dev_hdd0/packages/big")
+        self.put(a, "/dev_hdd0/packages/big/x.ps3up1-1", b"half of it")
+        (self.root / "next_is_another").touch()
+        b = self.ftp()
+        for line in ("DELE /dev_hdd0/packages/big/x.ps3up1-1", "RMD /dev_hdd0/packages/big"):
+            self.no(b, line, "Another device")
+        self.assertTrue((self.root / "dev_hdd0/packages/big/x.ps3up1-1").exists())
+        self.ftp().sendcmd("DELE /dev_hdd0/packages/big/x.ps3up1-1")  # the same computer knows what it does
+        a.quit()
+        time.sleep(0.2)
+        b.sendcmd("RMD /dev_hdd0/packages/big")
 
     def test_discs(self):
         f = self.ftp()
@@ -365,7 +389,8 @@ class Helper(unittest.TestCase):
         self.no(f, "XDISC psp /x", "501")
         self.assertEqual(self.err, [])
         self.assertEqual(f.sendcmd("XDISC ps3 /dev_hdd0/PS3ISO/a b.iso"), "200 loaded")
-        self.assertEqual(self.err, ["EVENT 4 0\n", "EVENT 8 0\n", "DISC 7024 /dev_hdd0/PS3ISO/a b.iso\n", "EVENT 7 0\n", "EVENT 3 0\n"])
+        unmapped = ["MAP /dev_bdvd/PS3_GAME -\n", "MAP /dev_bdvd -\n", "MAP //dev_bdvd -\n"]
+        self.assertEqual(self.err, [*unmapped, "EVENT 4 0\n", "EVENT 8 0\n", "DISC 7024 /dev_hdd0/PS3ISO/a b.iso\n", "EVENT 7 0\n", "EVENT 3 0\n"])
         self.assertFalse((icon / "ICON0.PNG").exists())  # the one of the disc before
         self.assertEqual(f.sendcmd("XDISC ask"), "200 ps3 /dev_hdd0/PS3ISO/a b.iso")
         # Another one takes its place; a large one is in parts.
@@ -378,8 +403,14 @@ class Helper(unittest.TestCase):
         (self.root / "started").unlink()
         # Music tracks; the PS2.
         self.assertEqual(f.sendcmd("XDISC ps1 0,1200,80000 /dev_hdd0/PS3ISO/a b.iso"), "200 loaded")
+        self.assertFalse((self.root / "dev_bdvd").exists())  # and it starts all the same
+        self.assertEqual(f.sendcmd("XGAME disc"), "200 started")
+        (self.root / "started").unlink()
+        many = ",".join(str(i * 4000) for i in range(99))
+        self.assertEqual(f.sendcmd(f"XDISC ps1 {many} /dev_hdd0/PS3ISO/a b.iso"), "200 loaded")
+        self.assertIn(" 99/10/392000\n", self.err[-3])
         self.assertEqual(f.sendcmd("XDISC ps2 /dev_hdd0/PS3ISO/a b.iso"), "200 loaded")
-        self.assertEqual([x for x in self.err if x.startswith("DISC")], ["DISC 7027 /dev_hdd0/PS3ISO/a b.iso 1/14/0 2/10/1200 3/10/80000\n", "DISC 7028 /dev_hdd0/PS3ISO/a b.iso 1/14/0\n"])
+        self.assertEqual([x for x in self.err if x.startswith("DISC") and " 99/10/" not in x], ["DISC 7027 /dev_hdd0/PS3ISO/a b.iso 1/14/0 2/10/1200 3/10/80000\n", "DISC 7028 /dev_hdd0/PS3ISO/a b.iso 1/14/0\n"])
         self.assertEqual(f.sendcmd("XDISC out"), "200 out")
         self.assertEqual(f.sendcmd("XDISC ask"), "200 none")
         self.no(f, "XGAME disc", "no disc")
@@ -911,8 +942,17 @@ class Installs(Helper):
         self.assertIn("not in its menu", e.exception.read().decode())
         time.sleep(8.1)
         self.assertEqual(self.ask("GET", f"{at}/status")["running"], {"state": "game", "id": "BLUS30000", "title": "A Game in two lines"})
-        self.ask("POST", f"{at}/close")
+        self.hdd("game/BLUS30000/USRDIR").mkdir(parents=True)
+        for busy in ("/dev_hdd0/game/BLUS30000", d["path"]):
+            with self.assertRaises(urllib.error.HTTPError) as e:
+                self.ask("POST", f"{at}/delete", {"path": busy})
+            self.assertIn("Close it first", e.exception.read().decode())
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            self.ask("POST", f"{at}/close", {"id": "BLES99999"})
+        self.assertIn("Another game runs", e.exception.read().decode())
+        self.ask("POST", f"{at}/close", {"id": "BLUS30000"})
         self.assertEqual(self.ask("GET", f"{at}/status")["running"]["state"], "menu")
+        self.ask("POST", f"{at}/delete", {"path": "/dev_hdd0/game/BLUS30000"})
         # The menu is not all back yet: the next one waits for it.
         (self.root / "game_plugin").touch()
         threading.Timer(1, (self.root / "game_plugin").unlink).start()

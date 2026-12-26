@@ -9,6 +9,7 @@ use ps3upload_core::disc;
 use ps3upload_core::pkg::{self, BuildError, BuiltPackage};
 use serde::Serialize;
 
+use crate::unpack::Held;
 use crate::{log, walk};
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
@@ -86,7 +87,13 @@ impl Builds {
     }
 
     /// Without `out_dir` the package goes beside the game's folder. Reads files: not for an async task.
-    pub fn start(&self, source: &Path, out_dir: Option<PathBuf>) -> Result<View, String> {
+    /// `held`: what keeps the source there until the package is done.
+    pub fn start(
+        &self,
+        source: &Path,
+        out_dir: Option<PathBuf>,
+        held: Option<Held>,
+    ) -> Result<View, String> {
         let game = disc::inspect(source).map_err(|e| e.to_string())?;
         if !game.eboot_home_ready {
             return Err(BuildError::NeedsHomeExecutable.to_string());
@@ -122,6 +129,7 @@ impl Builds {
                 Ok(p) => format!("The package is done: {} bytes", p.bytes),
                 Err(e) => format!("The package was not made: {e}"),
             });
+            drop(held);
             *build.end.lock().unwrap() = Some(end);
         });
         Ok(view)

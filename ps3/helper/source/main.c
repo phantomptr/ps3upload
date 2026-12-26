@@ -53,7 +53,7 @@ SYS_MODULE_STOP(helper_stop);
 #define SESSIONS 4
 #define DATA_SIZE (256 * 1024)
 #define PATH_SIZE 512
-#define LINE_SIZE 640
+#define LINE_SIZE 1400 /* a path, and where the 99 tracks of a CD start */
 #define STEP_MS 250
 #define IDLE_MS (5 * 60 * 1000)
 #define STALL_MS 30000
@@ -75,6 +75,7 @@ typedef struct {
 	int in, renaming;
 	char line[LINE_SIZE], cwd[PATH_SIZE], path[PATH_SIZE], from[PATH_SIZE], reply[LINE_SIZE + 64];
 	char source[PATH_SIZE];   /* of XCOPY */
+	char wrote[PATH_SIZE];    /* what it writes, or wrote last */
 	u8 *block;                /* DATA_SIZE bytes, while the session lasts */
 } session;
 
@@ -237,6 +238,18 @@ static int may_remove(const char *path)
 	return 1;
 }
 
+/* Whether another device sends something here at the moment: it would lose it. The same device may, it knows what it
+ * does, and its connection from before a break may still seem to be there. */
+static int is_in_use(session *c, const char *path)
+{
+	int i;
+
+	for (i = 0; i < SESSIONS; i++)
+		if (&sessions[i] != c && sessions[i].busy == 1 && sessions[i].peer != c->peer && sessions[i].wrote[0] && is_or_in(sessions[i].wrote, path))
+			return 1;
+	return 0;
+}
+
 static int is_dir(const char *path)
 {
 	sysFSStat st;
@@ -341,6 +354,7 @@ static void do_stor(session *c)
 		say(c, "425 No data connection");
 		return;
 	}
+	strcpy(c->wrote, c->path);
 	r = sysLv2FsOpen(c->path, SYS_O_WRONLY | SYS_O_CREAT | (at ? 0 : SYS_O_TRUNC), &fd, 0666, NULL, 0);
 	if (r != 0) {
 		say(c, "550 This file cannot be written (0x%08x)", (u32)r);
@@ -515,6 +529,7 @@ static void do_copy(session *c, u64 at, u64 length)
 		say(c, "554 There is less of this file here than that");
 		return;
 	}
+	strcpy(c->wrote, c->path);
 	r = sysLv2FsOpen(c->source, SYS_O_RDONLY, &from, 0, NULL, 0);
 	if (r != 0) {
 		say(c, "550 This file cannot be read (0x%08x)", (u32)r);
@@ -1073,6 +1088,8 @@ static int command(session *c)
 		do_retr(c);
 	} else if (IS("MKD")) {
 		say(c, may_change(c->path) && sysLv2FsMkdir(c->path, 0777) == 0 ? "257 OK" : "550 This folder cannot be made");
+	} else if ((IS("DELE") || IS("RMD")) && is_in_use(c, c->path)) {
+		say(c, "550 Another device is sending something here");
 	} else if (IS("DELE")) {
 		say(c, may_remove(c->path) && !is_dir(c->path) && sysLv2FsUnlink(c->path) == 0 ? "250 OK" : "550 This file cannot be deleted");
 	} else if (IS("RMD")) {

@@ -67,6 +67,8 @@ u32 paf_plugin_get_interface(u32 plugin, u32 id)
 { return plugin == 2 && id == 0x584D4D30 ? 20 : id != 1 ? 0 : plugin == 3 ? 30 : plugin == 1 ? 40 : plugin == 4 ? 50 : 0; }
 /* $FAKE_PS3/started: something runs. $FAKE_PS3/no_start: the menu does nothing when told to. */
 u32 vshmain_get_running_mode(void) { return access(on_ps3("/started"), F_OK) == 0; }
+static u32 process = 7;
+u32 vshmain_get_game_process_id(void) { if (access(on_ps3("/another"), F_OK) == 0) { unlink(on_ps3("/another")); process++; } return process; }
 static void *later(void *f) { usleep(getenv("FAKE_SLOW_MENU") ? 3000000 : 100000); game_ext = 1; ((void (*)(void))f)(); return NULL; }
 u64 fake_xmb_call(u32 interface, int entry, u64 a, u64 b, u64 c)
 {

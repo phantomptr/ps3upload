@@ -103,6 +103,8 @@ static inline s32 fake_accept(s32 port, struct sockaddr *from, socklen_t *length
 	if (getenv("FAKE_SLOW_ACCEPT"))
 		usleep(100 * 1000);
 	s = accept(port, from, length);
+	if (s >= 0 && unlink(on_ps3("/next_is_another")) == 0) /* another computer */
+		((struct sockaddr_in *)from)->sin_addr.s_addr = htonl(0x0A000009);
 	if (s >= 0 && recv(s, &c, 1, MSG_PEEK | MSG_DONTWAIT) < 0 && errno != EAGAIN && errno != EWOULDBLOCK) {
 		close(s);
 		return -1;
@@ -145,6 +147,7 @@ static inline void vshPluginThreadStop(vsh_plugin_thread *t) { t->stop = 1; pthr
 #endif
 #define VSH_RUNNING_GAME 1
 u32 vshmain_get_running_mode(void);
+u32 vshmain_get_game_process_id(void);
 /* The PS3's kernel reads lists of 32-bit addresses; here they are numbers of a table. */
 u32 shim_narrow(const void *p);
 const char *shim_wide(u32 n);

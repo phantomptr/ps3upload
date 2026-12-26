@@ -70,7 +70,7 @@ export function DiscDialog({
 
   const room = drives.find((d) => d.path === drive)?.free;
   const total = (rows ?? []).reduce((sum, r) => sum + r.entry.size, 0);
-  const large = drive.startsWith("/dev_hdd") ? undefined : rows?.find((r) => r.entry.size > MOST && !/\.iso$/i.test(r.entry.name));
+  const large = drive.startsWith("/dev_hdd") ? undefined : rows?.find((r) => r.entry.size > MOST && (r.kind === "ps2" || !/\.iso$/i.test(r.entry.name)));
   const split = !drive.startsWith("/dev_hdd") && !!rows?.some((r) => r.entry.size > MOST);
   const full = room !== undefined && room > 0 && total > room;
 

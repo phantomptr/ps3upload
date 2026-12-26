@@ -114,6 +114,30 @@ pub async fn start(ftp: &mut Ftp, path: Option<&str>) -> Result<(), String> {
     ftp.ask_slowly(&line).await.map(|_| ()).map_err(|e| e.to_string())
 }
 
+/// Whether this may be changed or deleted now: not the game that runs, and not the disc it runs from.
+pub async fn check_idle(ftp: &mut Ftp, path: &str) -> Result<(), String> {
+    let game = path.strip_prefix(GAMES).and_then(|rest| rest.strip_prefix('/'));
+    let game = game.and_then(|rest| rest.split('/').next());
+    if !ftp.can_play() || (game.is_none() && discs::system_of(path).is_none()) {
+        return Ok(());
+    }
+    let now = running(ftp).await.map_err(|e| e.to_string())?;
+    if now.state == "menu" {
+        return Ok(());
+    }
+    let its_own = match (game, &now.id) {
+        (Some(game), Some(id)) => game.starts_with(id.as_str()),
+        (Some(_), None) => true, // not known yet which one it is
+        (None, _) => in_drive(ftp).await.map_err(|e| e.to_string())?.path.as_deref() == Some(path),
+    };
+    if its_own {
+        return Err(
+            "This game runs on the PS3 now, or something is starting. Close it first".into()
+        );
+    }
+    Ok(())
+}
+
 // ---- a game's page ------------------------------------------------------------------------------
 
 #[derive(Debug, Serialize)]

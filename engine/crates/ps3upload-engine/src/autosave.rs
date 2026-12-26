@@ -1,7 +1,7 @@
 //! Backs saves up by itself: now and then it looks whether a PS3 has saves that changed, and copies those here. Every
 //! state of a save gets a folder of its own, and the newest few are kept.
 //!
-//! `<chosen folder>/<PS3>/<save>/<20261226-114500>/<save>`: the last one is what "Restore" takes.
+//! `<chosen folder>/<PS3 and its number>/<save>/<20261226-114500>/<save>`: the last one is what "Restore" takes.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -12,7 +12,7 @@ use ps3upload_core::ftp::FtpError;
 use serde::{Deserialize, Serialize};
 
 use crate::games::{self, Busy};
-use crate::jobs::{now_ms, Kind, Options, Queue};
+use crate::jobs::{now_ms, Kind, Options, Queue, Status};
 use crate::library::{self, Save};
 use crate::log;
 use crate::store::{self, Console, Consoles};
@@ -107,8 +107,11 @@ fn plain(name: &str) -> String {
 }
 
 /// Where all states of a save are.
-fn place(folder: &Path, console: &str, save: &Save) -> PathBuf {
-    folder.join(plain(console)).join(plain(&format!("{} {}", save.name, save.user)))
+fn place(folder: &Path, console: &Console, save: &Save) -> PathBuf {
+    // Two PS3s may have the same name, and each keeps only its own newest states.
+    folder
+        .join(plain(&format!("{} {}", console.name.trim(), console.id)))
+        .join(plain(&format!("{} {}", save.name, save.user)))
 }
 
 /// `20261226114500` as a folder's name.
@@ -136,14 +139,22 @@ async fn back_up(console: &Console, queue: &Queue, folder: &Path) -> Result<usiz
     let (_, saves) = library::saves(&mut ftp).await.map_err(say)?;
     ftp.quit().await;
     let mut count = 0;
-    let coming: Vec<String> =
-        queue.views().iter().filter(|j| !j.status.is_over()).map(|j| j.dest.clone()).collect();
+    let known = queue.views();
     for save in saves {
-        let all = place(folder, &console.name, &save);
+        let all = place(folder, console, &save);
         let dest = all.join(state(&save)).join(plain(&save.name));
         let name = dest.to_string_lossy().into_owned();
-        if dest.exists() || coming.contains(&name) {
+        if dest.exists() {
             continue;
+        }
+        // One that broke off goes on, instead of another one beside it.
+        if let Some(job) = known.iter().find(|j| j.dest == name) {
+            if job.status == Status::Failed && queue.resume(&job.id).is_ok() {
+                count += 1;
+            }
+            if job.status != Status::Done {
+                continue;
+            }
         }
         std::fs::create_dir_all(dest.parent().unwrap_or(&all)).map_err(|e| e.to_string())?;
         queue.add(Kind::Download, console.id.clone(), save.path.clone(), name, Options::default());

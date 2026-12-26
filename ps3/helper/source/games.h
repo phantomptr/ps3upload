@@ -11,8 +11,11 @@
 /* So long a game must have been running before anything of its is asked for: while it starts, the XMB moves its parts. */
 #define SETTLED 8
 
-/* What runs, asked for once and kept until the PS3 is back in its menu. */
-static struct { u64 since; u32 asked; char id[16], title[64]; } running;
+/* Nobody asked for so long: another game may have started meanwhile. */
+#define FORGOTTEN 60
+
+/* What runs, asked for once and kept while the same process runs. */
+static struct { u64 since, seen; u32 asked, process; char id[16], title[64]; } running;
 
 static u64 seconds(void)
 {
@@ -22,22 +25,31 @@ static u64 seconds(void)
 	return s;
 }
 
-/* The game's own part of the XMB, once the game runs for some seconds; else 0. */
-static u32 game_interface(void)
+/* Whether the same game has been running for some seconds. What is known of another one is forgotten. */
+static int is_settled(void)
 {
-	u32 plugin;
+	u64 now = seconds();
+	u32 process;
 
 	if (vshmain_get_running_mode() != VSH_RUNNING_GAME) {
-		running.since = 0;
-		running.asked = 0;
-		running.id[0] = running.title[0] = 0;
+		memset(&running, 0, sizeof(running));
 		return 0;
 	}
-	if (!running.since)
-		running.since = seconds();
-	if (seconds() - running.since < SETTLED)
-		return 0;
-	plugin = paf_view_find("game_plugin");
+	process = vshmain_get_game_process_id();
+	if (!running.since || process != running.process || now - running.seen > FORGOTTEN) {
+		memset(&running, 0, sizeof(running));
+		running.since = now;
+		running.process = process;
+	}
+	running.seen = now;
+	return now - running.since >= SETTLED;
+}
+
+/* The game's own part of the XMB. Only when is_settled(), and only when it is needed: a game that ends takes it away. */
+static u32 game_interface(void)
+{
+	u32 plugin = paf_view_find("game_plugin");
+
 	return plugin ? paf_plugin_get_interface(plugin, 1) : 0;
 }
 
@@ -50,19 +62,25 @@ static void keep(char *to, u32 size, const u8 *from)
 	to[i] = 0;
 }
 
+static void learn(session *c, u32 interface)
+{
+	u8 *info = c->block;
+
+	if (running.asked)
+		return;
+	memset(info, 0, 1024);
+	xmb_call(interface, GAME_INFO, COBRA_PTR(info), 0, 0);
+	keep(running.id, 10, info + 4);
+	keep(running.title, sizeof(running.title), info + 0x14);
+	running.asked = 1;
+}
+
 static void say_what_runs(session *c)
 {
-	u32 interface = game_interface(), mode = vshmain_get_running_mode();
+	u32 interface = is_settled() && !running.asked ? game_interface() : 0, mode = vshmain_get_running_mode();
 
-	if (interface && !running.asked) {
-		u8 *info = c->block;
-
-		memset(info, 0, 1024);
-		xmb_call(interface, GAME_INFO, COBRA_PTR(info), 0, 0);
-		keep(running.id, 10, info + 4);
-		keep(running.title, sizeof(running.title), info + 0x14);
-		running.asked = 1;
-	}
+	if (interface)
+		learn(c, interface);
 	if (mode == VSH_RUNNING_XMB)
 		say(c, menu_is_calm() ? "200 menu" : "200 busy");
 	else if (running.asked)
@@ -83,13 +101,29 @@ static int is_there(const char *path)
 	return sysLv2FsStat(path, &st) == 0;
 }
 
-static void close_game(session *c)
+/* `id`: the game that somebody agreed to close, or nothing. */
+static void close_game(session *c, const char *id)
 {
-	u32 interface = game_interface(), i;
+	u32 interface, i;
+	int settled = is_settled();
+	u64 until = seconds() + SETTLED + 2;
 
+	/* One that has just started, or that nobody asked about: a moment more. */
+	while (!settled && seconds() < until && vshmain_get_running_mode() == VSH_RUNNING_GAME && still_there(c)) {
+		sysUsleep(250 * 1000);
+		settled = is_settled();
+	}
 	if (vshmain_get_running_mode() == VSH_RUNNING_XMB) {
 		say(c, "200 menu");
 		return;
+	}
+	interface = settled ? game_interface() : 0;
+	if (interface && *id) {
+		learn(c, interface);
+		if (strcmp(running.id, id) != 0) {
+			say(c, "550 Another game runs by now: %s", running.title);
+			return;
+		}
 	}
 	if (!interface) {
 		say(c, "550 It cannot be closed from here now. When it has just started, try again in a moment; a PS1 or PSP game and a film are closed with the PS button");
@@ -157,17 +191,23 @@ static void press(session *c, const char *item)
 static void start_disc(session *c)
 {
 	static const char item[] = "focus_segment_index seg_device";
-	u32 i;
+	u32 i, real, seen;
 
 	if (!menu_comes(c))
 		return;
-	for (i = 0; i < 60 && !is_dir(DISC_PLACE) && still_there(c); i++)
+	/* Not every kind has a folder: a PS1 disc may have none. */
+	disc_types(&real, &seen);
+	for (i = 0; i < 40 && !seen && still_there(c); i++) {
 		sysUsleep(250 * 1000);
-	if (!is_dir(DISC_PLACE)) {
+		disc_types(&real, &seen);
+	}
+	if (!seen) {
 		say(c, "550 There is no disc");
 		return;
 	}
-	for (i = 0; i < 40 && !is_there(DISC_ICON) && still_there(c); i++)
+	for (i = 0; i < 12 && !is_dir(DISC_PLACE) && still_there(c); i++)
+		sysUsleep(250 * 1000);
+	for (i = 0; is_dir(DISC_PLACE) && i < 40 && !is_there(DISC_ICON) && still_there(c); i++)
 		sysUsleep(250 * 1000);
 	press(c, item);
 }
@@ -217,8 +257,8 @@ static void do_game(session *c, char *rest)
 {
 	if (!strcmp(rest, "ask"))
 		say_what_runs(c);
-	else if (!strcmp(rest, "close"))
-		close_game(c);
+	else if (!strcmp(rest, "close") || !strncmp(rest, "close ", 6))
+		close_game(c, rest[5] ? rest + 6 : "");
 	else if (!strcmp(rest, "disc"))
 		start_disc(c);
 	else if (!strncmp(rest, "start ", 6) && resolve(c, rest + 6) == 0)
@@ -259,6 +299,10 @@ static void take_out(session *c)
 	u32 real, seen, i;
 
 	disc_types(&real, &seen);
+	/* A game that another program shows as a disc, from a folder: it would hide the new one. */
+	cobra_map_path(DISC_PLACE "/PS3_GAME", NULL);
+	cobra_map_path(DISC_PLACE, NULL);
+	cobra_map_path("/" DISC_PLACE, NULL);
 	eject();
 	for (i = 0; seen && i < 12 && is_dir(DISC_PLACE); i++)
 		sysUsleep(250 * 1000);

@@ -208,7 +208,7 @@ def main():
         time.sleep(30)
         running = state()[0]
         began = time.monotonic()
-        ask("POST", f"{at}/close")
+        ask("POST", f"{at}/close", {"id": running["id"] if running else None})
         return f"started after {started:.1f} s, the PS3 said {running}, closed after {time.monotonic() - began:.1f} s, now {state()[0]['state']}"
 
     if step("look", look):

@@ -37,6 +37,22 @@ struct Work {
 pub struct Unpacks {
     root: PathBuf,
     now: Mutex<Option<Arc<Work>>>,
+    held: Arc<Mutex<Vec<PathBuf>>>,
+}
+
+/// While this is there, a folder of an archive stays, also without a transfer.
+pub struct Held {
+    folder: PathBuf,
+    all: Arc<Mutex<Vec<PathBuf>>>,
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        let mut all = self.all.lock().unwrap();
+        if let Some(at) = all.iter().position(|f| *f == self.folder) {
+            all.swap_remove(at);
+        }
+    }
 }
 
 pub fn is_archive(path: &Path) -> bool {
@@ -46,7 +62,19 @@ pub fn is_archive(path: &Path) -> bool {
 
 impl Unpacks {
     pub fn open(root: PathBuf) -> Self {
-        Self { root, now: Mutex::default() }
+        Self { root, now: Mutex::default(), held: Arc::default() }
+    }
+
+    /// `None`: this path did not come out of an archive.
+    pub fn hold(&self, path: &Path) -> Option<Held> {
+        let first = path.strip_prefix(&self.root).ok()?.components().next()?;
+        let folder = self.root.join(first);
+        self.held.lock().unwrap().push(folder.clone());
+        Some(Held { folder, all: self.held.clone() })
+    }
+
+    fn is_held(&self, folder: &Path) -> bool {
+        self.held.lock().unwrap().iter().any(|f| f == folder)
     }
 
     pub fn view(&self) -> Option<View> {
@@ -110,7 +138,7 @@ impl Unpacks {
         if let Some(work) = &*now {
             work.stop.store(true, Ordering::Relaxed);
             if work.end.lock().unwrap().is_some() {
-                if !keep(&work.folder) {
+                if !keep(&work.folder) && !self.is_held(&work.folder) {
                     let _ = std::fs::remove_dir_all(&work.folder);
                 }
                 *now = None;
@@ -120,11 +148,13 @@ impl Unpacks {
 
     /// Removes the folders no transfer needs. The one that is looked at now stays.
     pub fn tidy(&self, needed: &[String]) {
-        let current = self.now.lock().unwrap().as_ref().map(|w| w.folder.clone());
+        // Held to the end, or one that starts now would not be known here.
+        let now = self.now.lock().unwrap();
+        let current = now.as_ref().map(|w| w.folder.clone());
         for entry in std::fs::read_dir(&self.root).into_iter().flatten().flatten() {
             let path = entry.path();
             let wanted = needed.iter().any(|n| Path::new(n).starts_with(&path));
-            if !wanted && current.as_ref() != Some(&path) {
+            if !wanted && current.as_ref() != Some(&path) && !self.is_held(&path) {
                 let _ = std::fs::remove_dir_all(path);
             }
         }
@@ -354,6 +384,11 @@ mod tests {
         assert!(all.view().is_none() && folder.is_dir());
         all.tidy(std::slice::from_ref(&source));
         assert!(folder.is_dir());
+        let held = all.hold(&folder.join("a b.pkg")).unwrap();
+        all.tidy(&[]);
+        assert!(folder.is_dir(), "a package is being made of it");
+        drop(held);
+        assert!(all.hold(dir.path()).is_none());
         all.tidy(&[]);
         assert!(!folder.exists());
     }

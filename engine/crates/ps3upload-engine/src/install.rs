@@ -235,6 +235,7 @@ pub async fn run(
             to.clone()
         }
         Route::Into { to } => {
+            crate::games::check_idle(ftp, to).await.map_err(failed)?;
             send_tree(handle, ftp, source, to, options).await?;
             to.clone()
         }

@@ -647,6 +647,7 @@ async fn delete(
 ) -> Api<Value> {
     let path = paths::check_remove(&input.path)?;
     let mut ftp = connect(&reach(&app, &id)?).await?;
+    games::check_idle(&mut ftp, &path).await.map_err(bad)?;
     if ftp.is_dir(&path).await? {
         ftp.delete_dir(&path).await?;
     } else {
@@ -1023,6 +1024,11 @@ async fn game_start(
     Json(input): Json<MaybePath>,
 ) -> Api<Value> {
     let path = input.path.map(|p| paths::clean(&p)).transpose()?;
+    if app.queue.works_on(&id, path.as_deref().unwrap_or("/dev_bdvd")) {
+        return Err(bad(
+            "PS3Upload is still sending or installing on this PS3. Wait until that is done",
+        ));
+    }
     let _busy = games::Busy::begin(&id).map_err(bad)?;
     let mut ftp = player(&app, &id).await?;
     log::note("Starting a game");
@@ -1031,12 +1037,25 @@ async fn game_start(
     Ok(Json(json!({})))
 }
 
+#[derive(Deserialize)]
+struct CloseInput {
+    /// The game that somebody agreed to close: another one stays open.
+    id: Option<String>,
+}
+
 /// Closes what runs, without saving.
-async fn game_close(State(app): State<App>, Path(id): Path<String>) -> Api<Value> {
+async fn game_close(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Json(input): Json<CloseInput>,
+) -> Api<Value> {
     let _busy = games::Busy::begin(&id).map_err(bad)?;
     let mut ftp = player(&app, &id).await?;
     log::note("Closing a game");
-    ftp.ask_slowly("XGAME close").await?;
+    let which =
+        input.id.filter(|id| id.len() <= 9 && id.bytes().all(|b| b.is_ascii_alphanumeric()));
+    let line = which.map_or("XGAME close".into(), |id| format!("XGAME close {id}"));
+    ftp.ask_slowly(&line).await?;
     ftp.quit().await;
     Ok(Json(json!({})))
 }
@@ -1098,11 +1117,19 @@ async fn updates_start(
         let dest = paths::join("/dev_hdd0/packages", &name);
         let options = Options { install: true, ..Options::default() };
         let mut last = last.lock().unwrap();
+        // Each builds on the one before: when that was cancelled, the rest is of no use.
+        let cancelled = |id: &String| {
+            queue.get(id).is_some_and(|h| h.edit(|j| j.status == JobStatus::Cancelled))
+        };
+        if last.as_ref().is_some_and(cancelled) {
+            return false;
+        }
         let view = match &*last {
             Some(before) => queue.add_after(before, id.clone(), source, dest, options),
             None => queue.add(Kind::Upload, id.clone(), source, dest, options),
         };
         *last = Some(view.id);
+        true
     };
     app.updates.start(&input.title, &input.name, list, folder, ready).map_err(bad)?;
     Ok(Json(app.updates.view()))
@@ -1359,7 +1386,13 @@ async fn game_package_start(
         return Err(bad("This is not a full path"));
     }
     let builds = app.builds.clone();
-    let view = tokio::task::spawn_blocking(move || builds.start(&path, out_dir))
+    // Out of an archive: what is unpacked goes away later, so the package must not lie beside it.
+    let held = app.queue.unpacked.hold(&path);
+    let out_dir = match &held {
+        Some(_) if out_dir.is_none() => Some(report::downloads()?),
+        _ => out_dir,
+    };
+    let view = tokio::task::spawn_blocking(move || builds.start(&path, out_dir, held))
         .await
         .map_err(bad)?
         .map_err(bad)?;
@@ -1494,7 +1527,10 @@ async fn transfer_add(State(app): State<App>, Json(input): Json<TransferInput>) 
             let name = name.ok_or_else(|| bad("Choose a file or folder"))?;
             options.install &= meta.is_file() && name.to_ascii_lowercase().ends_with(".pkg");
             let image = meta.is_file() && name.to_ascii_lowercase().ends_with(".iso");
-            let large = meta.len() > paths::FAT32_MAX_FILE && paths::is_fat(&into);
+            // Cobra takes a PS2 disc only from one file.
+            let one = discs::system_of(&format!("{}/x", into.trim_end_matches('/')))
+                == Some(ps3upload_core::iso::System::Ps2);
+            let large = meta.len() > paths::FAT32_MAX_FILE && paths::is_fat(&into) && !one;
             options.split = image && (large || options.split);
             let into = paths::clean(&into)?;
             // In parts it is several files in that folder.
