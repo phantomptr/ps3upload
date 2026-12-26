@@ -43,6 +43,8 @@ s32 shim_read_dir(s32 fd, sysFSDirent *out, u64 *read)
 {
 	struct dirent *e = readdir(dirs[fd]);
 	*read = e ? sizeof(*out) : 0;
+	if (e && !strcmp(e->d_name, "READ ERROR")) /* a drive that is going bad */
+		return 0x8001002B;
 	if (e)
 		snprintf(out->d_name, sizeof(out->d_name), "%s", e->d_name);
 	return 0;

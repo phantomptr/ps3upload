@@ -50,7 +50,7 @@ pub fn clean(path: &str) -> Result<String, PathError> {
         return Err(PathError::TooLong(out.len()));
     }
     // webMAN silently leaves these out of names on USB drives, so the file would get another name.
-    if is_usb(&out) && out.contains(['"', '<', '|', '>', ':', '*', '?']) {
+    if is_fat(&out) && out.contains(['"', '<', '|', '>', ':', '*', '?']) {
         return Err(PathError::BadCharacters(out));
     }
     Ok(out)
@@ -69,6 +69,11 @@ fn has_webman_tag(path: &str) -> bool {
 
 pub fn is_usb(path: &str) -> bool {
     path.starts_with("/dev_usb")
+}
+
+/// USB drives and memory cards are FAT32: no file over 4 GB, and "a" and "A" are one name.
+pub fn is_fat(path: &str) -> bool {
+    is_usb(path) || ["/dev_sd", "/dev_ms", "/dev_cf"].contains(&volume(path))
 }
 
 /// The drive a path is on: `/dev_hdd0/game/X` is on `/dev_hdd0`.
@@ -171,6 +176,8 @@ mod tests {
 
     #[test]
     fn cleans_and_refuses() {
+        assert!(is_fat("/dev_sd/x") && is_fat("/dev_ms") && is_fat("/dev_usb006/x"));
+        assert!(!is_fat("/dev_hdd0/dev_sd") && !is_fat("/dev_sdx/a"));
         assert_eq!(clean("/dev_hdd0//game/").unwrap(), "/dev_hdd0/game");
         assert_eq!(clean("/").unwrap(), "/");
         assert!(clean("dev_hdd0").is_err());

@@ -38,7 +38,7 @@
 #include "jpeg.h"
 #include "menu.h"
 
-#define VERSION "0.0.17"
+#define VERSION "0.0.18"
 #define PORT 9142
 #ifndef TCP_NODELAY
 #define TCP_NODELAY 1
@@ -378,6 +378,9 @@ static struct {
 	u8 lead[FIELDS][6], type[FIELDS], tail[FIELDS], value[FIELDS][16];
 } devices[SLOTS];
 static u32 values_end, file_size;
+/* Which button means "enter": 0 is Circle (Japan), 1 is Cross. Then the other one goes back. */
+static u32 enter_name;
+static u8 enter_button;
 /* A sum over all values of each place, and last over all that is not Remote Play's: what must stay as it is. */
 static u32 sums[SLOTS + 1];
 
@@ -426,6 +429,7 @@ static int known(u32 slot, u32 f)
 static int read_names(void)
 {
 	static const char start[] = "/setting/premo/psp0";
+	static const char enter[] = "/setting/system/buttonAssign";
 	const u32 skip = sizeof(start) - 1;
 	const u8 *b;
 	u32 at, length, f;
@@ -438,6 +442,8 @@ static int read_names(void)
 		length = two(b + 2);
 		if (!length || at + length + 6 > MARK || !(b = part(at + 5, 1)) || *b != '/' || !(b = part(at + 5 + length, 1)) || *b)
 			return -1;
+		if (length == sizeof(enter) - 1 && (b = part(at + 5, length)) && memcmp(b, enter, length) == 0)
+			enter_name = at;
 		if (length < skip + 3 || length > 63 || !(b = part(at + 5, length + 1)) || memcmp(b, start, skip) != 0)
 			continue;
 		b += skip;
@@ -497,6 +503,8 @@ static int read_values(void)
 					whose = i;
 		if (add_up(whose, at, length + 10) != 0)
 			return -1;
+		if (name && name == enter_name && length == 4 && (b = part(at, 13)) && b[8] == 1)
+			enter_button = b[12];
 		if (whose == SLOTS)
 			continue;
 		if (!(b = part(at, 9)))
@@ -531,7 +539,8 @@ static int read_settings(void)
 
 	memset(devices, 0, sizeof(devices));
 	memset(sums, 0, sizeof(sums));
-	values_end = file_size = 0;
+	values_end = file_size = enter_name = 0;
+	enter_button = 1;
 	file.at = file.have = 0;
 	if (sysLv2FsOpen(SETTINGS, SYS_O_RDONLY, &file.fd, 0, NULL, 0) != 0)
 		return -1;
@@ -971,7 +980,7 @@ static void do_remote(vsh_plugin_thread *t, s32 s, const char *what)
 {
 	/* The menu may read them after the call. */
 	static const char *const way[] = { "close_all_list", "focus_category network", "focus_segment_index seg_premo", "exec_push" };
-	static const u8 circle[7] = { 0, 0x20, 0, 0x80, 0x80, 0x80, 0x80 }, nothing[7] = { 0, 0, 0, 0x80, 0x80, 0x80, 0x80 };
+	static const u8 circle[7] = { 0, 0x20, 0, 0x80, 0x80, 0x80, 0x80 }, cross[7] = { 0, 0x40, 0, 0x80, 0x80, 0x80, 0x80 }, nothing[7] = { 0, 0, 0, 0x80, 0x80, 0x80, 0x80 };
 	padData d;
 	u32 i;
 
@@ -1000,7 +1009,10 @@ static void do_remote(vsh_plugin_thread *t, s32 s, const char *what)
 			tell(s, "ERROR no controller\n");
 			return;
 		}
-		pad_state(&d, circle);
+		int swapped = read_settings() == 0 && enter_button == 0;
+
+		memset(devices, 0, sizeof(devices));
+		pad_state(&d, swapped ? cross : circle);
 		ioPadLddDataInsert(pad, &d);
 		sysUsleep(100 * 1000);
 		pad_state(&d, nothing);

@@ -137,7 +137,7 @@ u32 ioPadLddDataInsert(s32 handle, padData *d)
 		printf(" %x", d->button[i]);
 	printf("\n");
 	fflush(stdout);
-	if (d->button[3] & 0x20 && there("premo_plugin")) { /* circle: Remote Play closes */
+	if (d->button[3] & (there("circle_enters") ? 0x40 : 0x20) && there("premo_plugin")) { /* the button that goes back: Remote Play closes */
 		char path[1100];
 		snprintf(path, sizeof(path), "%s/premo_plugin", getenv("FAKE_ROOT"));
 		unlink(path);

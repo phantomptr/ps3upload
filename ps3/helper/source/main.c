@@ -39,7 +39,7 @@
 #include "sum.h"
 
 #ifndef VERSION /* the tests build an old one */
-#define VERSION "0.0.9"
+#define VERSION "0.0.10"
 #endif
 
 SYS_MODULE_INFO(ps3upload_helper, 0, 0, 1);
@@ -484,13 +484,19 @@ static void do_sum(session *c, u64 at, u64 length)
 		say(c, "200 %s", sum_text(sum_end(&sum), text));
 }
 
+/* EINVAL, ENOSYS, ENOTSUP: the drive's driver has no such call. */
+static int is_unknown_call(s32 r)
+{
+	return (u32)r == 0x80010002u || (u32)r == 0x80010003u || (u32)r == 0x80010037u;
+}
+
 /* A piece of c->source. The file is exactly at + this piece long afterwards. */
 static void do_copy(session *c, u64 at, u64 length)
 {
 	sum_state sum;
 	sysFSStat st;
 	char text[17], digits[24];
-	s32 from, to, r;
+	s32 from, to, r, synced;
 	u64 n, pos = 0;
 
 	sum_begin(&sum);
@@ -523,9 +529,10 @@ static void do_copy(session *c, u64 at, u64 length)
 		n = go_through(c, from, to, at, length, &sum, &r);
 	sysLv2FsClose(from);
 	/* The original may be deleted next, or the USB drive pulled out: this must be on it, not on its way. Not every
-	 * kind of drive may know the call, so only the internal one's "no" counts. */
-	if (sysLv2FsFsync(to) != 0 && r == 0 && strncmp(c->path, "/dev_hdd0/", 10) == 0)
-		r = -1;
+	 * kind of drive may know the call: that alone is no failure, except on the internal one. */
+	synced = sysLv2FsFsync(to);
+	if (synced != 0 && r == 0 && (!is_unknown_call(synced) || strncmp(c->path, "/dev_hdd0/", 10) == 0))
+		r = synced;
 	if (sysLv2FsClose(to) != 0 && r == 0)
 		r = -1;
 	sysLv2FsChmod(c->path, 0777);
@@ -560,7 +567,7 @@ static void do_mlsd(session *c)
 	sysFSDirent entry;
 	sysFSStat st;
 	u32 used = 0, base;
-	int root = strcmp(c->cwd, "/") == 0, broken = 0;
+	int root = strcmp(c->cwd, "/") == 0, broken = 0, whole = 1;
 	s32 fd;
 	u64 read;
 
@@ -582,13 +589,23 @@ static void do_mlsd(session *c)
 		int dir, n;
 
 		read = 0;
-		if (sysLv2FsReadDir(fd, &entry, &read) != 0 || read == 0)
+		if (sysLv2FsReadDir(fd, &entry, &read) != 0) {
+			whole = 0;
 			break;
-		if (!strcmp(entry.d_name, ".") || !strcmp(entry.d_name, "..") || base + strlen(entry.d_name) >= PATH_SIZE)
+		}
+		if (read == 0)
+			break;
+		if (!strcmp(entry.d_name, ".") || !strcmp(entry.d_name, ".."))
 			continue;
+		if (base + strlen(entry.d_name) >= PATH_SIZE) {
+			whole = 0;
+			continue;
+		}
 		strcpy(c->path + base, entry.d_name);
-		if (sysLv2FsStat(c->path, &st) != 0)
+		if (sysLv2FsStat(c->path, &st) != 0) {
+			whole = root; /* a drive without a disc in it, for example */
 			continue;
+		}
 		dir = (st.st_mode & 0170000) == MODE_DIR;
 		stamp(st.st_mtime, when, sizeof(when));
 		n = snprintf((char *)c->block + used, 512, "type=%s;%s=%s;modify=%s; %s\r\n", dir ? "dir" : "file", dir ? "sizd" : "size",
@@ -605,7 +622,8 @@ static void do_mlsd(session *c)
 	sysLv2FsCloseDir(fd);
 	if (!broken && used > 0)
 		broken = send_all(c, c->data, c->block, used) != 0;
-	say(c, broken ? "426 The list could not be sent" : "226 OK");
+	/* What could not be read is not in the list: who copies or deletes by it must know. */
+	say(c, broken ? "426 The list could not be sent" : whole ? "226 OK" : "226 part");
 }
 
 /* What is in the folder in c->path. One open list for each level; the numbers of files and folders fit 32 bits. */
@@ -625,7 +643,9 @@ static void do_size(session *c)
 	}
 	while (depth >= 0) {
 		read = 0;
-		if (sysLv2FsReadDir(lists[depth], &entry, &read) != 0 || read == 0) {
+		if (sysLv2FsReadDir(lists[depth], &entry, &read) != 0)
+			whole = read = 0;
+		if (read == 0) {
 			sysLv2FsCloseDir(lists[depth]);
 			if (--depth >= 0)
 				*strrchr(c->path, '/') = 0;

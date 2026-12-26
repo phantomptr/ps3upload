@@ -12,6 +12,8 @@ Asked on 2026-12-24: PS4Upload, PS5Upload, NS2Upload, AVA1 and Console-TestBed.
 | After a break compare much more than the last 1 MiB: FTP cannot say what reached the drive. Our helper (0.0.8) adds up its own drive, so 512 MiB are compared in seconds, and a wrong piece costs only what comes after it | `right_up_to` |
 | A wrong byte in the middle of a file of the right size stayed there unnoticed: the answer to `STOR` has the sum of what was written | `send_bytes`, `ps3/common/sum.h` |
 | Delete an original only after its copy was read back and compared | `copy.rs` |
+| After a pause or a break a copy with the right size can still be wrong (drive pulled out, two transfers with the same goal): a move compares all of it again, and stops when the original changed | `copy.rs`, `test_a_move_that_was_paused_loses_nothing` |
+| A folder the PS3 could not read to its end must not count as all of it: `MLSD` answers `226 part` | `Listing::whole` |
 | A lost answer to the rename does not say whether it happened: look | `Part::complete` |
 | Treat a lost connection as normal; give up after a time without progress, at once only if the PS3 never answered | `PATIENCE`, `FIRST_TRIES` |
 | A refused install must not send the package again | test `a_refused_install_does_not_send_again` |

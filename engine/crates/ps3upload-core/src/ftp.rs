@@ -98,6 +98,13 @@ pub struct Listing {
     pub footer: String,
 }
 
+impl Listing {
+    /// False when our helper says that it could not read all of the folder.
+    pub fn whole(&self) -> bool {
+        self.footer.trim() != "part"
+    }
+}
+
 pub struct Ftp {
     reader: BufReader<OwnedReadHalf>,
     writer: OwnedWriteHalf,

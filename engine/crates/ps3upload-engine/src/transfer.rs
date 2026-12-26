@@ -435,19 +435,19 @@ pub async fn preflight(handle: &Handle, ftp: &mut Ftp, dest: &str, files: &[Plan
         let to = target(dest, &file.rel);
         // The temporary name is longer, and must fit too.
         paths::check_ours(&to).map_err(|e| failed(e.to_string()))?;
-        if paths::is_usb(&to) && file.size > paths::FAT32_MAX_FILE {
+        if paths::is_fat(&to) && file.size > paths::FAT32_MAX_FILE {
             return Err(failed(format!(
-                "{} is larger than 4 GB, which a USB drive for the PS3 (FAT32) cannot hold. Send it to the internal drive",
+                "{} is larger than 4 GB, which a USB drive or memory card for the PS3 (FAT32) cannot hold. Send it to the internal drive",
                 paths::name(&to)
             )));
         }
     }
-    if paths::is_usb(dest) {
+    if paths::is_fat(dest) {
         // FAT32 takes "a" and "A" for one file: the second would replace the first.
         let mut names = HashSet::new();
         if let Some(twin) = files.iter().find(|f| !names.insert(f.rel.to_lowercase())) {
             return Err(failed(format!(
-                "Two files differ only in upper and lower case, which a USB drive cannot hold: {}",
+                "Two files differ only in upper and lower case, which a USB drive or memory card cannot hold: {}",
                 twin.rel
             )));
         }
@@ -501,7 +501,9 @@ pub async fn make_tree(ftp: &mut Ftp, dir: &str, made: &mut HashSet<String>) -> 
 pub fn new_part(handle: &Handle, index: usize, to: &str) -> Step<String> {
     let path = handle.edit(|j| {
         j.part_count += 1;
-        format!("{to}.ps3up{}", j.part_count)
+        // With the job's number: two paused ones with the same goal must not share a file.
+        let job = j.id.parse::<u64>().unwrap_or(0);
+        format!("{to}.ps3up{job:x}-{}", j.part_count)
     });
     paths::check_ours(&path).map_err(|e| failed(e.to_string()))?;
     handle.edit(|j| {

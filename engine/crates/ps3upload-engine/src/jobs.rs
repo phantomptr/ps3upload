@@ -136,6 +136,9 @@ pub struct Job {
     pub bytes_done: u64,
     #[serde(default)]
     pub skipped: usize,
+    /// A move: all of the copy was found right, and the original is being deleted.
+    #[serde(default)]
+    pub clearing: bool,
 }
 
 impl Job {
@@ -454,6 +457,7 @@ impl Queue {
             leftovers: vec![],
             bytes_done: 0,
             skipped: 0,
+            clearing: false,
         };
         let handle = Self::handle(&self.dir, job);
         handle.save();

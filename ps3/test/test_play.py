@@ -180,7 +180,7 @@ class Play(unittest.TestCase):
     def connect(self):
         s = socket.create_connection(("127.0.0.1", self.port), timeout=5)
         f = s.makefile("r")
-        self.assertEqual(f.readline(), "PS3Upload play 0.0.17\n")
+        self.assertEqual(f.readline(), "PS3Upload play 0.0.18\n")
         return s, f
 
     def said(self):
@@ -227,6 +227,13 @@ class Play(unittest.TestCase):
         # The menu comes back a little later.
         (root / "taken").touch()
         threading.Timer(0.5, (root / "taken").unlink).start()
+        self.assertEqual([ask(x) for x in ("open", "close")], ["REMOTE open", "REMOTE closed"])
+        # Where Circle means "enter", Cross goes back.
+        (root / "circle_enters").touch()
+        (self.etc / "xRegistry.sys").write_bytes(settings([*ACCOUNTS, ("/setting/system/buttonAssign", 1, bytes(4))]))
+        self.assertEqual([ask(x) for x in ("open", "close")], ["REMOTE open", "REMOTE closed"])
+        (root / "circle_enters").unlink()
+        (self.etc / "xRegistry.sys").write_bytes(settings([*ACCOUNTS, ("/setting/system/buttonAssign", 1, bytes([0, 0, 0, 1]))]))
         self.assertEqual([ask(x) for x in ("open", "close")], ["REMOTE open", "REMOTE closed"])
         (root / "no_premo").touch()
         self.assertIn("did not open", ask("open"))

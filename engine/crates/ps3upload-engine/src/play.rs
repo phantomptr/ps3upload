@@ -274,12 +274,20 @@ pub async fn pair_remote(c: &Console) -> Result<PairResult, String> {
     random[0] = (random[0] & 0xFC) | 0x02; // a locally administered, unicast address
     let command =
         format!("PAIR {} {} {}", hex(&random[..6]), hex(&random[6..22]), hex(&random[22..]));
-    plugin.send(&command).await.map_err(|e| e.to_string())?;
-    let answer = plugin.line_within(PAIRS).await?;
-    if !answer.starts_with("DONE ") {
-        return Err(format!("The PS3 did not pair the device: {answer}"));
-    }
+    let sent = plugin.send(&command).await.map_err(|e| e.to_string());
+    let answer = match sent {
+        Ok(()) => plugin.line_within(PAIRS).await,
+        Err(e) => Err(e),
+    };
     drop(plugin);
+    match answer {
+        Ok(answer) if answer.starts_with("DONE ") => {}
+        Ok(answer) => return Err(format!("The PS3 did not pair the device: {answer}")),
+        // The connection broke. When the device was written, the restart must still follow: the menu would write
+        // its old settings over it.
+        Err(why) if !was_paired(c, &random[6..22]).await? => return Err(why),
+        Err(_) => {}
+    }
     let restarted = match restart(c).await {
         Ok(()) => true,
         Err(e) => {
@@ -295,6 +303,21 @@ pub async fn pair_remote(c: &Console) -> Result<PairResult, String> {
         after.free -= 1;
     }
     Ok(PairResult { paired: true, restarted, pairing: after })
+}
+
+/// Asks a PS3 that did not answer whether it has the device with this id.
+async fn was_paired(c: &Console, id: &[u8]) -> Result<bool, String> {
+    let mut last = String::new();
+    for _ in 0..5 {
+        sleep(Duration::from_secs(1)).await;
+        match async { plugin(c).await?.paired().await }.await {
+            Ok(all) => return Ok(all.iter().any(|p| p.id[..] == *id)),
+            Err(why) => last = why,
+        }
+    }
+    Err(format!(
+        "The connection broke while this computer was being paired ({last}). Restart the PS3, then look here whether it is paired"
+    ))
 }
 
 async fn send_pad(to: &Mutex<OwnedWriteHalf>, s: &PadState) -> std::io::Result<()> {

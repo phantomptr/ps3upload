@@ -1195,6 +1195,12 @@ async fn transfer_add(State(app): State<App>, Json(input): Json<TransferInput>) 
             if a == b || b.starts_with(&format!("{a}/")) {
                 return Err(bad("It is there already. Choose another folder"));
             }
+            if a.starts_with(&format!("{b}/")) {
+                // It would be written over what holds it.
+                return Err(bad(
+                    "It is inside a folder of the same name there. Choose another folder",
+                ));
+            }
             options.install = false;
             if options.moves {
                 paths::check_remove(&from)?;

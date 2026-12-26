@@ -110,12 +110,16 @@ pub async fn remote(ftp: &mut Ftp, source: &str) -> Result<Plan, WalkError> {
             if first {
                 let size = ftp.size(source).await?;
                 let size = size.ok_or_else(|| WalkError::Missing(source.into()))?;
-                plan.files.push(PlanFile { size, ..PlanFile::default() });
+                let modified = modified_there(ftp, source).await?;
+                plan.files.push(PlanFile { size, modified, ..PlanFile::default() });
                 return Ok(plan);
             }
             return Err(WalkError::Missing(dir));
         };
         first = false;
+        if !list.whole() {
+            return Err(WalkError::Unread(dir));
+        }
         for entry in list.entries {
             if !safe_name(&entry.name) {
                 return Err(WalkError::Name(paths::join(&dir, &entry.name)));
@@ -133,6 +137,8 @@ pub async fn remote(ftp: &mut Ftp, source: &str) -> Result<Plan, WalkError> {
             } else if depth < MAX_DEPTH {
                 plan.dirs.push(rel.clone());
                 todo.push((paths::join(source, &rel), rel, depth + 1));
+            } else {
+                return Err(WalkError::Deep(dir));
             }
         }
     }
@@ -141,12 +147,23 @@ pub async fn remote(ftp: &mut Ftp, source: &str) -> Result<Plan, WalkError> {
     Ok(plan)
 }
 
+/// When a file on the PS3 was changed, by the PS3's clock; 0 when its folder does not say.
+pub async fn modified_there(ftp: &mut Ftp, file: &str) -> Result<u64, FtpError> {
+    let list = ftp.list(paths::parent(file)).await?;
+    let entry = list.and_then(|l| l.entries.into_iter().find(|e| e.name == paths::name(file)));
+    Ok(entry.and_then(|e| e.modified.parse().ok()).unwrap_or(0))
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum WalkError {
     #[error(transparent)]
     Ftp(#[from] FtpError),
     #[error("This is not on the PS3: {0}")]
     Missing(String),
+    #[error("The PS3 could not read all of this folder: {0}. Is the drive all right?")]
+    Unread(String),
+    #[error("There are too many folders inside each other: {0}")]
+    Deep(String),
     #[error("This name cannot be used on this computer: {0}")]
     Name(String),
 }

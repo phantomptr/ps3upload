@@ -18,7 +18,7 @@ import unittest
 import urllib.error
 
 HERE = pathlib.Path(__file__).resolve().parent
-VERSION = "0.0.9"
+VERSION = "0.0.10"
 
 
 def package(content_id, kind, files):
@@ -706,6 +706,82 @@ class Installs(Helper):
             with self.assertRaises(urllib.error.HTTPError, msg=(source, into)) as e:
                 self.send(source, into, "copy", **options)
             e.exception.close()
+
+    def paused_copy(self, source, into, at, **options):
+        """A copy that is stopped once it has `at` bytes."""
+        id = self.ask("POST", "/transfers", {"kind": "copy", "console": self.c, "source": source, "into": into, "options": options})["id"]
+        while self.until(id, ("queued", "running", "done"))["bytes_done"] < at:
+            pass
+        self.ask("POST", f"/transfers/{id}/pause")
+        self.assertEqual(self.until(id, ("paused", "done"))["status"], "paused")
+        return id
+
+    def go_on(self, id):
+        self.ask("POST", f"/transfers/{id}/resume")
+        return self.until(id)
+
+    @staticmethod
+    def spoil(path, at):
+        with open(path, "r+b") as f:
+            f.seek(at)
+            f.write(b"wrong")
+
+    def test_a_move_that_was_paused_loses_nothing(self):
+        usb, big = self.root / "dev_usb000", os.urandom(1 << 20) * 400
+        game = self.hdd("game/G")
+        game.mkdir(parents=True)
+        # A finished file and the unfinished one are spoiled meanwhile, with their sizes as they were.
+        (game / "a").write_bytes(b"a" * 5000)
+        (game / "b").write_bytes(big)
+        id = self.paused_copy("/dev_hdd0/game/G", "/dev_usb000", 100 << 20, moves=True)
+        self.spoil(usb / "G/a", 100)
+        self.spoil(next((usb / "G").glob("b.ps3up*")), 20 << 20)
+        self.assertEqual(self.go_on(id)["status"], "done")
+        self.assertEqual(((usb / "G/a").read_bytes(), (usb / "G/b").read_bytes() == big, game.exists()), (b"a" * 5000, True, False))
+        # Two with the same goal.
+        other = os.urandom(1 << 20) * 400
+        for name, body in (("one", big), ("two", other)):
+            (usb / name).mkdir()
+            (usb / name / "x").write_bytes(body)
+        first = self.paused_copy("/dev_usb000/one/x", "/dev_hdd0/packages", 60 << 20, moves=True)
+        second = self.paused_copy("/dev_usb000/two/x", "/dev_hdd0/packages", 60 << 20, moves=True)
+        self.assertEqual(self.go_on(first)["status"], "done")
+        self.assertTrue(self.hdd("packages/x").read_bytes() == big)
+        self.assertEqual(self.go_on(second)["status"], "done")
+        self.assertTrue(self.hdd("packages/x").read_bytes() == other)
+        # Another file in place of the original, as large as it.
+        (usb / "x").write_bytes(big)
+        id = self.paused_copy("/dev_usb000/x", "/dev_hdd0/packages", 60 << 20, moves=True)
+        (usb / "x").write_bytes(other)
+        os.utime(usb / "x", (1e9, 1e9))
+        j = self.go_on(id)
+        self.assertEqual((j["status"], "changed" in j["message"]), ("failed", True), j)
+        self.assertTrue((usb / "x").read_bytes() == other)
+
+    def test_copies_that_are_refused(self):
+        usb = self.root / "dev_usb000"
+        (usb / "X/X/X").mkdir(parents=True)
+        (usb / "X/X/f").write_bytes(b"outer")
+        (usb / "X/X/X/f").write_bytes(b"inner")
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            self.send("/dev_usb000/X/X", "/dev_usb000", "copy")
+        e.exception.close()
+        self.assertEqual((usb / "X/X/f").read_bytes(), b"outer")
+        # A folder that cannot be read to its end is not copied as if that were all.
+        bad = self.hdd("game/BAD")
+        bad.mkdir(parents=True)
+        (bad / "good").write_bytes(b"1")
+        for odd in ("READ ERROR", "gone"):
+            (bad / odd).symlink_to("/nothing/there")
+            for moves in (False, True):
+                j = self.send("/dev_hdd0/game/BAD", "/dev_usb000", "copy", moves=moves)
+                self.assertEqual((j["status"], "could not read all" in j["message"]), ("failed", True), j)
+            j = self.send("/dev_hdd0/game/BAD", str(self.t), "download")
+            self.assertEqual(j["status"], "failed", j)
+            size = self.ask("GET", f"/consoles/{self.c}/size?path=/dev_hdd0/game/BAD")
+            self.assertFalse(size["whole"], size)
+            (bad / odd).unlink()
+        self.assertEqual((bad / "good").read_bytes(), b"1")
 
     def test_run_a_plugin(self):
         mine = self.t / "mine.sprx"
