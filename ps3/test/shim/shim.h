@@ -6,6 +6,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <netinet/tcp.h>
 #include <poll.h>
 #include <pthread.h>
@@ -26,6 +27,32 @@ typedef int32_t s32;
 /* The PS3 has no signals: writing to a connection that is gone is only an error there. */
 __attribute__((constructor)) static void shim_no_signals(void) { signal(SIGPIPE, SIG_IGN); }
 const char *on_ps3(const char *path);
+/* The plugins' deletes and renames reach this computer's real files: nothing may lead out of the pretend drives, neither
+ * ".." nor a link in a folder's place. */
+static inline void shim_stay_inside(const char *full, const char *root)
+{
+	char folder[1200], real[PATH_MAX], top[PATH_MAX];
+	const char *p;
+
+	for (p = full; (p = strstr(p, "/..")) != NULL; p += 3)
+		if (p[3] == 0 || p[3] == '/') {
+			fprintf(stderr, "LEADS OUT %s\n", full);
+			abort();
+		}
+	snprintf(folder, sizeof(folder), "%s", full);
+	while ((p = strrchr(folder, '/')) != NULL && p != folder) {
+		folder[p - folder] = 0;
+		if (realpath(folder, real) == NULL)
+			continue; /* not there yet: what holds it */
+		if (realpath(root, top) == NULL)
+			return;
+		if (strncmp(real, top, strlen(top)) != 0 || (real[strlen(top)] != 0 && real[strlen(top)] != '/')) {
+			fprintf(stderr, "LEADS OUT %s\n", full);
+			abort();
+		}
+		return;
+	}
+}
 u64 fake_syscall(u64 number, u64 a, u64 b, u64 c, u64 d, u64 e);
 
 #define SYS_O_WRONLY O_WRONLY

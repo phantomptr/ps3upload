@@ -10,6 +10,7 @@ const char *on_ps3(const char *path)
 {
 	static _Thread_local char full[1024];
 	snprintf(full, sizeof(full), "%s%s", getenv("FAKE_PS3"), path);
+	shim_stay_inside(full, getenv("FAKE_PS3"));
 	return full;
 }
 

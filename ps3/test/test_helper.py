@@ -299,6 +299,23 @@ class Helper(unittest.TestCase):
             f.sendcmd(line)
         self.assertIn(why, str(e.exception))
 
+    def test_the_tests_touch_only_the_pretend_drives(self):
+        with tempfile.TemporaryDirectory() as real:
+            kept = pathlib.Path(real, "kept")
+            kept.write_text("mine")
+            (self.root / "dev_usb000/link").symlink_to(real)
+            p = subprocess.Popen([self.exe], env={**os.environ, "FAKE_PS3": str(self.root)}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            port = int(p.stdout.readline().split()[1])
+            f = ftplib.FTP()
+            f.connect("127.0.0.1", port, timeout=10)
+            f.login()
+            with self.assertRaises((EOFError, OSError)):
+                f.sendcmd("DELE /dev_usb000/link/kept")
+            f.close()
+            self.assertIn("LEADS OUT", p.communicate()[1])
+            self.assertNotEqual(p.returncode, 0)
+            self.assertEqual(kept.read_text(), "mine")
+
     def test_parts_of_files(self):
         f = self.ftp()
         data = os.urandom(700000)
