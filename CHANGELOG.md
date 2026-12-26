@@ -21,6 +21,9 @@ starting and closing games, disc images, updates of games, and the phone apps wi
 - Send disc images of PS3, PS2 and PS1 games. PS3Upload finds out what each one is, puts it into the right folder, shows its
   title and picture, and says when one is still encrypted. Put one into the PS3's drive or take it out with one press.
 - Send `.zip` and `.7z` files: they are unpacked on your computer first, and what is in them is sent the right way.
+- Get a file from a link and send it on. Drives and network folders of your computer are one click away.
+- Health says whether the PS3 is too warm, too full, or has a wrong clock, and what to do.
+- Look at the photos and videos on the PS3, and copy them to your computer.
 - Every game has a page of its own: pictures, version, size, saves and data. There you can also look for updates on Sony's
   server and install them.
 - See the games and saves on the PS3; back saves up and put them back. The save that was there is kept.

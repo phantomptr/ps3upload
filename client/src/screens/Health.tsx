@@ -1,0 +1,152 @@
+import { ChevronRight, CircleAlert, CircleCheck, HeartPulse as Icon, Info, RefreshCw } from "lucide-react";
+import { useEffect, useState } from "react";
+import { api, type AutoSave, type Console, type Leftover, type Status } from "../api";
+import { size } from "../format";
+import { href, type Screen } from "../nav";
+import type { Live } from "../status";
+import { t } from "../strings";
+import { Button, IconButton, Notice, Page, Skeletons, Spinner } from "../ui";
+
+export interface Finding {
+  /** `tip`: nothing is wrong, but it could be better. */
+  tone: "good" | "warn" | "bad" | "tip";
+  title: string;
+  body?: string;
+  /** Where to do something about it. */
+  to?: Screen;
+}
+
+const GB = 1e9;
+/** So warm a PS3 works, but not for years. The PS3 itself turns off somewhat above the second one. */
+const WARM = 75;
+const HOT = 82;
+
+/** What the PS3 says about itself, in words, the worst first. */
+export function findings(status: Status, auto: AutoSave | null | undefined, left: Leftover[] | null): Finding[] {
+  const all: Finding[] = [];
+  const { cpu_c, rsx_c, fan_percent } = status.sensors;
+  const warmest = Math.max(cpu_c ?? 0, rsx_c ?? 0);
+  if (warmest > 0) {
+    const values = { degrees: warmest, fan: fan_percent ?? "–" };
+    all.push(
+      warmest >= HOT
+        ? { tone: "bad", title: t("health_hot", values), body: t("health_hot_body"), to: "console" }
+        : warmest >= WARM
+          ? { tone: "warn", title: t("health_warm", values), body: t("health_warm_body"), to: "console" }
+          : { tone: "good", title: t("health_cool", values) },
+    );
+  }
+  const drive = status.volumes.find((v) => v.path === "/dev_hdd0");
+  if (drive) {
+    const free = { size: size(drive.free) };
+    all.push(
+      drive.free < 2 * GB
+        ? { tone: "bad", title: t("health_full", free), body: t("health_full_body"), to: "storage" }
+        : drive.free < 10 * GB
+          ? { tone: "warn", title: t("health_full", free), body: t("health_full_body"), to: "storage" }
+          : { tone: "good", title: t("health_room", free) },
+    );
+  }
+  if (status.clock !== null) {
+    const minutes = Math.round(Math.abs(status.clock) / 60);
+    all.push(minutes > 5 ? { tone: "warn", title: t("health_clock", { minutes }), body: t("health_clock_body") } : { tone: "good", title: t("health_clock_good") });
+  }
+  if (status.helper) all.push({ tone: "good", title: t("health_helper", { version: status.helper }) });
+  else all.push({ tone: "warn", title: t("needs_helper"), body: t("ready_webman"), to: "help" });
+  const waste = (left ?? []).reduce((sum, l) => sum + (l.size ?? 0), 0);
+  if (waste > GB) all.push({ tone: "tip", title: t("health_waste", { size: size(waste) }), to: "storage" });
+  if (status.starts_with_ps3 === false) all.push({ tone: "tip", title: t("health_boot"), body: t("health_boot_body"), to: "console" });
+  if (auto === null) all.push({ tone: "tip", title: t("health_saves"), body: t("auto_off"), to: "saves" });
+  else if (auto) {
+    all.push(auto.problem ? { tone: "warn", title: t("health_saves_problem"), body: auto.problem, to: "saves" } : { tone: "good", title: t("health_saves_good") });
+  }
+  const order = ["bad", "warn", "tip", "good"];
+  return all.sort((a, b) => order.indexOf(a.tone) - order.indexOf(b.tone));
+}
+
+const LOOK = {
+  bad: { icon: CircleAlert, color: "text-(--bad)" },
+  warn: { icon: CircleAlert, color: "text-(--warn)" },
+  tip: { icon: Info, color: "text-(--accent)" },
+  good: { icon: CircleCheck, color: "text-(--good)" },
+};
+
+/** Whether the PS3 is all right, and what to do when it is not. */
+export function Health({ console, live }: { console: Console; live: Live }) {
+  const [auto, setAuto] = useState<AutoSave | null | undefined>(undefined);
+  const [left, setLeft] = useState<Leftover[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const { status, problem, refresh } = live;
+  useEffect(() => {
+    let on = true;
+    void api.autoSave(console.id).then((a) => on && setAuto(a), () => undefined);
+    void api.leftovers(console.id).then((l) => on && setLeft(l), () => undefined);
+    return () => {
+      on = false;
+    };
+  }, [console.id]);
+  const all = status && !problem ? findings(status, auto, left) : null;
+  const wrong = all?.filter((f) => f.tone === "bad" || f.tone === "warn").length ?? 0;
+  const look = async () => {
+    setBusy(true);
+    await refresh();
+    setBusy(false);
+  };
+  return (
+    <Page
+      icon={Icon}
+      title={t("nav_health")}
+      about={t("health_about")}
+      actions={
+        <IconButton label={t("health_again")} disabled={busy} onClick={() => void look()}>
+          {busy ? <Spinner /> : <RefreshCw size={17} />}
+        </IconButton>
+      }
+    >
+      {problem && <Notice action={<Button onClick={() => void look()}>{t("retry")}</Button>}>{`${problem.replace(/\.$/, "")}. ${t("offline_body")}`}</Notice>}
+      {!all && !problem && (
+        <div className="grid gap-3">
+          <Skeletons count={4} className="h-16" />
+        </div>
+      )}
+      {all && (
+        <>
+          <section className="card mb-4 flex items-center gap-4 p-5">
+            <span className={`grid size-12 shrink-0 place-items-center rounded-full ${wrong ? "bg-(--color-warn-soft) text-(--warn)" : "bg-(--color-accent-soft) text-(--good)"}`}>
+              {wrong ? <CircleAlert size={24} aria-hidden /> : <CircleCheck size={24} aria-hidden />}
+            </span>
+            <h2 className="text-lg font-semibold" role="status">
+              {wrong ? t("health_some", { count: wrong }) : t("health_fine")}
+            </h2>
+          </section>
+          <ul className="card divide-y divide-(--line)">
+            {all.map((f) => {
+              const { icon: Mark, color } = LOOK[f.tone];
+              const inside = (
+                <>
+                  <Mark size={19} aria-hidden className={`mt-0.5 shrink-0 ${color}`} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-medium">{f.title}</span>
+                    {f.body && <span className="mt-0.5 block text-(--muted)">{f.body}</span>}
+                  </span>
+                  {f.to && <ChevronRight size={17} aria-hidden className="mt-1 shrink-0 text-(--muted) rtl:rotate-180" />}
+                </>
+              );
+              return (
+                <li key={f.title}>
+                  {f.to ? (
+                    <a href={href(f.to)} className="flex items-start gap-3 px-4 py-3.5 hover:bg-(--hover)">
+                      {inside}
+                    </a>
+                  ) : (
+                    <div className="flex items-start gap-3 px-4 py-3.5">{inside}</div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+    </Page>
+  );
+}

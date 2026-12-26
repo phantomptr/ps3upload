@@ -93,6 +93,65 @@ pub async fn games(ftp: &mut Ftp) -> Result<Vec<Game>, FtpError> {
     Ok(games)
 }
 
+/// A photo or video that is on the PS3.
+#[derive(Debug, Serialize)]
+pub struct Media {
+    pub path: String,
+    pub name: String,
+    pub video: bool,
+    pub size: u64,
+    pub modified: String,
+}
+
+const PHOTOS: &str = "/dev_hdd0/photo";
+const VIDEOS: &str = "/dev_hdd0/video";
+/// Larger ones are shown without their picture.
+pub const PHOTO: u64 = 24 << 20;
+const MEDIA_DEPTH: usize = 4;
+
+/// The type of a photo, by its name, when it is in the PS3's folder for them.
+pub fn photo_kind(path: &str) -> Option<&'static str> {
+    let inside = path.strip_prefix(PHOTOS)?.starts_with('/');
+    let kind = match path.rsplit_once('.')?.1.to_ascii_lowercase().as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "bmp" => "image/bmp",
+        _ => return None,
+    };
+    inside.then_some(kind)
+}
+
+fn is_video(name: &str) -> bool {
+    let ending = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    ["mp4", "avi", "mkv", "m2ts", "mts", "mpg", "mpeg", "wmv", "mov", "divx"]
+        .contains(&ending.as_str())
+}
+
+/// The photos and videos on the internal drive, newest first.
+pub async fn media(ftp: &mut Ftp) -> Result<Vec<Media>, FtpError> {
+    let mut found = Vec::new();
+    let mut todo = vec![(PHOTOS.to_string(), 0), (VIDEOS.to_string(), 0)];
+    while let Some((folder, depth)) = todo.pop() {
+        for entry in ftp.list(&folder).await?.map(|l| l.entries).unwrap_or_default() {
+            let path = paths::join(&folder, &entry.name);
+            if entry.dir {
+                if depth < MEDIA_DEPTH {
+                    todo.push((path, depth + 1));
+                }
+                continue;
+            }
+            let video = is_video(&entry.name);
+            if video || photo_kind(&path).is_some() {
+                let Entry { name, size, modified, .. } = entry;
+                found.push(Media { path, name, video, size, modified });
+            }
+        }
+    }
+    found.sort_by(|a, b| b.modified.cmp(&a.modified).then_with(|| a.path.cmp(&b.path)));
+    Ok(found)
+}
+
 fn saves_of(user: &str) -> String {
     format!("{HOME}/{user}/savedata")
 }
@@ -186,6 +245,21 @@ pub async fn aside(ftp: &mut Ftp, user: &str, name: &str, now: u64) -> Result<St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_photos_from_their_folder() {
+        assert_eq!(photo_kind("/dev_hdd0/photo/2026/a.JPG"), Some("image/jpeg"));
+        for no in [
+            "/dev_hdd0/photo",
+            "/dev_hdd0/photos/a.jpg",
+            "/dev_hdd0/photo/a.txt",
+            "/dev_flash/a.png",
+            "/dev_hdd0/photo.png",
+        ] {
+            assert_eq!(photo_kind(no), None, "{no}");
+        }
+        assert!(is_video("a.MP4") && !is_video("mp4") && !is_video("a.jpg"));
+    }
 
     #[test]
     fn only_pictures_of_games_and_saves() {

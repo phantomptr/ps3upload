@@ -2,8 +2,8 @@ import { FileArchive } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, type GameFolder, type LocalEntry, type Unpacking } from "./api";
 import { isDisc, isPackage, size } from "./format";
-import { t } from "./strings";
-import { ActionError, Button, Dialog, useAction } from "./ui";
+import { type Key, t } from "./strings";
+import { ActionError, Button, Dialog, Field, useAction } from "./ui";
 
 /** What is worth sending out of an archive: its packages (with the licences that lie beside them) or disc images,
  *  without the text files. */
@@ -12,6 +12,43 @@ export function worth(entries: LocalEntry[]): LocalEntry[] {
   if (packages.length > 0) return entries.filter((e) => packages.includes(e) || /\.(rap|rif|edat)$/i.test(e.name));
   const discs = entries.filter((e) => !e.dir && isDisc(e.name));
   return discs.length > 0 ? discs : entries;
+}
+
+/** Something the engine unpacks or fetches: how far it is, and what came out. */
+function useWork(onDone: (entries: LocalEntry[], folder: string) => Promise<void> | void) {
+  const [work, setWork] = useState<Unpacking | null>(null);
+  const action = useAction();
+  const { run } = action;
+  const running = work?.state === "running";
+  const done = useRef(onDone);
+  done.current = onDone;
+  useEffect(() => {
+    if (!running) return;
+    const timer = setInterval(() => void api.unpacking().then((next) => next && setWork(next), () => undefined), 500);
+    return () => clearInterval(timer);
+  }, [running]);
+  useEffect(() => {
+    if (work?.state !== "done" || !work.folder) return;
+    const folder = work.folder;
+    void run(async () => done.current((await api.local(folder)).entries, folder));
+  }, [work, run]);
+  return {
+    work,
+    running,
+    busy: action.busy || running,
+    error: work?.state === "failed" ? work.error : action.error,
+    begin: (start: () => Promise<Unpacking>) => run(async () => setWork(await start())),
+    stop: () => void api.endUnpacking().catch(() => undefined),
+  };
+}
+
+function Progress({ work, text }: { work: Unpacking; text: Key }) {
+  return (
+    <div className="mt-4" role="status">
+      <progress className="w-full accent-(--color-accent)" value={work.bytes_total ? work.bytes_done : undefined} max={work.bytes_total || undefined} />
+      <p className="mt-1 text-xs text-(--muted) tabular-nums">{t(text, { done: size(work.bytes_done), total: work.bytes_total ? size(work.bytes_total) : "?" })}</p>
+    </div>
+  );
 }
 
 /** Unpacks a .zip or .7z on this device and hands on what was in it. */
@@ -26,28 +63,12 @@ export function UnpackDialog({
   onFound: (what: LocalEntry[] | GameFolder) => void;
   onClose: () => void;
 }) {
-  const [work, setWork] = useState<Unpacking | null>(null);
-  const { busy, error, run } = useAction();
-  const running = work?.state === "running";
-  const found = useRef(onFound);
-  found.current = onFound;
-
-  useEffect(() => {
-    if (!running) return;
-    const timer = setInterval(() => void api.unpacking().then((next) => next && setWork(next), () => undefined), 500);
-    return () => clearInterval(timer);
-  }, [running]);
-  useEffect(() => {
-    if (work?.state !== "done" || !work.folder) return;
-    const folder = work.folder;
-    void run(async () => {
-      const game = await api.inspectGameFolder(folder).catch(() => null);
-      found.current(game ?? worth((await api.local(folder)).entries));
-    });
-  }, [work, run]);
-
+  const it = useWork(async (entries, folder) => {
+    const game = await api.inspectGameFolder(folder).catch(() => null);
+    onFound(game ?? worth(entries));
+  });
   const stop = () => {
-    void api.endUnpacking().catch(() => undefined);
+    it.stop();
     onClose();
   };
   return (
@@ -57,8 +78,8 @@ export function UnpackDialog({
       footer={
         <>
           <Button onClick={stop}>{t("cancel")}</Button>
-          {!running && <Button onClick={onAsIs}>{t("unpack_not")}</Button>}
-          <Button look="primary" busy={busy || running} onClick={() => run(async () => setWork(await api.unpack(archive.path)))}>
+          {!it.running && <Button onClick={onAsIs}>{t("unpack_not")}</Button>}
+          <Button look="primary" busy={it.busy} onClick={() => it.begin(() => api.unpack(archive.path))}>
             {t("unpack")}
           </Button>
         </>
@@ -68,13 +89,52 @@ export function UnpackDialog({
         <FileArchive size={22} aria-hidden className="mt-0.5 shrink-0 text-(--accent)" />
         <p className="text-(--muted)">{t("unpack_body")}</p>
       </div>
-      {running && (
-        <div className="mt-4" role="status">
-          <progress className="w-full accent-(--color-accent)" value={work.bytes_done} max={work.bytes_total || undefined} />
-          <p className="mt-1 text-xs text-(--muted) tabular-nums">{t("unpack_running", { done: size(work.bytes_done), total: size(work.bytes_total) })}</p>
-        </div>
+      {it.running && it.work && <Progress work={it.work} text="unpack_running" />}
+      <ActionError text={it.error} />
+    </Dialog>
+  );
+}
+
+/** Gets a file from a link onto this device and hands it on. */
+export function LinkDialog({ onFound, onClose }: { onFound: (entries: LocalEntry[]) => void; onClose: () => void }) {
+  const [link, setLink] = useState("");
+  const it = useWork(onFound);
+  const stop = () => {
+    it.stop();
+    onClose();
+  };
+  return (
+    <Dialog
+      title={t("link_title")}
+      onClose={stop}
+      footer={
+        <>
+          <Button onClick={stop}>{t("cancel")}</Button>
+          <Button look="primary" busy={it.busy} disabled={!link.trim()} onClick={() => it.begin(() => api.fetchLink(link))}>
+            {t("link_get")}
+          </Button>
+        </>
+      }
+    >
+      <p className="mb-4 text-(--muted)">{t("link_body")}</p>
+      <Field
+        label={t("link_label")}
+        type="url"
+        dir="ltr"
+        placeholder="https://"
+        autoFocus
+        value={link}
+        disabled={it.busy}
+        onChange={(e) => setLink(e.target.value)}
+        onKeyDown={(e) => e.key === "Enter" && link.trim() && !it.busy && void it.begin(() => api.fetchLink(link))}
+      />
+      {it.running && it.work && (
+        <>
+          <p className="font-medium [overflow-wrap:anywhere]">{it.work.name}</p>
+          <Progress work={it.work} text="link_running" />
+        </>
       )}
-      <ActionError text={work?.state === "failed" ? work.error : error} />
+      <ActionError text={it.error} />
     </Dialog>
   );
 }

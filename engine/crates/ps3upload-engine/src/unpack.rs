@@ -1,18 +1,23 @@
-//! Unpacks a .zip or .7z on this computer, one at a time, into a folder of the engine's own. What comes out is sent like
-//! anything else, and the folder goes away when no transfer needs it any more.
+//! Unpacks a .zip or .7z on this computer, or gets a file from a link, one at a time, into a folder of the engine's own.
+//! What comes out is sent like anything else, and the folder goes away when no transfer needs it any more.
 
 use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde::Serialize;
+use tokio::io::{AsyncSeekExt, AsyncWriteExt};
+use tokio::time::timeout;
 
 use crate::builds::State;
+use crate::http::{self, Url};
 use crate::{log, walk};
 
 const LARGEST_COUNT: usize = 200_000;
 const STOPPED: &str = "Stopped";
+const TRIES: usize = 5;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct View {
@@ -26,7 +31,7 @@ pub struct View {
 }
 
 struct Work {
-    name: String,
+    name: Mutex<String>,
     folder: PathBuf,
     done: AtomicU64,
     total: AtomicU64,
@@ -80,6 +85,7 @@ impl Unpacks {
     pub fn view(&self) -> Option<View> {
         let now = self.now.lock().unwrap();
         let work = now.as_ref()?;
+        let name = work.name.lock().unwrap().clone();
         let (state, folder, error) = match &*work.end.lock().unwrap() {
             None => (State::Running, None, None),
             Some(Ok(folder)) => (State::Done, Some(folder.clone()), None),
@@ -88,7 +94,7 @@ impl Unpacks {
         };
         Some(View {
             state,
-            name: work.name.clone(),
+            name,
             bytes_done: work.done.load(Ordering::Relaxed),
             bytes_total: work.total.load(Ordering::Relaxed),
             folder,
@@ -100,9 +106,36 @@ impl Unpacks {
         if !archive.is_absolute() || !archive.is_file() || !is_archive(archive) {
             return Err("PS3Upload unpacks .zip and .7z files".into());
         }
+        let name = archive.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let work = self.begin(name)?;
+        // It may have come from a link, into a folder like this one's.
+        let held = self.hold(archive);
+        let archive = archive.to_path_buf();
+        std::thread::spawn(move || {
+            let result = unpack(&archive, &work.folder, &work).map(|()| heart(&work.folder));
+            drop(held);
+            work.finish(result);
+        });
+        Ok(self.view().expect("it was just put there"))
+    }
+
+    /// Gets the file at a link.
+    pub fn fetch(&self, link: &str) -> Result<View, String> {
+        let url = Url::parse(link)?;
+        let work = self.begin(url.host.clone())?;
+        tokio::spawn(async move {
+            let result = fetch(&url, &work).await.map(|()| work.folder.clone());
+            work.finish(result);
+        });
+        Ok(self.view().expect("it was just put there"))
+    }
+
+    fn begin(&self, name: String) -> Result<Arc<Work>, String> {
         let mut now = self.now.lock().unwrap();
         if now.as_ref().is_some_and(|w| w.end.lock().unwrap().is_none()) {
-            return Err("Something is being unpacked already. Wait for it, or stop it".into());
+            return Err(
+                "Something is being unpacked or fetched already. Wait for it, or stop it".into()
+            );
         }
         std::fs::create_dir_all(&self.root).map_err(|e| e.to_string())?;
         let folder = tempfile::Builder::new()
@@ -111,25 +144,15 @@ impl Unpacks {
             .map_err(|e| e.to_string())?
             .keep();
         let work = Arc::new(Work {
-            name: archive.file_name().unwrap_or_default().to_string_lossy().into_owned(),
-            folder: folder.clone(),
+            name: Mutex::new(name),
+            folder,
             done: AtomicU64::new(0),
             total: AtomicU64::new(0),
             stop: AtomicBool::new(false),
             end: Mutex::new(None),
         });
         *now = Some(work.clone());
-        drop(now);
-        let archive = archive.to_path_buf();
-        std::thread::spawn(move || {
-            let result = unpack(&archive, &folder, &work).map(|()| heart(&folder));
-            if let Err(why) = &result {
-                let _ = std::fs::remove_dir_all(&folder);
-                log::note(&format!("Unpacking ended: {why}"));
-            }
-            *work.end.lock().unwrap() = Some(result);
-        });
-        Ok(self.view().expect("it was just put there"))
+        Ok(work)
     }
 
     /// Stops it, or forgets the one that ended. `keep` is asked whether a transfer needs what is in the folder.
@@ -199,6 +222,14 @@ fn place(folder: &Path, name: &str) -> Result<Option<PathBuf>, String> {
 }
 
 impl Work {
+    fn finish(&self, result: Result<PathBuf, String>) {
+        if let Err(why) = &result {
+            let _ = std::fs::remove_dir_all(&self.folder);
+            log::note(&format!("Unpacking or fetching ended: {why}"));
+        }
+        *self.end.lock().unwrap() = Some(result);
+    }
+
     fn plan(&self, count: usize, bytes: u64) -> Result<(), String> {
         if count > LARGEST_COUNT {
             return Err("There are too many files in it".into());
@@ -239,6 +270,85 @@ impl Work {
             return Err(io::Error::other("a file in it ends too early"));
         }
         Ok(())
+    }
+}
+
+/// Tries again where it stopped; gives up when nothing comes any more.
+async fn fetch(url: &Url, work: &Work) -> Result<(), String> {
+    let (mut have, mut tries) = (0u64, 0);
+    let mut open: Option<(tokio::fs::File, PathBuf)> = None;
+    loop {
+        let before = have;
+        let ended = fetch_on(url, work, &mut have, &mut open).await;
+        if work.stop.load(Ordering::Relaxed) {
+            return Err(STOPPED.into());
+        }
+        let why = match ended {
+            Ok(()) => break,
+            Err(Broken::ForGood(why)) => return Err(why),
+            Err(Broken::MayGoOn(why)) => why,
+        };
+        tries = if have > before { 0 } else { tries + 1 };
+        if tries >= TRIES || open.is_none() {
+            return Err(why);
+        }
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    }
+    if let Some((file, _)) = open {
+        file.sync_all().await.map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+enum Broken {
+    ForGood(String),
+    MayGoOn(String),
+}
+
+async fn fetch_on(
+    url: &Url,
+    work: &Work,
+    have: &mut u64,
+    open: &mut Option<(tokio::fs::File, PathBuf)>,
+) -> Result<(), Broken> {
+    let mut found = http::get(url, *have).await.map_err(Broken::MayGoOn)?;
+    let here = |e: io::Error| Broken::ForGood(format!("It cannot be kept here: {e}"));
+    if found.answer.header("content-type").is_some_and(|t| t.starts_with("text/html")) {
+        let why =
+            "This link leads to a web page, not to a file. Copy the link of the download itself";
+        return Err(Broken::ForGood(why.into()));
+    }
+    if found.answer.status == 200 && *have > 0 {
+        // This server only starts at the beginning.
+        if let Some((file, _)) = open {
+            file.set_len(0).await.map_err(here)?;
+            file.seek(io::SeekFrom::Start(0)).await.map_err(here)?;
+        }
+        *have = 0;
+    }
+    work.done.store(*have, Ordering::Relaxed);
+    if let Some(left) =
+        found.answer.left.filter(|_| found.answer.header("content-length").is_some())
+    {
+        work.plan(1, *have + left).map_err(Broken::ForGood)?;
+    }
+    if open.is_none() {
+        *work.name.lock().unwrap() = found.name.clone();
+        let path = work.folder.join(&found.name);
+        *open = Some((tokio::fs::File::create_new(&path).await.map_err(here)?, path));
+    }
+    let Some((file, _)) = open else { return Ok(()) };
+    let broke = |e: io::Error| Broken::MayGoOn(format!("The download broke off: {e}"));
+    loop {
+        let next = timeout(http::WAIT, found.answer.next()).await;
+        let next = next.map_err(|_| Broken::MayGoOn("The server went silent".into()))?;
+        let Some(bytes) = next.map_err(broke)? else { return Ok(()) };
+        if work.stop.load(Ordering::Relaxed) {
+            return Err(Broken::ForGood(STOPPED.into()));
+        }
+        file.write_all(bytes).await.map_err(here)?;
+        *have += bytes.len() as u64;
+        work.done.store(*have, Ordering::Relaxed);
     }
 }
 
@@ -331,7 +441,6 @@ fn un7z(archive: &Path, folder: &Path, work: &Work) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
 
     fn zip_of(path: &Path, files: &[(&str, &[u8])]) {
         let mut zip = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
@@ -391,6 +500,54 @@ mod tests {
         assert!(all.hold(dir.path()).is_none());
         all.tidy(&[]);
         assert!(!folder.exists());
+    }
+
+    /// A server that breaks off, goes on where it stopped, and one that sends a page.
+    #[tokio::test]
+    async fn gets_a_file_from_a_link() {
+        use tokio::io::AsyncReadExt;
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let at = server.local_addr().unwrap();
+        let asked = tokio::spawn(async move {
+            let mut asked = Vec::new();
+            for answer in [
+                "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n01234",
+                "HTTP/1.1 206 Partial Content\r\nContent-Length: 5\r\n\r\n56789",
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<html>",
+            ] {
+                let (mut s, _) = server.accept().await.unwrap();
+                let mut request = vec![0; 2000];
+                let n = s.read(&mut request).await.unwrap();
+                asked.push(String::from_utf8_lossy(&request[..n]).into_owned());
+                s.write_all(answer.as_bytes()).await.unwrap();
+            }
+            asked
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let all = Unpacks::open(dir.path().join("unpacked"));
+        let over = || async {
+            while all.view().unwrap().state == State::Running {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            all.view().unwrap()
+        };
+        all.fetch(&format!("http://{at}/a%20game.pkg")).unwrap();
+        let view = over().await;
+        assert_eq!(
+            (view.state, view.name.as_str()),
+            (State::Done, "a game.pkg"),
+            "{:?}",
+            view.error
+        );
+        assert_eq!((view.bytes_done, view.bytes_total), (10, 10));
+        assert_eq!(std::fs::read(view.folder.unwrap().join("a game.pkg")).unwrap(), b"0123456789");
+        all.end(|_| false);
+        all.fetch(&format!("http://{at}/page")).unwrap();
+        assert!(over().await.error.unwrap().contains("web page"));
+        assert_eq!(std::fs::read_dir(dir.path().join("unpacked")).unwrap().count(), 0);
+        let asked = asked.await.unwrap();
+        assert!(asked[1].contains("Range: bytes=5-"), "{asked:?}");
+        assert!(all.fetch("file:///etc/passwd").is_err());
     }
 
     #[test]

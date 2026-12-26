@@ -68,6 +68,11 @@ def fill(drive):
         (d / "DATA.BIN").write_bytes(b"\0" * (n << 18))
     for name in ("music", "packages", "photo", "video", "tmp"):
         (drive / name).mkdir(exist_ok=True)
+    (drive / "photo/2026").mkdir()
+    for n, (_, _, _, art, top, _) in enumerate(GAMES[:6]):
+        Image.open(ART / f"{art}.png").convert("RGB").crop((0, top, 512, top + 288)).resize((960, 540), Image.LANCZOS).save(drive / "photo/2026" / f"Screenshot {n + 1}.jpg", quality=80)
+    with open(drive / "video/Holidays.mp4", "wb") as f:
+        f.truncate(310 << 20)
     for name, size in (("Kite Season.pkg", 734 << 20), ("Pocket Galaxy 1.0.pkg", 1240 << 20)):
         with open(drive / "packages" / name, "wb") as f:
             f.truncate(size)

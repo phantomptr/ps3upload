@@ -13,7 +13,7 @@ use std::time::Duration;
 use ring::signature::{UnparsedPublicKey, RSA_PKCS1_2048_8192_SHA1_FOR_LEGACY_USE_ONLY};
 use serde::Serialize;
 use sha1::{Digest, Sha1};
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::time::timeout;
 use tokio_rustls::rustls::client::danger::{
@@ -25,12 +25,12 @@ use tokio_rustls::rustls::{self, CertificateError, DigitallySignedStruct, Signat
 use tokio_rustls::TlsConnector;
 
 use crate::builds::State;
+use crate::http::{Answer, WAIT};
 use crate::log;
 
 const HOST: &str = "a0.ww.np.dl.playstation.net";
 /// The public key of "SCEI DNAS Root 05".
 const ROOT: &[u8] = include_bytes!("sony-root-05.rsa");
-const WAIT: Duration = Duration::from_secs(20);
 const LARGEST_LIST: usize = 4 << 20;
 /// A package ends with its own sum, which the one in the list leaves out.
 const TAIL: u64 = 32;
@@ -190,6 +190,12 @@ impl ServerCertVerifier for Sony {
     }
 }
 
+/// As the PS3 asks: 1.0, so nothing comes in chunks.
+fn plain(host: &str, path: &str, from: u64) -> String {
+    let range = if from > 0 { format!("Range: bytes={from}-\r\n") } else { String::new() };
+    format!("GET {path} HTTP/1.0\r\nHost: {host}\r\n{range}Connection: close\r\n\r\n")
+}
+
 async fn get_list(id: &str) -> Result<String, String> {
     let no = |e: &dyn std::fmt::Display| format!("The server for updates does not answer: {e}");
     // Deprecated for lacking post-quantum key exchange; this server speaks TLS 1.2 only.
@@ -206,7 +212,7 @@ async fn get_list(id: &str) -> Result<String, String> {
         let name = ServerName::try_from(HOST).map_err(std::io::Error::other)?;
         let mut stream = TlsConnector::from(Arc::new(config)).connect(name, stream).await?;
         let path = format!("/tpl/np/{id}/{id}-ver.xml");
-        stream.write_all(request(HOST, &path, 0).as_bytes()).await?;
+        stream.write_all(plain(HOST, &path, 0).as_bytes()).await?;
         let mut answer = Answer::read(stream).await?;
         let mut body = Vec::new();
         // The server may close without saying good-bye in TLS; the length tells whether all is there.
@@ -230,69 +236,6 @@ async fn get_list(id: &str) -> Result<String, String> {
         200 => Ok(String::from_utf8_lossy(&body).into_owned()),
         404 => Ok(String::new()), // no such game: no updates
         other => Err(no(&format!("it said {other}"))),
-    }
-}
-
-// ---- a little HTTP -------------------------------------------------------------------------------
-
-/// 1.0: then nothing comes in chunks.
-fn request(host: &str, path: &str, from: u64) -> String {
-    let range = if from > 0 { format!("Range: bytes={from}-\r\n") } else { String::new() };
-    format!("GET {path} HTTP/1.0\r\nHost: {host}\r\n{range}Connection: close\r\n\r\n")
-}
-
-struct Answer<S> {
-    stream: S,
-    status: u16,
-    /// What is still to come, when the server said it.
-    left: Option<u64>,
-    buffer: Vec<u8>,
-    /// What came along with the head.
-    rest: usize,
-}
-
-impl<S: AsyncRead + Unpin> Answer<S> {
-    async fn read(mut stream: S) -> std::io::Result<Self> {
-        let mut head = Vec::new();
-        let end = loop {
-            let mut part = [0; 4096];
-            let n = stream.read(&mut part).await?;
-            head.extend_from_slice(&part[..n]);
-            if let Some(at) = head.windows(4).position(|w| w == b"\r\n\r\n") {
-                break at + 4;
-            }
-            if n == 0 || head.len() > 64 * 1024 {
-                return Err(std::io::Error::other("an answer that is not HTTP"));
-            }
-        };
-        let text = String::from_utf8_lossy(&head[..end]).into_owned();
-        let status = text.split(' ').nth(1).and_then(|s| s.parse().ok()).unwrap_or(0);
-        let left = text.lines().find_map(|l| {
-            let (name, value) = l.split_once(':')?;
-            name.eq_ignore_ascii_case("content-length").then(|| value.trim().parse().ok())?
-        });
-        let rest = head.len() - end;
-        head.drain(..end);
-        head.resize(rest.max(128 * 1024), 0);
-        Ok(Self { stream, status, left, buffer: head, rest })
-    }
-
-    async fn next(&mut self) -> std::io::Result<Option<&[u8]>> {
-        if self.left == Some(0) {
-            return Ok(None);
-        }
-        let mut n = std::mem::take(&mut self.rest);
-        if n == 0 {
-            n = self.stream.read(&mut self.buffer).await?;
-        }
-        if let Some(left) = &mut self.left {
-            if n == 0 {
-                return Err(std::io::ErrorKind::UnexpectedEof.into());
-            }
-            n = n.min(usize::try_from(*left).unwrap_or(usize::MAX));
-            *left -= n as u64;
-        }
-        Ok((n > 0).then(|| &self.buffer[..n]))
     }
 }
 
@@ -482,7 +425,7 @@ async fn fetch_one(update: &Update, folder: &Path, fetch: &Fetch) -> Result<Path
         let get = async {
             let begin = async {
                 let mut stream = TcpStream::connect((host, 80)).await?;
-                stream.write_all(request(host, path, have).as_bytes()).await?;
+                stream.write_all(plain(host, path, have).as_bytes()).await?;
                 Answer::read(stream).await
             };
             // A server that takes the connection and stays silent must not hold this for good.
@@ -593,21 +536,6 @@ mod tests {
             changed[at] ^= 1;
             assert!(!signed_by_root(&changed, ROOT), "{at}");
         }
-    }
-
-    #[tokio::test]
-    async fn reads_answers() {
-        let mut a =
-            Answer::read(&b"HTTP/1.0 200 OK\r\nContent-length: 5\r\n\r\nhello and more"[..])
-                .await
-                .unwrap();
-        assert_eq!((a.status, a.next().await.unwrap()), (200, Some(&b"hello"[..])));
-        assert_eq!(a.next().await.unwrap(), None);
-        let mut short =
-            Answer::read(&b"HTTP/1.0 200 OK\r\nContent-Length: 50\r\n\r\nhel"[..]).await.unwrap();
-        short.next().await.unwrap();
-        assert!(short.next().await.is_err());
-        assert!(Answer::read(&b"rubbish"[..]).await.is_err());
     }
 
     #[test]

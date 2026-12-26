@@ -6,6 +6,7 @@ import ftplib
 import os
 import pathlib
 import hashlib
+import http.server
 import random
 import socket
 import struct
@@ -22,7 +23,7 @@ import urllib.request
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import pretend_disc  # noqa: E402
-VERSION = "0.0.11"
+VERSION = "0.0.12"
 
 
 def package(content_id, kind, files):
@@ -264,7 +265,9 @@ class Helper(unittest.TestCase):
     def test_console(self):
         f = self.ftp()
         self.assertEqual(f.getwelcome(), f"220 PS3Upload helper {VERSION}")
-        self.assertEqual(f.sendcmd("XINFO"), "211 cpu=61 rsx=57 fan=38 mode=0 policy=1")
+        info, now = f.sendcmd("XINFO").split(" time=")
+        self.assertEqual(info, "211 cpu=61 rsx=57 fan=38 mode=0 policy=1")
+        self.assertLess(abs(int(now) - time.time()), 3)
         f.sendcmd("XNOTE Hello there")
         f.sendcmd("XPOWER restart")
         time.sleep(0.2)
@@ -277,7 +280,7 @@ class Helper(unittest.TestCase):
     def test_fan(self):
         f = self.ftp()
         self.assertEqual(f.sendcmd("XFAN 65"), "200 65")
-        self.assertTrue(f.sendcmd("XINFO").endswith("policy=2"))
+        self.assertTrue(" policy=2 " in f.sendcmd("XINFO"))
         self.assertEqual(f.sendcmd("XFAN auto"), "200 auto")
         for bad in ("XFAN", "XFAN 30", "XFAN 64", "XFAN 0x33"):
             with self.assertRaises(ftplib.error_perm):
@@ -1005,6 +1008,47 @@ class Installs(Helper):
         self.ask("POST", f"{at}/leftovers", {"paths": ["/dev_hdd0/packages/old.pkg", "/dev_hdd0/vsh/game_pkg/80000009"]})
         self.assertEqual([i["name"] for i in self.ask("GET", f"{at}/leftovers")], ["x.iso.ps3up1-1"])
         self.assertTrue(self.hdd("packages/keep.txt").exists() and self.hdd("vsh/game_pkg/7").exists())
+
+    def test_photos_the_clock_and_a_link(self):
+        at = f"/consoles/{self.c}"
+        self.hdd("photo/2026/12").mkdir(parents=True)
+        self.hdd("video").mkdir()
+        picture = b"\xff\xd8\xff" + os.urandom(5000)
+        self.hdd("photo/2026/12/a b.JPG").write_bytes(picture)
+        self.hdd("photo/note.txt").write_bytes(b"x")
+        self.hdd("video/film.mp4").write_bytes(b"x")
+        self.assertEqual(sorted((m["name"], m["video"], m["size"]) for m in self.ask("GET", f"{at}/media")), [("a b.JPG", False, 5003), ("film.mp4", True, 1)])
+        with urllib.request.urlopen(f"{self.api}{at}/picture?path=/dev_hdd0/photo/2026/12/a%20b.JPG") as r:
+            self.assertEqual((r.read(), r.headers["content-type"]), (picture, "image/jpeg"))
+        for no in ("/dev_hdd0/photo/note.txt", "/dev_hdd0/packages/a.jpg", "/dev_hdd0/photo/../a.jpg"):
+            with self.assertRaises(urllib.error.HTTPError) as e:
+                urllib.request.urlopen(f"{self.api}{at}/picture?path={urllib.parse.quote(no)}")
+            e.exception.close()
+        self.assertLess(abs(self.ask("GET", f"{at}/status")["clock"]), 3)
+        self.assertIn("home", [p["kind"] for p in self.ask("GET", "/places")])
+
+        class Server(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):  # noqa: N802
+                self.send_response(200)
+                self.send_header("Content-Length", "2000")
+                self.end_headers()
+                self.wfile.write(b"p" * 2000)
+
+            def log_message(self, *_):
+                pass
+        web = http.server.HTTPServer(("127.0.0.1", 0), Server)
+        self.addCleanup(web.server_close)
+        self.addCleanup(web.shutdown)
+        threading.Thread(target=web.serve_forever, daemon=True).start()
+        self.ask("POST", "/unpack", {"link": f"http://127.0.0.1:{web.server_port}/my%20file.bin"})
+        while (work := self.ask("GET", "/unpack"))["state"] == "running":
+            time.sleep(0.05)
+        self.assertEqual((work["state"], work["name"]), ("done", "my file.bin"), work)
+        file = pathlib.Path(work["folder"], "my file.bin")
+        self.assertEqual(self.send(file)["status"], "done")
+        self.assertEqual(self.hdd("packages/my file.bin").read_bytes(), b"p" * 2000)
+        self.ask("DELETE", "/unpack")
+        self.assertFalse(file.exists())
 
     def test_run_a_plugin(self):
         mine = self.t / "mine.sprx"

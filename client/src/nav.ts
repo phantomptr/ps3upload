@@ -7,6 +7,8 @@ import {
   Cpu,
   FolderTree,
   HardDrive,
+  HeartPulse,
+  Images,
   Gamepad2,
   LayoutDashboard,
   LayoutGrid,
@@ -28,11 +30,13 @@ export const SCREENS = {
   games: { label: "nav_games", icon: Gamepad2 },
   send: { label: "nav_install", icon: Send },
   saves: { label: "nav_saves", icon: Save },
+  photos: { label: "nav_photos", icon: Images },
   files: { label: "nav_files", icon: FolderTree },
   storage: { label: "nav_storage", icon: HardDrive },
   console: { label: "nav_console", icon: Cpu },
   payloads: { label: "nav_payloads", icon: Boxes },
   connection: { label: "nav_connection", icon: Cable },
+  health: { label: "nav_health", icon: HeartPulse },
   activity: { label: "nav_activity", icon: Activity },
   settings: { label: "nav_settings", icon: Settings },
   mcp: { label: "nav_mcp", icon: Plug },
@@ -43,11 +47,11 @@ export type Screen = keyof typeof SCREENS;
 
 export const FIXED: Screen[] = ["home", "play", "bug-report"];
 export const SECTIONS: { title: Key; screens: Screen[] }[] = [
-  { title: "nav_section_games", screens: ["games", "send", "saves"] },
+  { title: "nav_section_games", screens: ["games", "send", "saves", "photos"] },
   { title: "nav_section_files", screens: ["files", "storage"] },
   { title: "nav_section_console", screens: ["console", "payloads"] },
   { title: "nav_section_connect", screens: ["connection"] },
-  { title: "nav_section_diagnostics", screens: ["activity"] },
+  { title: "nav_section_diagnostics", screens: ["health", "activity"] },
   { title: "nav_section_app", screens: ["settings", "mcp", "help"] },
 ];
 export const PHONE: Screen[] = ["home", "send", "play", "files", "more"];

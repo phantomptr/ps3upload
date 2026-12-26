@@ -1,0 +1,30 @@
+import { expect, test } from "vitest";
+import type { Status } from "./api";
+import { findings } from "./screens/Health";
+
+const status = (more: Partial<Status>, cpu = 60): Status => ({
+  helper: "0.0.12", webman: null, firmware: null, game: null, uptime: null, runtime: null,
+  sensors: { cpu_c: cpu, rsx_c: 50, fan_percent: 30, fan_taken: false },
+  volumes: [{ path: "/dev_hdd0", free: 50e9 }], web_commands: true, can_install: true,
+  starts_with_ps3: true, running: null, disc: null, clock: 3, ...more,
+});
+const tones = (s: Status) => findings(s, undefined, null).map((f) => f.tone);
+
+test("a PS3 that is all right has nothing to complain about", () => {
+  expect(tones(status({}))).toEqual(["good", "good", "good", "good"]);
+});
+
+test("says what is wrong, the worst first", () => {
+  const all = findings(status({ clock: -3600, volumes: [{ path: "/dev_hdd0", free: 1e9 }] }, 78), null, [
+    { path: "a", name: "a", kind: "package", size: 5e9, modified: "" },
+  ]);
+  expect(all.map((f) => f.tone)).toEqual(["bad", "warn", "warn", "tip", "tip", "good"]);
+  expect(all[0]!.to).toBe("storage");
+  expect(all.some((f) => f.title.includes("60"))).toBe(true);
+  expect(tones(status({}, 85))[0]).toBe("bad");
+});
+
+test("what an old helper does not say is not judged", () => {
+  const all = findings(status({ clock: null, starts_with_ps3: null, volumes: [] }), undefined, null);
+  expect(all).toHaveLength(2);
+});

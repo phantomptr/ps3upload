@@ -14,7 +14,9 @@ import { ConsoleScreen } from "./screens/ConsoleScreen";
 import { Connection } from "./screens/Connection";
 import { Files } from "./screens/Files";
 import { Games } from "./screens/Games";
+import { Health } from "./screens/Health";
 import { Home } from "./screens/Home";
+import { Photos } from "./screens/Photos";
 import { Payloads } from "./screens/Payloads";
 import { Play } from "./screens/Play";
 import { Saves } from "./screens/Saves";
@@ -122,6 +124,11 @@ export function App() {
     // One folder: a game, or just a folder.
     void api.inspectGameFolder(first.path).then(setDropped, () => setDropped(entries));
   };
+  /** What a link brought: gone again when it is not sent. */
+  const found = (entries: LocalEntry[]) => {
+    unpacked.current = true;
+    drop(entries);
+  };
   const openFolder = (folder: string) => {
     setPath(folder);
     go("files");
@@ -172,11 +179,15 @@ export function App() {
       case "saves":
         return <Saves key={console.id} console={console} onSent={sent} />;
       case "send":
-        return <Send console={console} live={live} path={path} onSent={sent} onArchive={setArchive} />;
+        return <Send console={console} live={live} path={path} onSent={sent} onArchive={setArchive} onFound={found} />;
       case "files":
         return <Files console={console} path={path} onPath={setPath} onSent={sent} />;
       case "storage":
         return <Storage key={console.id} console={console} live={live} openFolder={openFolder} />;
+      case "photos":
+        return <Photos key={console.id} console={console} onSent={sent} />;
+      case "health":
+        return <Health key={console.id} console={console} live={live} />;
       case "console":
         return <ConsoleScreen key={console.id} console={console} live={live} />;
       case "payloads":

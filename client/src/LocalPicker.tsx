@@ -1,12 +1,13 @@
-import { ArrowUp, File, Folder, FolderKey, Smartphone } from "lucide-react";
+import { ArrowUp, Download, File, Folder, FolderKey, HardDrive, House, Monitor, Smartphone } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { api, EngineGone, type LocalEntry, type LocalFolder } from "./api";
+import { api, EngineGone, type LocalEntry, type LocalFolder, type Place } from "./api";
 import { android, handOver, handsOver } from "./device";
 import { isTop, place, size } from "./format";
 import { t } from "./strings";
 import { ActionError, Button, IconButton, useAction } from "./ui";
 
 const KEY = "ps3upload.local";
+const PLACES = { home: House, desktop: Monitor, downloads: Download, drive: HardDrive } as const;
 
 /** Files and folders of this computer. With `chosen` they can be ticked; without, it only shows
  *  folders and the open one is the choice. */
@@ -31,6 +32,9 @@ export function LocalPicker({
   /** Handed over by this phone or browser: the engine has them now. */
   const [brought, setBrought] = useState<LocalEntry[]>([]);
   const [progress, setProgress] = useState(0);
+  const [places, setPlaces] = useState<Place[]>([]);
+  /** What is typed in place of the folder's path. */
+  const [typed, setTyped] = useState<string | null>(null);
   const [granted, setGranted] = useState(() => android()?.filesGranted() ?? true);
 
   const open = (path: string | null) =>
@@ -41,6 +45,7 @@ export function LocalPicker({
         return api.local(null);
       });
       setFolder(next);
+      setTyped(null);
       onChosen?.([]);
       onFolder?.(next.path);
       localStorage.setItem(KEY, next.path);
@@ -48,7 +53,10 @@ export function LocalPicker({
 
   // Once, when it appears.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => void open(localStorage.getItem(KEY)), []);
+  useEffect(() => {
+    void open(localStorage.getItem(KEY));
+    void api.places().then(setPlaces, () => undefined);
+  }, []);
 
   // Android asks on a page of its own; look again when the app is back.
   useEffect(() => {
@@ -125,10 +133,42 @@ export function LocalPicker({
         >
           <ArrowUp size={18} />
         </IconButton>
-        <span dir="ltr" className="min-w-0 flex-1 truncate text-start text-(--muted)" title={folder?.path}>
-          {folder && place(folder.path)}
-        </span>
+        {handsOver() ? (
+          <span dir="ltr" className="min-w-0 flex-1 truncate text-start text-(--muted)" title={folder?.path}>
+            {folder && place(folder.path)}
+          </span>
+        ) : (
+          <input
+            dir="ltr"
+            className="field min-w-0 flex-1"
+            aria-label={t("picker_path")}
+            title={t("picker_path")}
+            autoComplete="off"
+            spellCheck={false}
+            value={typed ?? folder?.path ?? ""}
+            onChange={(e) => setTyped(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" || !typed?.trim()) return;
+              e.preventDefault();
+              void open(typed.trim());
+            }}
+            onBlur={() => setTyped(null)}
+          />
+        )}
       </div>
+      {places.length > 1 && !handsOver() && (
+        <div className="mb-2 flex gap-2 overflow-x-auto p-0.5">
+          {places.map((p) => {
+            const Icon = PLACES[p.kind];
+            return (
+              <button key={p.path} type="button" title={p.path} aria-pressed={folder?.path === p.path} onClick={() => void open(p.path)} className="chip min-h-8 shrink-0 gap-1.5 px-3 text-xs font-medium">
+                <Icon size={14} aria-hidden className="text-(--muted)" />
+                {p.kind === "drive" ? p.name : t(`place_${p.kind}`)}
+              </button>
+            );
+          })}
+        </div>
+      )}
       <ul className="h-72 overflow-y-auto rounded-lg border border-(--line)">
         {shown.map((entry) => (
           <li key={entry.path} className="flex items-center hover:bg-(--hover)">

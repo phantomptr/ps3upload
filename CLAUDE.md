@@ -35,7 +35,7 @@ want PS3Upload to rely on them.
   nothing in its first 8 seconds. Not tried on a real PS3: `scripts/first_test.py --discs --start <ID>`, with its owner. Never start
   Minecraft there (owner, 2026-12-25).
 - Updates of games: `updates.rs` asks Sony's server, only when somebody presses the button, and checks its certificate against
-  Sony's root. Archives: `unpack.rs`. Backups of saves by themselves: `autosave.rs`. Tidying up: `games.rs`, `Storage.tsx`.
+  Sony's root. Archives and links: `unpack.rs`, `http.rs`. Backups of saves by themselves: `autosave.rs`. Tidying up: `games.rs`, `Storage.tsx`. Health: `Health.tsx`.
 - Game folders: `ps3upload-core/src/disc.rs`, `engine/.../builds.rs`, `docs/GAME_FOLDERS.md`.
 - After changing `ps3/`, raise the `VERSION` in that program: only a newer one replaces what runs.
 - `tests/pretend_ps3.py`: the real engine against console-testbed's pretend PS3 (another project's, made

@@ -114,6 +114,11 @@ Yes: **Upload & Install > Choose a disc image**. PS3Upload finds out what it is 
 firmware with Cobra; PS2 images do not work with PS3HEN. A copy that is still encrypted cannot start: PS3Upload says so. An
 image over 4 GB goes onto a USB drive in parts, which the PS3 takes as one. None of this was tried on a real PS3 yet.
 
+## Can it send files from my NAS?
+
+Yes. Connect your computer to the shared folder first, as you always do. Then it is there when you choose files, beside your
+drives, or type its path. A file with a direct link works too: **Upload & Install > Enter a link**.
+
 ## It says that it cannot start a game
 
 PS3Upload starts games through the menu's item for apps (`app_home`), which most custom firmware has. Without it, start the game on

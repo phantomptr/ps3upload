@@ -16,7 +16,9 @@ use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use ps3upload_core::ftp::{Entry, FtpError};
 use ps3upload_core::paths::{self, PathError};
-use ps3upload_core::webman::{parse_helper_info, parse_sensors, Power, Sensors, WebError, WebMan};
+use ps3upload_core::webman::{
+    parse_helper_info, parse_helper_time, parse_sensors, Power, Sensors, WebError, WebMan,
+};
 use ps3upload_core::{disc, discover, ftp::Ftp};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -132,6 +134,7 @@ pub fn router(
         .route("/consoles/{id}/games", get(games))
         .route("/consoles/{id}/game", get(game_details))
         .route("/consoles/{id}/discs", get(discs_list))
+        .route("/consoles/{id}/media", get(media_list))
         .route("/consoles/{id}/disc", get(disc_look).post(disc_load))
         .route("/consoles/{id}/start", post(game_start))
         .route("/consoles/{id}/close", post(game_close))
@@ -145,6 +148,7 @@ pub fn router(
         .route("/consoles/{id}/remote-play/pairing", get(remote_pairing))
         .route("/consoles/{id}/remote-play/pair", post(remote_pair))
         .route("/local", get(local))
+        .route("/places", get(places))
         .route("/game-folders/inspect", post(game_folder_inspect))
         .route("/updates", get(updates_view).delete(updates_end))
         .route("/unpack", get(unpack_view).post(unpack_start).delete(unpack_end))
@@ -440,6 +444,8 @@ struct StatusView {
     /// `None`: the helper is too old to say, or it is not there.
     running: Option<games::Running>,
     disc: Option<games::InDrive>,
+    /// How many seconds the PS3's clock is ahead of this computer's.
+    clock: Option<i64>,
 }
 
 async fn status(State(app): State<App>, Path(id): Path<String>) -> Api<StatusView> {
@@ -458,7 +464,9 @@ async fn status(State(app): State<App>, Path(id): Path<String>) -> Api<StatusVie
     let root = ftp.list("/").await?;
     if let Some(helper) = ftp.helper().map(str::to_string) {
         let _ = helper::renew_loader(&c, &mut ftp).await;
-        let sensors = parse_helper_info(&ftp.ask("XINFO").await?);
+        let info = ftp.ask("XINFO").await?;
+        let sensors = parse_helper_info(&info);
+        let clock = parse_helper_time(&info).map(|t| t - (now_ms() / 1000) as i64);
         let boot = ftp.ask("XBOOT ask").await;
         let (mut running, mut disc) = (None, None);
         if games::Busy::is(&id) {
@@ -482,6 +490,7 @@ async fn status(State(app): State<App>, Path(id): Path<String>) -> Api<StatusVie
             starts_with_ps3: boot.ok().map(|answer| answer == "on"),
             running,
             disc,
+            clock,
         }));
     }
     ftp.quit().await;
@@ -516,6 +525,7 @@ async fn status(State(app): State<App>, Path(id): Path<String>) -> Api<StatusVie
         starts_with_ps3: None,
         running: None,
         disc: None,
+        clock: None,
     }))
 }
 
@@ -929,12 +939,19 @@ async fn picture(
             None => StatusCode::NOT_FOUND.into_response(),
         });
     }
-    if !library::has_picture(&folder) {
+    let photo = library::photo_kind(&folder);
+    if photo.is_none() && !library::has_picture(&folder) {
         return Err(bad("This is not a game or a save"));
     }
     let c = reach(&app, &id)?;
     let _turn = app.pictures.acquire().await.map_err(bad)?;
     let mut ftp = connect(&c).await?;
+    if let Some(kind) = photo {
+        let photo = library::small(&mut ftp, &folder, library::PHOTO).await?;
+        ftp.quit().await;
+        let Some(photo) = photo else { return Ok(StatusCode::NOT_FOUND.into_response()) };
+        return Ok(([(header::CONTENT_TYPE, kind), headers[1].clone()], photo).into_response());
+    }
     let picture = library::picture(&mut ftp, &folder, q.large).await?;
     ftp.quit().await;
     let Some(picture) = picture else { return Ok(StatusCode::NOT_FOUND.into_response()) };
@@ -974,6 +991,13 @@ async fn game_details(
 async fn discs_list(State(app): State<App>, Path(id): Path<String>) -> Api<Vec<discs::Disc>> {
     let mut ftp = connect(&reach(&app, &id)?).await?;
     let list = discs::list(&mut ftp).await?;
+    ftp.quit().await;
+    Ok(Json(list))
+}
+
+async fn media_list(State(app): State<App>, Path(id): Path<String>) -> Api<Vec<library::Media>> {
+    let mut ftp = connect(&reach(&app, &id)?).await?;
+    let list = library::media(&mut ftp).await?;
     ftp.quit().await;
     Ok(Json(list))
 }
@@ -1144,9 +1168,22 @@ async fn updates_end(State(app): State<App>) -> Api<Value> {
     Ok(Json(json!({})))
 }
 
-/// Unpacks a .zip or .7z of this computer.
-async fn unpack_start(State(app): State<App>, Json(input): Json<OnePath>) -> Api<unpack::View> {
-    app.queue.unpacked.start(FsPath::new(&input.path)).map(Json).map_err(bad)
+#[derive(Deserialize)]
+struct UnpackInput {
+    /// A .zip or .7z of this computer.
+    path: Option<String>,
+    /// Or a file at an address, which is fetched first.
+    link: Option<String>,
+}
+
+async fn unpack_start(State(app): State<App>, Json(input): Json<UnpackInput>) -> Api<unpack::View> {
+    let all = &app.queue.unpacked;
+    let view = match (input.path, input.link) {
+        (Some(path), None) => all.start(FsPath::new(&path)),
+        (None, Some(link)) => all.fetch(&link),
+        _ => Err("Choose a file, or give a link".into()),
+    };
+    view.map(Json).map_err(bad)
 }
 
 async fn unpack_view(State(app): State<App>) -> Api<Option<unpack::View>> {
@@ -1290,6 +1327,69 @@ struct LocalFolder {
     path: String,
     parent: Option<String>,
     entries: Vec<LocalEntry>,
+}
+
+#[derive(Serialize)]
+struct Place {
+    /// `home`, `desktop`, `downloads`, or `drive`: a drive or a shared folder of the network.
+    kind: &'static str,
+    name: String,
+    path: String,
+}
+
+/// Where a person has files on this computer. A NAS is there like a drive once the computer is connected to it.
+async fn places() -> Json<Vec<Place>> {
+    Json(tokio::task::spawn_blocking(find_places).await.unwrap_or_default())
+}
+
+fn find_places() -> Vec<Place> {
+    let mut found = Vec::new();
+    let mut add = |kind, path: PathBuf| {
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
+        let path = path.to_string_lossy().into_owned();
+        if !found.iter().any(|p: &Place| p.path == path) {
+            found.push(Place { kind, name: name.unwrap_or_else(|| path.clone()), path });
+        }
+    };
+    let home = std::env::var_os("PS3UPLOAD_HOME").map(PathBuf::from).or_else(dirs::home_dir);
+    let own =
+        [("home", home), ("desktop", dirs::desktop_dir()), ("downloads", dirs::download_dir())];
+    for (kind, path) in own {
+        path.filter(|p| p.is_dir()).into_iter().for_each(|p| add(kind, p));
+    }
+    #[cfg(windows)]
+    for letter in b'A'..=b'Z' {
+        let drive = PathBuf::from(format!("{}:\\", letter as char));
+        if drive.is_dir() {
+            add("drive", drive);
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let user = dirs::home_dir().and_then(|h| h.file_name().map(PathBuf::from));
+        let user = user.unwrap_or_default();
+        let runtime = dirs::runtime_dir().unwrap_or_default().join("gvfs");
+        let roots = [
+            PathBuf::from("/Volumes"),
+            PathBuf::from("/media").join(&user),
+            PathBuf::from("/run/media").join(&user),
+            PathBuf::from("/mnt"),
+            runtime,
+        ];
+        for root in roots.iter().filter(|r| r.is_absolute()) {
+            let inside = std::fs::read_dir(root).into_iter().flatten().flatten();
+            let mut inside: Vec<PathBuf> = inside.map(|e| e.path()).collect();
+            inside.sort();
+            for path in inside {
+                let hidden = path.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.'));
+                // On a Mac the start volume is a link to "/".
+                if !hidden && path.is_dir() && !path.is_symlink() {
+                    add("drive", path);
+                }
+            }
+        }
+    }
+    found
 }
 
 async fn local(Query(q): Query<PathQuery>) -> Api<LocalFolder> {

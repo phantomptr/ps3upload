@@ -9,6 +9,7 @@ pub mod copy;
 pub mod discs;
 pub mod games;
 pub mod helper;
+pub mod http;
 pub mod inbox;
 pub mod install;
 pub mod jobs;

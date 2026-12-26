@@ -42,7 +42,7 @@
 #include "sum.h"
 
 #ifndef VERSION /* the tests build an old one */
-#define VERSION "0.0.11"
+#define VERSION "0.0.12"
 #endif
 
 SYS_MODULE_INFO(ps3upload_helper, 0, 0, 1);
@@ -769,6 +769,7 @@ static void do_info(session *c)
 {
 	u32 cpu = 0, rsx = 0;
 	u8 status = 0, mode = 0, speed = 0, more = 0;
+	u64 now = 0, part = 0;
 	int fan;
 
 	{ lv2syscall2(383, 0, (u64)(unsigned long)&cpu); (void)p1; }
@@ -777,7 +778,8 @@ static void do_info(session *c)
 		lv2syscall5(409, 0, (u64)(unsigned long)&status, (u64)(unsigned long)&mode, (u64)(unsigned long)&speed, (u64)(unsigned long)&more);
 		fan = p1 == 0 ? speed * 100 / 255 : -1;
 	}
-	say(c, "211 cpu=%u rsx=%u fan=%d mode=%u policy=%u", cpu >> 24, rsx >> 24, fan, vshmain_get_running_mode(), fan < 0 ? 0 : mode);
+	sysGetCurrentTime(&now, &part);
+	say(c, "211 cpu=%u rsx=%u fan=%d mode=%u policy=%u time=%u", cpu >> 24, rsx >> 24, fan, vshmain_get_running_mode(), fan < 0 ? 0 : mode, (u32)now);
 }
 
 /* Cobra's own fan control: it keeps the chips at most this warm, and at 80 degrees goes to full speed whatever

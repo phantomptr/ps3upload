@@ -34,6 +34,8 @@ export interface Status {
   /** `null`: only a newer helper can tell, and start games. */
   running: Running | null;
   disc: InDrive | null;
+  /** Seconds the PS3's clock is ahead of the engine's computer. */
+  clock: number | null;
 }
 
 export interface Running {
@@ -107,6 +109,22 @@ export interface Unpacking {
   bytes_total: number;
   folder: string | null;
   error: string | null;
+}
+
+/** Where a person has files on the engine's computer. */
+export interface Place {
+  kind: "home" | "desktop" | "downloads" | "drive";
+  name: string;
+  path: string;
+}
+
+/** A photo or video on the PS3. */
+export interface Media {
+  path: string;
+  name: string;
+  video: boolean;
+  size: number;
+  modified: string;
 }
 
 export interface AutoSave {
@@ -376,6 +394,8 @@ export const api = {
   leftovers: (id: string) => call<Leftover[]>("GET", `${at(id)}/leftovers`),
   tidyUp: (id: string, paths: string[]) => call<object>("POST", `${at(id)}/leftovers`, { paths }),
   unpack: (path: string) => call<Unpacking>("POST", "/unpack", { path }),
+  /** Gets a file from an address first. */
+  fetchLink: (link: string) => call<Unpacking>("POST", "/unpack", { link }),
   unpacking: () => call<Unpacking | null>("GET", "/unpack"),
   /** Stops it, or forgets what came out. Files that a transfer needs stay. */
   endUnpacking: () => call<object>("DELETE", "/unpack"),
@@ -404,6 +424,8 @@ export const api = {
     call<object>("POST", `${at(id)}/power`, { action }),
   local: (path: string | null) =>
     call<LocalFolder>("GET", `/local?path=${encodeURIComponent(path ?? "")}`),
+  places: () => call<Place[]>("GET", "/places"),
+  media: (id: string) => call<Media[]>("GET", `${at(id)}/media`),
   inspectGameFolder: (path: string) =>
     call<GameFolder>("POST", "/game-folders/inspect", { path }),
   /** Starts it; one at a time. */

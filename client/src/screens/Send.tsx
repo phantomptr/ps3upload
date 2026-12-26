@@ -1,17 +1,18 @@
-import { Disc3, FolderCog, FolderUp, type LucideIcon, PackagePlus, Send as Icon, Upload } from "lucide-react";
+import { Disc3, FolderCog, FolderUp, Link, type LucideIcon, PackagePlus, Send as Icon, Upload } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import type { Console, LocalEntry } from "../api";
 import { DiscDialog } from "../DiscDialog";
 import { GameFolderDialog } from "../GameFolderDialog";
 import { asked, href } from "../nav";
 import { SendDialog } from "../SendDialog";
+import { LinkDialog } from "../UnpackDialog";
 import type { Live } from "../status";
 import { t } from "../strings";
 import { Button, Page } from "../ui";
 
 export const PACKAGES = "/dev_hdd0/packages";
 
-const OPEN = ["package", "disc", "files", "game"] as const;
+const OPEN = ["package", "disc", "link", "files", "game"] as const;
 const wanted = () => OPEN.find((o) => o === asked("open")) ?? null;
 
 function Way(p: { icon: LucideIcon; title: string; body: string; children: ReactNode }) {
@@ -33,12 +34,15 @@ export function Send({
   path,
   onSent,
   onArchive,
+  onFound,
 }: {
   console: Console;
   live: Live;
   path: string;
   onSent: () => void;
   onArchive: (archive: LocalEntry) => void;
+  /** What came from a link. */
+  onFound: (entries: LocalEntry[]) => void;
 }) {
   const [open, setOpen] = useState(wanted);
   // Asked for in the search window while this screen is open.
@@ -58,7 +62,7 @@ export function Send({
   const into = path === "/" ? "/dev_hdd0" : path;
   return (
     <Page icon={Icon} title={t("nav_install")} about={t("send_about")}>
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
         <Way
           icon={PackagePlus}
           title={t(only ? "send_package_only" : "send_package")}
@@ -77,6 +81,11 @@ export function Send({
         <Way icon={Disc3} title={t("send_disc")} body={t("send_disc_body")}>
           <Button look="primary" icon={<Disc3 size={16} />} onClick={() => setOpen("disc")}>
             {t("choose_disc")}
+          </Button>
+        </Way>
+        <Way icon={Link} title={t("link_title")} body={t("link_about")}>
+          <Button icon={<Link size={16} />} onClick={() => setOpen("link")}>
+            {t("link_enter")}
           </Button>
         </Way>
         <Way icon={FolderUp} title={t("send_files")} body={t("send_files_body", { path: into })}>
@@ -105,6 +114,15 @@ export function Send({
           onArchive={(archive) => {
             close();
             onArchive(archive);
+          }}
+        />
+      )}
+      {open === "link" && (
+        <LinkDialog
+          onClose={close}
+          onFound={(entries) => {
+            close();
+            onFound(entries);
           }}
         />
       )}
