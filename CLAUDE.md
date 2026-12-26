@@ -28,7 +28,8 @@ want PS3Upload to rely on them.
 - Same systems as the siblings (owner, 2026-12-24): Windows, macOS, Linux (x64 and ARM), Android, iPhone, Docker.
   Phones run the whole engine (`client/src-tauri/src/lib.rs`, `scripts/release/android*`); who may use an engine
   on a server: `access.rs`. `gh workflow run publish.yml` builds all and publishes nothing; only a tag releases.
-- First test on a real PS3, with its owner: `scripts/first_test.py`.
+- First test on a real PS3, with its owner: `scripts/first_test.py --all` (guided, about 20 minutes, asks before anything that
+  matters). `tests/pretend_first_test.py` rehearses it on this computer, 1 minute: run it after changing the script.
 - Pages tell what happened through `client/src/notices.ts` (messages and the bell). Dropped files: `drop.tsx`; the desktop
   shell hands it their paths.
 - Phones start the engine with a key (`start_private`, `access.rs`): every request needs its cookie, also Android's service.

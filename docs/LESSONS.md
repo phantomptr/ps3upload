@@ -43,6 +43,8 @@ Asked on 2026-12-24: PS4Upload, PS5Upload, NS2Upload, AVA1 and Console-TestBed.
 
 ## Testing on the real PS3
 
+- `python3 scripts/first_test.py --all` leads through everything that needs somebody at the PS3, and was rehearsed first
+  (`tests/pretend_first_test.py`): time at the real PS3 is not for finding mistakes in the test.
 - Read the address and MAC on the PS3's own network screen first.
 - Work only in `/dev_hdd0/tmp/ps3upload-test`; in `packages` one clearly named file.
 - Order: status and lists, small upload and read back, pause and resume, break the connection on
