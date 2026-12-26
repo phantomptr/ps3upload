@@ -246,7 +246,7 @@ function Tile(p: { to: Screen; icon: LucideIcon; label: string; blocked: string 
       </span>
       <span className="min-w-0 max-w-full">
         <span className="flex items-center gap-1 text-[0.9375rem] leading-tight font-medium tracking-[-0.01em]">
-          {p.label}
+          <span className="min-w-0 [overflow-wrap:anywhere] hyphens-auto">{p.label}</span>
           {!p.blocked && <ChevronRight size={15} aria-hidden className="shrink-0 text-(--muted) rtl:rotate-180" />}
         </span>
         <span className="mt-0.5 block truncate text-[0.6875rem] text-(--muted)">

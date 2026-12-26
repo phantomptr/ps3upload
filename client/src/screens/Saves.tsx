@@ -76,7 +76,7 @@ export function Saves({ console, onSent }: { console: Console; onSent: () => voi
               <p className="truncate text-xs text-(--muted)" title={s.detail ?? undefined}>
                 {s.detail ?? s.name}
               </p>
-              <p className="truncate text-xs text-(--muted)">
+              <p className="text-xs text-(--muted)">
                 {[stamp(s.modified), found.users.length > 1 && t("saves_user", { user: s.user })]
                   .filter(Boolean)
                   .join(" · ")}

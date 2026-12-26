@@ -74,7 +74,7 @@ export function Photos({ console, onSent }: { console: Console; onSent: () => vo
               <span className="mt-1.5 block truncate px-1 text-sm font-medium" title={m.path}>
                 {m.name}
               </span>
-              <span className="block truncate px-1 text-xs text-(--muted)">{[stamp(m.modified), size(m.size)].join(" · ")}</span>
+              <span className="block px-1 text-xs text-(--muted)">{[stamp(m.modified), size(m.size)].join(" · ")}</span>
             </button>
           </li>
         ))}

@@ -94,7 +94,7 @@ export function Storage({ console, live, openFolder }: { console: Console; live:
                 >
                   <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ background: p.color }} />
                   <p.icon size={16} aria-hidden className="shrink-0 text-(--muted)" />
-                  <span className="min-w-0 flex-1 truncate">{t(p.label)}</span>
+                  <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{t(p.label)}</span>
                   <span className="font-medium tabular-nums">{p.bytes === undefined || p.bytes === null ? <Spinner /> : <bdi>{size(p.bytes)}</bdi>}</span>
                 </button>
               </li>

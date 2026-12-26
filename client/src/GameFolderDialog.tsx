@@ -187,7 +187,7 @@ export function GameFolderDialog({
               </div>
             </div>
             <p className="mt-3 text-xs font-medium text-(--muted)">{t("game_folder_required")}</p>
-            <p className="text-sm break-all">{info.game_dir}</p>
+            <p className="text-sm break-all"><bdi dir="ltr">{info.game_dir}</bdi></p>
             <p className="mt-1 text-sm text-(--muted)">
               {t("game_folder_files", {
                 files: info.files,

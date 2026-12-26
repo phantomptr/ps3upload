@@ -59,7 +59,7 @@ export function Shell(p: ShellProps) {
     // Nothing beside the camera of a phone on its side, nor under a tablet's status bar. PhoneTop keeps its own distance.
     <div className="flex h-full flex-col ps-[env(safe-area-inset-left)] pe-[env(safe-area-inset-right)] md:pt-(--safe-top) md:pb-[env(safe-area-inset-bottom)]">
       <PhoneTop {...p} onSearch={search} />
-      <div className="flex min-h-0 flex-1">
+      <div className="relative flex min-h-0 flex-1">
         <Sidebar {...p} />
         <div className="flex min-w-0 flex-1 flex-col">
           <TopRow {...p} onSearch={search} />
@@ -92,7 +92,7 @@ function NavLink({
     <a
       href={href(screen)}
       aria-current={open === screen ? "page" : undefined}
-      title={narrow ? t(label) : undefined}
+      title={t(label)}
       className={`nav-pill relative flex h-9 items-center rounded-(--radius-field) text-[0.875rem] ${narrow ? "justify-center" : "gap-3 px-4"}`}
     >
       <Icon size={19} strokeWidth={1.7} className="nav-pill-icon shrink-0" aria-hidden />
@@ -107,24 +107,35 @@ const SECTION =
 
 const NARROW = "ps3upload.sidebar";
 
-/** A phone on its side: too little room for the words of the sidebar. */
-function useShort() {
-  const query = "(max-height: 499px)";
-  const [short, setShort] = useState(() => matchMedia(query).matches);
+function useQuery(query: string) {
+  const [matches, setMatches] = useState(() => matchMedia(query).matches);
   useEffect(() => {
     const list = matchMedia(query);
-    const changed = () => setShort(list.matches);
+    const changed = () => setMatches(list.matches);
     list.addEventListener("change", changed);
     return () => list.removeEventListener("change", changed);
-  }, []);
-  return short;
+  }, [query]);
+  return matches;
 }
 
 function Sidebar({ screen, version, newer, consoles, console, live, active, onChoose, onAdd }: ShellProps) {
   const [folded, setNarrow] = useState(() => localStorage.getItem(NARROW) === "1");
-  const short = useShort();
-  const narrow = folded || short;
+  // A phone on its side: too little room for the words of the sidebar.
+  const short = useQuery("(max-height: 499px)");
+  // A tablet held upright: with all of it beside a screen, that one had no room. It opens over the screen there.
+  const tight = useQuery("(max-width: 1023px)");
+  const [over, setOver] = useState(false);
+  useEffect(() => setOver(false), [screen, tight]);
+  const narrow = short || (tight ? !over : folded);
+  const floats = tight && !narrow;
+  useEffect(() => {
+    if (!floats) return;
+    const key = (e: KeyboardEvent) => e.key === "Escape" && setOver(false);
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [floats]);
   const fold = () => {
+    if (tight) return setOver(!over);
     localStorage.setItem(NARROW, narrow ? "0" : "1");
     setNarrow(!narrow);
   };
@@ -141,62 +152,72 @@ function Sidebar({ screen, version, newer, consoles, console, live, active, onCh
     </button>
   );
   return (
-    <aside
-      className={`shell-sidebar hidden min-h-0 shrink-0 flex-col transition-[width] duration-200 md:flex ${narrow ? "w-[4.75rem]" : "w-[17rem]"}`}
-    >
-      <div className={`flex shrink-0 items-center ${narrow ? "flex-col gap-2 pt-5 pb-2" : "h-[5.5rem] gap-1 ps-6 pe-3"}`}>
-        <a href={href("help")} className="flex min-w-0 flex-1 items-center gap-3">
-          <img src="/icon.svg" alt={narrow ? "PS3Upload" : ""} className="size-[38px] shrink-0" />
-          {!narrow && (
-            <span className="min-w-0">
-              <span className="block truncate text-[1.25rem] leading-tight font-semibold tracking-[-0.02em]">
-                PS3Upload
+    <>
+      {floats && (
+        <>
+          <div className="hidden w-[4.75rem] shrink-0 md:block" />
+          <div aria-hidden className="absolute inset-0 z-40 hidden bg-black/40 md:block" onClick={() => setOver(false)} />
+        </>
+      )}
+      <aside
+        className={`shell-sidebar hidden min-h-0 shrink-0 flex-col transition-[width] duration-200 md:flex ${narrow ? "w-[4.75rem]" : "w-[17rem]"} ${floats ? "absolute inset-y-0 start-0 z-50 shadow-2xl" : ""}`}
+        // The page must not show through.
+        style={floats ? { background: "var(--bg)" } : undefined}
+      >
+        <div className={`flex shrink-0 items-center ${narrow ? "flex-col gap-2 pt-5 pb-2" : "h-[5.5rem] gap-1 ps-6 pe-3"}`}>
+          <a href={href("help")} className="flex min-w-0 flex-1 items-center gap-3">
+            <img src="/icon.svg" alt={narrow ? "PS3Upload" : ""} className="size-[38px] shrink-0" />
+            {!narrow && (
+              <span className="min-w-0">
+                <span className="block truncate text-[1.25rem] leading-tight font-semibold tracking-[-0.02em]">
+                  PS3Upload
+                </span>
+                {version && (
+                  <span className="block text-[0.6875rem] font-medium text-(--muted)">v{version}</span>
+                )}
               </span>
-              {version && (
-                <span className="block text-[0.6875rem] font-medium text-(--muted)">v{version}</span>
-              )}
-            </span>
-          )}
-        </a>
-        {!short && folder}
-      </div>
-      {!narrow && <Switcher {...{ consoles, console, live, onChoose, onAdd }} />}
-      <nav aria-label={t("nav_label")} className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
-        <div className="space-y-1">
-          {FIXED.map((s) => (
-            <NavLink key={s} screen={s} open={screen} narrow={narrow} />
-          ))}
+            )}
+          </a>
+          {!short && folder}
         </div>
-        {SECTIONS.map(({ title, screens }) => (
-          <section key={title} className="mt-5">
-            {narrow ? <hr className="mx-2 mb-3 border-(--line)" /> : <h2 className={SECTION}>{t(title)}</h2>}
-            <div className="space-y-1">
-              {screens.map((s) => (
-                <NavLink
-                  key={s}
-                  screen={s}
-                  open={screen}
-                  narrow={narrow}
-                  dot={
-                    s === "activity" && active > 0 ? (
-                      <span className="rounded-full bg-(--color-accent-solid) px-2 text-xs leading-5 text-white">
-                        {active}
-                      </span>
-                    ) : s === "help" && newer ? (
-                      <span
-                        role="img"
-                        aria-label={t("update_found", { version: newer })}
-                        className="size-2 rounded-full bg-(--color-accent)"
-                      />
-                    ) : null
-                  }
-                />
-              ))}
-            </div>
-          </section>
-        ))}
-      </nav>
-    </aside>
+        {!narrow && <Switcher {...{ consoles, console, live, onChoose, onAdd }} />}
+        <nav aria-label={t("nav_label")} className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+          <div className="space-y-1">
+            {FIXED.map((s) => (
+              <NavLink key={s} screen={s} open={screen} narrow={narrow} />
+            ))}
+          </div>
+          {SECTIONS.map(({ title, screens }) => (
+            <section key={title} className="mt-5">
+              {narrow ? <hr className="mx-2 mb-3 border-(--line)" /> : <h2 className={SECTION}>{t(title)}</h2>}
+              <div className="space-y-1">
+                {screens.map((s) => (
+                  <NavLink
+                    key={s}
+                    screen={s}
+                    open={screen}
+                    narrow={narrow}
+                    dot={
+                      s === "activity" && active > 0 ? (
+                        <span className="rounded-full bg-(--color-accent-solid) px-2 text-xs leading-5 text-white">
+                          {active}
+                        </span>
+                      ) : s === "help" && newer ? (
+                        <span
+                          role="img"
+                          aria-label={t("update_found", { version: newer })}
+                          className="size-2 rounded-full bg-(--color-accent)"
+                        />
+                      ) : null
+                    }
+                  />
+                ))}
+              </div>
+            </section>
+          ))}
+        </nav>
+      </aside>
+    </>
   );
 }
 
@@ -408,7 +429,7 @@ function PhoneNav({ screen, active }: ShellProps) {
                 <span className="absolute -end-1 -top-0.5 size-2 rounded-full bg-(--color-accent)" />
               )}
             </span>
-            <span className="max-w-full truncate tracking-tight">
+            <span className="max-w-full truncate tracking-tight max-[380px]:text-[0.625rem]">
               {t(s === "send" ? "nav_install_short" : label)}
             </span>
           </a>

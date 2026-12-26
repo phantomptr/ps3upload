@@ -30,7 +30,7 @@ export function Button({ look = "plain", icon, busy, children, className, ...res
       type="button"
       {...rest}
       disabled={rest.disabled || busy}
-      className={`inline-flex min-h-9 shrink-0 items-center justify-center gap-2 rounded-full px-4 py-1.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${LOOK[look]} ${className ?? ""}`}
+      className={`inline-flex min-h-9 max-w-full shrink-0 items-center justify-center gap-2 rounded-full px-4 py-1.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${LOOK[look]} ${className ?? ""}`}
     >
       {busy ? <Spinner /> : icon}
       {children}

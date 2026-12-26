@@ -191,7 +191,7 @@ export function LocalPicker({
               ) : (
                 <File size={16} className="shrink-0 text-(--muted)" aria-hidden />
               )}
-              <span className="min-w-0 flex-1 truncate">{entry.name}</span>
+              <span className="min-w-0 flex-1 truncate" title={entry.name}>{entry.name}</span>
               {!entry.dir && <span className="text-xs text-(--muted)">{size(entry.size)}</span>}
             </button>
           </li>
