@@ -127,8 +127,9 @@ next one can start.
 
 ## Which languages does it speak?
 
-21. It takes your device's language, and you can choose another one in **Settings**. What the PS3 and the engine answer
-is in English. No native speaker has checked the translations yet: tell us what reads wrong.
+21. It takes your device's language, and you can choose another one in **Settings**. The most common
+messages from the PS3 and the engine are in your language too, rare ones are in English. No native speaker has checked
+the translations yet: tell us what reads wrong.
 
 ## Games larger than 4 GB
 

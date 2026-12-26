@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use ps3upload_core::paths;
@@ -14,7 +14,7 @@ use crate::store::{self, Consoles};
 use crate::transfer;
 use crate::unpack::Unpacks;
 use crate::walk::Plan;
-use crate::{inbox, library, log};
+use crate::{inbox, library, log, walk};
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -202,7 +202,16 @@ pub struct Live {
     /// (when, bytes moved since the job started): the last few seconds.
     samples: std::collections::VecDeque<(Instant, u64)>,
     moved: u64,
+    /// When the last bytes moved, and how long they moved in all, without the breaks.
+    last: Option<Instant>,
+    busy: Duration,
 }
+
+/// Less than this says little about how fast a PS3 takes files, and many small files say something else.
+const TELLING: u64 = 20_000_000;
+const LARGE_FILE: u64 = 1_000_000;
+/// A longer silence is a break, not a slow network.
+const BREAK: Duration = Duration::from_secs(3);
 
 const RATE_WINDOW: Duration = Duration::from_secs(5);
 
@@ -212,6 +221,8 @@ impl Live {
         self.file_bytes += bytes;
         self.best = self.best.max(self.base + self.file_bytes);
         let now = Instant::now();
+        let since = self.last.replace(now).map_or(Duration::ZERO, |t| now - t);
+        self.busy += if since < BREAK { since } else { Duration::ZERO };
         if self.samples.back().is_none_or(|(t, _)| now - *t >= Duration::from_millis(200)) {
             self.samples.push_back((now, self.moved));
         }
@@ -224,6 +235,12 @@ impl Live {
         let (start, before) = self.samples.front()?;
         let time = start.elapsed().as_secs_f64();
         (time >= 0.5).then(|| ((self.moved - before) as f64 / time) as u64)
+    }
+
+    /// Bytes per second over all of it, once it was enough to tell.
+    fn pace(&self) -> Option<u64> {
+        let time = self.busy.as_secs_f64();
+        (self.moved >= TELLING && time > 0.0).then(|| (self.moved as f64 / time) as u64)
     }
 }
 
@@ -242,6 +259,8 @@ pub struct Handle {
     pub live: Mutex<Live>,
     pub signal: watch::Sender<Signal>,
     path: PathBuf,
+    /// What an upload that waits comes to, once that is added up. Its list is made when it starts.
+    expected: OnceLock<u64>,
 }
 
 impl Handle {
@@ -287,7 +306,10 @@ impl Handle {
             files_done: job.next,
             skipped: job.skipped,
             links: job.plan.as_ref().map_or(0, |p| p.links),
-            bytes_total: total,
+            bytes_total: match &job.plan {
+                Some(_) => total,
+                None => self.expected.get().copied().unwrap_or(0),
+            },
             bytes_done: (job.bytes_done + unfinished).min(total),
             current: live.current.clone().filter(|_| running),
             bytes_per_second: running.then(|| live.rate()).flatten(),
@@ -306,6 +328,8 @@ pub struct Queue {
     dir: PathBuf,
     jobs: Mutex<BTreeMap<String, Arc<Handle>>>,
     wake: Notify,
+    /// How fast each PS3 took large files so far, in bytes per second.
+    speeds: Mutex<BTreeMap<String, u64>>,
     pub consoles: Arc<Consoles>,
     /// What came out of archives, and is sent from there.
     pub unpacked: Unpacks,
@@ -352,7 +376,10 @@ impl Queue {
             jobs.insert(job.id.clone(), Self::handle(&dir, job));
         }
         let unpacked = Unpacks::open(dir.with_file_name("unpacked"));
-        let queue = Self { dir, jobs: Mutex::new(jobs), wake: Notify::new(), consoles, unpacked };
+        let speeds =
+            Mutex::new(store::load(&dir.with_file_name("speeds.json")).unwrap_or_default());
+        let jobs = Mutex::new(jobs);
+        let queue = Self { dir, jobs, wake: Notify::new(), speeds, consoles, unpacked };
         inbox::tidy(&queue.inbox(), &queue.sources());
         queue.unpacked.tidy(&queue.sources());
         Arc::new(queue)
@@ -364,6 +391,28 @@ impl Queue {
         jobs.iter()
             .filter_map(|h| h.edit(|j| needs_source(j.status).then(|| j.source.clone())))
             .collect()
+    }
+
+    /// What to expect of that PS3: bytes per second, once something large was sent to it.
+    pub fn speed(&self, console: &str) -> Option<u64> {
+        self.speeds.lock().unwrap().get(console).copied()
+    }
+
+    fn learn_speed(&self, handle: &Handle) {
+        let telling = handle.edit(|j| {
+            let files = j.plan.as_ref().map_or(0, |p| p.files.len() as u64);
+            let large = files > 0 && j.total() / files >= LARGE_FILE;
+            (j.kind == Kind::Upload && large).then(|| j.console.clone())
+        });
+        let pace = handle.live.lock().unwrap().pace();
+        let (Some(console), Some(pace)) = (telling, pace) else { return };
+        let mut speeds = self.speeds.lock().unwrap();
+        // One bad evening must not count for ever, nor for everything.
+        let next = speeds.get(&console).map_or(pace, |old| old / 2 + pace / 2);
+        speeds.insert(console, next);
+        if let Err(e) = store::save(&self.dir.with_file_name("speeds.json"), &*speeds, false) {
+            eprintln!("Could not save how fast the PS3 is: {e}");
+        }
     }
 
     pub fn inbox(&self) -> PathBuf {
@@ -383,6 +432,7 @@ impl Queue {
             job: Mutex::new(job),
             live: Mutex::default(),
             signal: watch::channel(Signal::Go).0,
+            expected: OnceLock::new(),
         })
     }
 
@@ -476,6 +526,17 @@ impl Queue {
         let handle = Self::handle(&self.dir, job);
         handle.save();
         let view = handle.view();
+        if kind == Kind::Upload {
+            let handle = handle.clone();
+            // A folder can be large, and nobody waits for this.
+            std::thread::spawn(move || {
+                let source = PathBuf::from(handle.edit(|j| j.source.clone()));
+                let until = Instant::now() + Duration::from_secs(60);
+                if let Ok(Some((bytes, _))) = walk::weigh(&[source], until) {
+                    let _ = handle.expected.set(bytes);
+                }
+            });
+        }
         jobs.insert(view.id.clone(), handle);
         drop(jobs);
         self.wake.notify_one();
@@ -663,6 +724,7 @@ impl Queue {
             *handle.live.lock().unwrap() = Live { base, best: base, ..Live::default() };
             handle.save();
             let (status, message) = transfer::run(&handle, &self.consoles).await;
+            self.learn_speed(&handle);
             *handle.live.lock().unwrap() = Live::default();
             let why = message.as_deref().map(|m| format!(": {m}")).unwrap_or_default();
             log::note(&format!("The transfer is {status:?}{why}"));

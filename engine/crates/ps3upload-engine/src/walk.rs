@@ -87,6 +87,38 @@ pub fn local(source: &Path) -> io::Result<Plan> {
     Ok(plan)
 }
 
+/// How much these files and folders are, for a person who is about to send them. `None`: it takes too long to tell.
+pub fn weigh(paths: &[PathBuf], until: std::time::Instant) -> io::Result<Option<(u64, u64)>> {
+    let (mut bytes, mut files) = (0, 0);
+    let mut dirs = Vec::new();
+    for path in paths {
+        let meta = std::fs::metadata(path)?;
+        if meta.is_dir() {
+            dirs.push(path.clone());
+        } else {
+            (bytes, files) = (bytes + meta.len(), files + 1);
+        }
+    }
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(&dir)? {
+            if std::time::Instant::now() > until {
+                return Ok(None);
+            }
+            let entry = entry?;
+            if entry.file_name().to_str().is_some_and(ps3upload_core::disc::is_clutter) {
+                continue;
+            }
+            let meta = entry.metadata()?; // does not follow links
+            if meta.is_dir() {
+                dirs.push(entry.path());
+            } else if meta.is_file() {
+                (bytes, files) = (bytes + meta.len(), files + 1);
+            }
+        }
+    }
+    Ok(Some((bytes, files)))
+}
+
 /// A name from the PS3 that is safe to use as a file name here.
 fn safe_name(name: &str) -> bool {
     let odd = |c: char| c.is_control() || matches!(c, '/' | '\\');

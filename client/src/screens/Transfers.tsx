@@ -36,6 +36,12 @@ export function Transfers({
   const clear = useAction();
   const done = transfers.filter((j) => j.status === "done" || j.status === "cancelled");
   const now = transfers.filter((j) => j.status === "running");
+  // Only what is under way or comes next; a stopped one goes on when somebody wants it.
+  const coming = transfers.filter((j) => j.status === "running" || j.status === "queued");
+  const speed = now[0]?.bytes_per_second;
+  // The engine adds up what waits; a download is known when it starts.
+  const known = coming.every((j) => j.bytes_total > 0);
+  const rest = coming.reduce((n, j) => n + j.bytes_total - j.bytes_done, 0);
   const groups = [
     [t("group_now"), now],
     [t("group_stopped"), transfers.filter((j) => j.status === "failed" || j.status === "paused")],
@@ -64,6 +70,9 @@ export function Transfers({
       }
     >
       <ActionError text={clear.error} />
+      {coming.length > 1 && known && speed && rest > 0 ? (
+        <p className="mb-5 text-(--muted)">{t("activity_left", { time: duration(rest / speed) })}</p>
+      ) : null}
       {transfers.length === 0 && (
         <Empty icon={Activity} title={t("none_yet")} body={t("none_yet_body")}>
           <Button look="primary" icon={<Send size={16} />} onClick={() => go("send")}>

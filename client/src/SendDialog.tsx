@@ -2,6 +2,7 @@ import { File, Folder } from "lucide-react";
 import { useState } from "react";
 import { api, type LocalEntry } from "./api";
 import { isArchive, isPackage, size } from "./format";
+import { HowLong, useSize } from "./HowLong";
 import { LocalPicker } from "./LocalPicker";
 import { t } from "./strings";
 import { ActionError, Button, Check, Dialog, useAction } from "./ui";
@@ -36,6 +37,7 @@ export function SendDialog({
   /** What is there already: asked once, then sent when the person says so. */
   const [taken, setTaken] = useState<string[]>([]);
   const { busy, error, run } = useAction();
+  const all = useSize(chosen);
 
   const send = () =>
     run(async () => {
@@ -113,6 +115,7 @@ export function SendDialog({
         filter={packages ? (e) => isPackage(e.name) || (!!onArchive && isArchive(e.name)) : undefined}
       />
       )}
+      <HowLong console={console} {...all} />
       <fieldset className="mt-3">
         <legend className="sr-only">{t("options")}</legend>
         {!packages && <Check label={t("opt_skip")} checked={skip} onChange={setSkip} />}

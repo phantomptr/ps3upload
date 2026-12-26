@@ -679,3 +679,19 @@ async fn an_update_waits_for_transfers() {
     let job = job.as_str().unwrap();
     json(at, &format!("POST /api/transfers/{job}/cancel"), None).await;
 }
+
+#[tokio::test]
+async fn how_much_and_how_fast() {
+    let (dir, _ps3, at) = start().await;
+    let folder = dir.path().join("photos");
+    std::fs::create_dir_all(folder.join("deep")).unwrap();
+    std::fs::write(folder.join("a"), [0; 700]).unwrap();
+    std::fs::write(folder.join("deep/b"), [0; 300]).unwrap();
+    std::fs::write(folder.join(".DS_Store"), [0; 50]).unwrap();
+    let one = dir.path().join("one");
+    std::fs::write(&one, [0; 5]).unwrap();
+    let sum = json(at, "POST /api/local/size", Some(json!({ "paths": [folder, one] }))).await;
+    assert_eq!(sum, json!({ "bytes": 1005, "files": 3 }));
+    let (code, _) = ask(at, "POST /api/local/size", "", Some(json!({ "paths": ["photos"] }))).await;
+    assert_eq!(code, 400);
+}

@@ -490,3 +490,36 @@ async fn an_install_waits_for_our_helper() {
     rig.queue.cancel(&id).unwrap();
     assert_eq!(rig.over(&id).await.status, Status::Cancelled);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn remembers_how_fast_the_ps3_is() {
+    let mut rig = Rig::new().await;
+    let small = rig.file("small.bin", &bytes(100_000));
+    let id = rig.upload(&small, "/dev_hdd0/small.bin", Options::default());
+    assert_eq!(rig.over(&id).await.status, Status::Done);
+    assert_eq!(rig.queue.speed("c"), None);
+
+    let large = rig.file("large.bin", &bytes(24_000_000));
+    let id = rig.upload(&large, "/dev_hdd0/large.bin", Options::default());
+    assert_eq!(rig.over(&id).await.status, Status::Done);
+    let speed = rig.queue.speed("c");
+    assert!(speed.is_some_and(|s| s > 0));
+    rig.restart().await;
+    assert_eq!(rig.queue.speed("c"), speed);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn says_how_much_waits() {
+    let rig = Rig::new().await;
+    let first = rig.file("first.bin", &bytes(3_000_000));
+    rig.ps3.state.faults.upload_delay_ms.store(20, SeqCst);
+    let first = rig.upload(&first, "/dev_hdd0/first.bin", Options::default());
+    rig.file("folder/a", &bytes(700));
+    let folder = rig.file("folder/deep/b", &bytes(300));
+    let folder = folder.parent().unwrap().parent().unwrap().to_path_buf();
+    let second = rig.upload(&folder, "/dev_hdd0/folder", Options::default());
+    let waits = rig.until(&second, |j| j.bytes_total > 0).await;
+    assert_eq!((waits.status, waits.bytes_total, waits.files_total), (Status::Queued, 1000, 0));
+    assert_eq!(rig.over(&first).await.status, Status::Done);
+    assert_eq!(rig.over(&second).await.bytes_done, 1000);
+}

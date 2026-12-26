@@ -11,6 +11,7 @@ want PS3Upload to rely on them.
 - `client/`: React + Vite + Tailwind; `src-tauri/` is the desktop shell, with the engine inside it.
   It is its own Cargo workspace. All words are in `client/src/strings.ts` (English),
   and in `client/src/locales/*.json` in 20 more languages: a new or changed text goes into all of them (`language.test.ts`).
+  `said_...` texts are the engine's own messages, word for word: change both (`said.ts`, `said.test.ts`).
 - The look is PS4Upload's and PS5Upload's, as close as possible (owner, 2026-12-24): `index.css` takes their tokens and
   panels as they are, `nav.ts` their screens' names, icons and order. Logos: `scripts/brand-assets.py`.
 - `ps3/`: our programs for the PS3 (SDK: `scripts/install-ps3-sdk.sh`; `make -C ps3` builds all into

@@ -13,6 +13,8 @@ putting them back, starting with the PS3, copying a disc game's folder, copying 
 starting and closing games, disc images, updates of games, and the phone apps with a real PS3.**
 
 - Send files and folders to a jailbroken PS3 over the network, pause them and go on later, and copy files back.
+- Before you send something PS3Upload says how much it is and about how long it takes, once it knows how fast your PS3 is.
+  Activity says how long everything that waits still needs.
 - Install packages from the computer: the game is unpacked while it is sent.
 - Copy the folder of a disc game into the PS3's Game menu, or save it on the computer as a `.pkg`. You see how far it
   is and can stop it, and PS3Upload asks before it replaces a game that is there. Updates and add-ons in the folder can
@@ -44,8 +46,9 @@ starting and closing games, disc images, updates of games, and the phone apps wi
 - Search with ⌘K or Ctrl K, a bell that keeps what was done or went wrong, and your games with large pictures.
 - On a computer PS3Upload updates itself when you press the button in Help.
 - PS3Upload can start with the PS3, and turns that off by itself when a start goes wrong.
-- In 21 languages, as set on your device or in Settings. What the PS3 and the engine answer is in English. No native
-  speaker has checked the translations yet: tell us what reads wrong.
+- In 21 languages, as set on your device or in Settings. The most common messages from the PS3 and the engine
+  are in your language too, rare ones are in English. No native speaker has checked the translations yet: tell us what
+  reads wrong.
 - Runs on Windows, macOS, Linux (also on ARM), Android, iPhone and iPad, and in a browser from a home server (Docker).
 - On a phone, other apps cannot reach your PS3 through PS3Upload.
 - Works with custom firmware (Cobra) and PS3HEN. webMAN MOD is not needed.

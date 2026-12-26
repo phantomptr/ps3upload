@@ -9,6 +9,7 @@ import {
 } from "./api";
 import { place, size } from "./format";
 import { tellWhenBuilt } from "./notices";
+import { HowLong } from "./HowLong";
 import { LocalPicker } from "./LocalPicker";
 import { t } from "./strings";
 import { ActionError, Button, Check, Dialog, useAction } from "./ui";
@@ -285,6 +286,13 @@ export function GameFolderDialog({
             </section>
           )}
 
+          {canCopy && (
+            <HowLong
+              console={console}
+              bytes={info.extras.reduce((n, e) => n + (selected.has(e.path) ? e.bytes : 0), info.bytes)}
+              files={info.files}
+            />
+          )}
           {info.eboot_home_ready ? (
             <p className="mt-5 text-xs text-(--muted)">
               {t("game_folder_pkg_hint", { name: `${info.title_id}.pkg` })}

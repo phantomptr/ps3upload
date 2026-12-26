@@ -122,6 +122,7 @@ pub fn router(
         .route("/consoles/{id}/status", get(status))
         .route("/consoles/{id}/files", get(files))
         .route("/consoles/{id}/size", get(measure))
+        .route("/consoles/{id}/speed", get(speed))
         .route("/consoles/{id}/mkdir", post(make_dir))
         .route("/consoles/{id}/rename", post(rename))
         .route("/consoles/{id}/delete", post(delete))
@@ -148,6 +149,7 @@ pub fn router(
         .route("/consoles/{id}/remote-play/pairing", get(remote_pairing))
         .route("/consoles/{id}/remote-play/pair", post(remote_pair))
         .route("/local", get(local))
+        .route("/local/size", post(local_size))
         .route("/places", get(places))
         .route("/game-folders/inspect", post(game_folder_inspect))
         .route("/updates", get(updates_view).delete(updates_end))
@@ -616,6 +618,12 @@ async fn exists(ftp: &mut Ftp, path: &str) -> Result<bool, FtpError> {
 }
 
 /// How much is in a folder. A large game takes the PS3 some seconds.
+/// How fast that PS3 took large files so far; `null` before the first one.
+async fn speed(State(app): State<App>, Path(id): Path<String>) -> Api<Value> {
+    let c = console(&app, &id)?;
+    Ok(Json(json!({ "bytes_per_second": app.queue.speed(&c.id) })))
+}
+
 async fn measure(
     State(app): State<App>,
     Path(id): Path<String>,
@@ -1401,6 +1409,22 @@ async fn local(Query(q): Query<PathQuery>) -> Api<LocalFolder> {
     }
     let read = tokio::task::spawn_blocking(move || read_local(&path)).await;
     Ok(Json(read.map_err(bad)??))
+}
+
+#[derive(Deserialize)]
+struct SizeInput {
+    paths: Vec<PathBuf>,
+}
+
+/// What these files and folders come to; `bytes` is `null` when it takes too long to add up.
+async fn local_size(Json(input): Json<SizeInput>) -> Api<Value> {
+    if input.paths.iter().any(|p| !p.is_absolute()) {
+        return Err(bad("This is not a full path"));
+    }
+    let until = std::time::Instant::now() + Duration::from_secs(20);
+    let sum = tokio::task::spawn_blocking(move || walk::weigh(&input.paths, until)).await;
+    let sum = sum.map_err(bad)??;
+    Ok(Json(json!({ "bytes": sum.map(|s| s.0), "files": sum.map(|s| s.1) })))
 }
 
 fn read_local(path: &FsPath) -> std::io::Result<LocalFolder> {

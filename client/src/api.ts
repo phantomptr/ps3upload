@@ -1,3 +1,5 @@
+import { inWords, said } from "./said";
+
 export interface Console {
   id: string;
   name: string;
@@ -323,7 +325,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   } catch {
     throw new EngineGone();
   }
-  const answer = (await response.json().catch(() => null)) as { error?: string } | null;
+  const answer = inWords((await response.json().catch(() => null)) as { error?: string } | null);
   if (!response.ok) throw new Refused(response.status, answer?.error ?? `${response.status}`);
   return answer as T;
 }
@@ -338,7 +340,7 @@ async function capture(png: Blob): Promise<{ path: string }> {
     throw new EngineGone();
   });
   const answer = (await response.json().catch(() => null)) as { path: string; error?: string } | null;
-  if (!response.ok || !answer) throw new Refused(response.status, answer?.error ?? `${response.status}`);
+  if (!response.ok || !answer) throw new Refused(response.status, said(answer?.error ?? `${response.status}`));
   return answer;
 }
 
@@ -424,6 +426,10 @@ export const api = {
     call<object>("POST", `${at(id)}/power`, { action }),
   local: (path: string | null) =>
     call<LocalFolder>("GET", `/local?path=${encodeURIComponent(path ?? "")}`),
+  /** What files and folders of the engine's computer come to; `null`: it took too long to add up. */
+  localSize: (paths: string[]) => call<{ bytes: number | null; files: number | null }>("POST", "/local/size", { paths }),
+  /** How fast this PS3 took large files so far. */
+  speed: (id: string) => call<{ bytes_per_second: number | null }>("GET", `${at(id)}/speed`),
   places: () => call<Place[]>("GET", "/places"),
   media: (id: string) => call<Media[]>("GET", `${at(id)}/media`),
   inspectGameFolder: (path: string) =>

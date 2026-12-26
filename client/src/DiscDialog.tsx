@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { api, type DiscInfo, type LocalEntry, type System } from "./api";
 import { isDisc, size } from "./format";
 import { SYSTEMS } from "./library";
+import { HowLong } from "./HowLong";
 import { LocalPicker } from "./LocalPicker";
 import { t } from "./strings";
 import { ActionError, Button, Check, Dialog, Spinner, useAction } from "./ui";
@@ -175,6 +176,7 @@ export function DiscDialog({
               ))}
             </select>
           </label>
+          <HowLong console={console} bytes={total} files={rows.length} />
           <Check label={t("opt_verify")} checked={verify} onChange={setVerify} />
           {split && !large && <p className="mt-2 text-(--muted)">{t("disc_split")}</p>}
           {large && <p role="alert" className="mt-2 text-(--warn)">{t("disc_too_big", { name: large.entry.name })}</p>}
