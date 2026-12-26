@@ -18,7 +18,7 @@ import unittest
 import urllib.error
 
 HERE = pathlib.Path(__file__).resolve().parent
-VERSION = "0.0.8"
+VERSION = "0.0.9"
 
 
 def package(content_id, kind, files):

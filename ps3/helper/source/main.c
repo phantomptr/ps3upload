@@ -39,7 +39,7 @@
 #include "sum.h"
 
 #ifndef VERSION /* the tests build an old one */
-#define VERSION "0.0.8"
+#define VERSION "0.0.9"
 #endif
 
 SYS_MODULE_INFO(ps3upload_helper, 0, 0, 1);
@@ -522,6 +522,10 @@ static void do_copy(session *c, u64 at, u64 length)
 	else
 		n = go_through(c, from, to, at, length, &sum, &r);
 	sysLv2FsClose(from);
+	/* The original may be deleted next, or the USB drive pulled out: this must be on it, not on its way. Not every
+	 * kind of drive may know the call, so only the internal one's "no" counts. */
+	if (sysLv2FsFsync(to) != 0 && r == 0 && strncmp(c->path, "/dev_hdd0/", 10) == 0)
+		r = -1;
 	if (sysLv2FsClose(to) != 0 && r == 0)
 		r = -1;
 	sysLv2FsChmod(c->path, 0777);
