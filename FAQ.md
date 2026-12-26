@@ -95,6 +95,23 @@ Yes: [engine/compose.yaml](engine/compose.yaml) explains the few values to set. 
 computers of your own network, and never open it to the internet. In a browser on another device, controllers and
 the PS3's own Remote Play need https; the buttons on the screen, the keyboard and the menu's picture do not.
 
+## Did my file arrive whole?
+
+PS3Upload checks every file as it arrives, and after a power cut or a broken connection it goes on from the last part
+that is right. To have it read once more from the PS3's drive, turn on **Check everything once more when it is on the
+PS3's drive** before you send.
+
+## Can I copy a disc game's folder?
+
+Yes, the folder with `PS3_GAME` in it: into the PS3's Game menu, or into a `.pkg` on your computer. A game whose program
+only starts from a disc needs a package that replaces the program: [Game folders](docs/GAME_FOLDERS.md) explains it.
+Copying a folder this way was not tried on a real PS3 yet.
+
+## Which languages does it speak?
+
+21. It takes your device's language, and you can choose another one in **Settings**. What the PS3 and the engine answer
+is in English. No native speaker has checked the translations yet: tell us what reads wrong.
+
 ## Games larger than 4 GB
 
 USB drives for the PS3 are FAT32 and cannot hold a file over 4 GB. Send such files to the internal drive.

@@ -5,7 +5,7 @@ as a black shape with white gaps, and the name in Titan One (branding/fonts, SIL
     branding/icon.svg, icon-dark.svg, logo.svg, logo-dark.svg    the masters
     client/public/icon.svg, client/src-tauri/icons/*             the app
     ps3/setup/ICON0.PNG, files/PIC1.PNG                          the PS3's menu: the picture, and what is behind it
-    logo.png, site/assets/logo.png                               the README, the website (then run site-shots.py)
+    logo.png, site/assets/{logo,favicon,apple-touch-icon}.png    the README, the website (then run site-shots.py)
 
 Needs rsvg-convert (brew install librsvg) and fontTools, and client/node_modules for the app's icons:
 
@@ -185,6 +185,9 @@ def main():
     logo_png = f'<rect x="24" y="44" width="100%" height="100%" rx="20" fill="{WHITE}"/>'
     png(logo(BLACK, WHITE).replace("\n  <ellipse", f"\n  {logo_png}\n  <ellipse", 1), ROOT / "logo.png", 1000)
     png(icon(BLACK, WHITE), ROOT / "site/assets/logo.png", 160)
+    png(icon(BLACK, WHITE), ROOT / "site/assets/favicon.png", 64)
+    # Square and without see-through corners: the phone rounds them itself.
+    png(icon(BLACK, WHITE).replace(' rx="58"', ""), ROOT / "site/assets/apple-touch-icon.png", 180)
     with tempfile.TemporaryDirectory() as t:
         png(icon(BLACK, WHITE), f"{t}/icon.png", 1024)
         subprocess.run(["npx", "tauri", "icon", f"{t}/icon.png", "-o", f"{t}/out"], cwd=ROOT / "client", check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

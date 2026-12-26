@@ -93,6 +93,8 @@ function news(list) {
     $("downloads").innerHTML = '<p class="card">The first version is being tested on a real PS3 and will be here soon. The <a href="https://discord.gg/fzK3xddtrM">Discord</a> hears about it first.</p>';
     $("news-list").innerHTML = '<p class="card">No release yet. The changelog says what the first one will bring.</p>';
     $("hero-download").textContent = "Coming soon";
+    $("version").textContent = "Not released yet · free and open source";
+    $("download-lead").textContent = "There is no release yet.";
     return;
   }
   downloads(main, detectPlatform(navigator, await hints()));
