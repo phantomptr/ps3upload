@@ -30,6 +30,7 @@ int fake_bind(int s, const struct sockaddr *a, socklen_t n)
 
 /* The XMB's main part, once it is up; never with $FAKE_NO_XMB. */
 u32 paf_view_find(const char *name) { return !strcmp(name, "explore_plugin") && !getenv("FAKE_NO_XMB") ? 1 : 0; }
+u32 vshmain_get_running_mode(void) { return VSH_RUNNING_XMB; }
 void vshNotify(const char *text) { fprintf(stderr, "TV: %s\n", text); }
 
 u64 fake_syscall(u64 number, u64 a, u64 b, u64 c, u64 d, u64 e)

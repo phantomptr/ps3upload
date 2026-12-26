@@ -1,0 +1,369 @@
+/* Games: what runs, starting and closing one, and disc images. Part of main.c. The XMB does the starting: its
+ * explore_plugin is told, by the names in the menu's files (category_game.xml), to go to an item and press it. */
+
+#define EXPLORE_COMMAND 6 /* of explore_plugin's 1 */
+#define GAME_EXIT 3       /* of game_plugin's 1: to the menu */
+#define GAME_INFO 8
+#define GAMES "/dev_hdd0/game/"
+#define APP_HOME "/app_home"
+#define APP_HOME_GAME "/app_home/PS3_GAME"
+#define MENU_FILE "/dev_flash/vsh/resource/explore/xmb/category_game.xml"
+/* So long a game must have been running before anything of its is asked for: while it starts, the XMB moves its parts. */
+#define SETTLED 8
+
+/* What runs, asked for once and kept until the PS3 is back in its menu. */
+static struct { u64 since; u32 asked; char id[16], title[64]; } running;
+
+static u64 seconds(void)
+{
+	u64 s = 0, ns = 0;
+
+	sysGetCurrentTime(&s, &ns);
+	return s;
+}
+
+/* The game's own part of the XMB, once the game runs for some seconds; else 0. */
+static u32 game_interface(void)
+{
+	u32 plugin;
+
+	if (vshmain_get_running_mode() != VSH_RUNNING_GAME) {
+		running.since = 0;
+		running.asked = 0;
+		running.id[0] = running.title[0] = 0;
+		return 0;
+	}
+	if (!running.since)
+		running.since = seconds();
+	if (seconds() - running.since < SETTLED)
+		return 0;
+	plugin = paf_view_find("game_plugin");
+	return plugin ? paf_plugin_get_interface(plugin, 1) : 0;
+}
+
+static void keep(char *to, u32 size, const u8 *from)
+{
+	u32 i;
+
+	for (i = 0; i + 1 < size && from[i]; i++)
+		to[i] = from[i] < ' ' ? ' ' : (char)from[i];
+	to[i] = 0;
+}
+
+static void say_what_runs(session *c)
+{
+	u32 interface = game_interface(), mode = vshmain_get_running_mode();
+
+	if (interface && !running.asked) {
+		u8 *info = c->block;
+
+		memset(info, 0, 1024);
+		xmb_call(interface, GAME_INFO, COBRA_PTR(info), 0, 0);
+		keep(running.id, 10, info + 4);
+		keep(running.title, sizeof(running.title), info + 0x14);
+		running.asked = 1;
+	}
+	if (mode == VSH_RUNNING_XMB)
+		say(c, menu_is_calm() ? "200 menu" : "200 busy");
+	else if (running.asked)
+		say(c, "200 game %s %s", running.id[0] ? running.id : "-", running.title);
+	else
+		say(c, "200 game");
+}
+
+static int still_there(session *c)
+{
+	return !vshPluginShouldStop(&listener) && !vshPluginShouldStop(&c->thread);
+}
+
+static int is_there(const char *path)
+{
+	sysFSStat st;
+
+	return sysLv2FsStat(path, &st) == 0;
+}
+
+static void close_game(session *c)
+{
+	u32 interface = game_interface(), i;
+
+	if (vshmain_get_running_mode() == VSH_RUNNING_XMB) {
+		say(c, "200 menu");
+		return;
+	}
+	if (!interface) {
+		say(c, "550 It cannot be closed from here now. When it has just started, try again in a moment; a PS1 or PSP game and a film are closed with the PS button");
+		return;
+	}
+	xmb_call(interface, GAME_EXIT, 0, 0, 0);
+	/* Only the mode is looked at: the XMB comes back during this. */
+	for (i = 0; i < 80 && still_there(c); i++) {
+		sysUsleep(250 * 1000);
+		if (vshmain_get_running_mode() == VSH_RUNNING_XMB) {
+			say(c, "200 menu");
+			return;
+		}
+	}
+	say(c, "550 The game did not close. Hold the PS button on the controller and choose Quit Game");
+}
+
+static int tell_menu(const char *what)
+{
+	/* Looked for every time: the menu puts it away when something starts. */
+	u32 plugin = menu_is_calm() ? paf_view_find("explore_plugin") : 0;
+	u32 interface = plugin ? paf_plugin_get_interface(plugin, 1) : 0;
+
+	if (!interface)
+		return -1;
+	xmb_call(interface, EXPLORE_COMMAND, COBRA_PTR(what), 0, 0);
+	sysUsleep(300 * 1000);
+	return 0;
+}
+
+/* Presses an item of the Game column. */
+static void press(session *c, const char *item)
+{
+	/* The menu may read them after the call. */
+	static const char close_lists[] = "close_all_list", column[] = "focus_category game", push[] = "exec_push";
+	u32 i;
+
+	if (tell_menu(close_lists) != 0 || tell_menu(column) != 0 || tell_menu(item) != 0 || !still_there(c) || tell_menu(push) != 0) {
+		say(c, "550 The PS3 is not in its menu; close what is open there");
+		return;
+	}
+	for (i = 0; i < 60 && still_there(c); i++) {
+		if (!menu_is_calm()) {
+			say(c, "200 started");
+			return;
+		}
+		sysUsleep(250 * 1000);
+	}
+	say(c, "550 The PS3 did not start it. Look at the TV, or start it there in the Game column");
+}
+
+static void start_disc(session *c)
+{
+	static const char item[] = "focus_segment_index seg_device";
+	u32 i;
+
+	if (!menu_is_calm()) {
+		say(c, "550 The PS3 is not in its menu; close what is open there");
+		return;
+	}
+	for (i = 0; i < 60 && !is_dir(DISC_PLACE) && still_there(c); i++)
+		sysUsleep(250 * 1000);
+	if (!is_dir(DISC_PLACE)) {
+		say(c, "550 There is no disc");
+		return;
+	}
+	for (i = 0; i < 40 && !is_there(DISC_ICON) && still_there(c); i++)
+		sysUsleep(250 * 1000);
+	press(c, item);
+}
+
+/* A game on the internal drive, through the menu's item for the folder /app_home: Cobra shows it the game's. */
+static void start_game(session *c)
+{
+	static const char item[] = "focus_segment_index seg_gamedebug";
+	const char *id = c->path + sizeof(GAMES) - 1;
+	static char at[64], file[96];
+	u64 read = 0;
+	s32 fd, r;
+
+	if (strncmp(c->path, GAMES, sizeof(GAMES) - 1) != 0 || strchr(id, '/') || strlen(c->path) >= sizeof(at)) {
+		say(c, "550 This is not a game on the internal drive");
+		return;
+	}
+	strcpy(at, c->path);
+	snprintf(file, sizeof(file), "%s/USRDIR/EBOOT.BIN", at);
+	if (!is_there(file)) {
+		say(c, "550 There is nothing to start in this folder");
+		return;
+	}
+	if (!menu_is_calm()) {
+		say(c, "550 The PS3 is not in its menu; close what is open there");
+		return;
+	}
+	if (sysLv2FsOpen(MENU_FILE, SYS_O_RDONLY, &fd, 0, NULL, 0) == 0) {
+		r = sysLv2FsRead(fd, c->block, DATA_SIZE - 1, &read);
+		sysLv2FsClose(fd);
+		c->block[r == 0 ? read : 0] = 0;
+		if (read > 0 && !strstr((char *)c->block, "seg_gamedebug")) {
+			say(c, "550 The menu of this firmware has no item that PS3Upload can start games with. Start it on the PS3");
+			return;
+		}
+	}
+	cobra_map_path(APP_HOME, NULL);
+	cobra_map_path(APP_HOME_GAME, NULL);
+	r = cobra_map_path(APP_HOME_GAME, at);
+	if (r != 0) {
+		say(c, "550 The PS3 does not let PS3Upload start games (0x%08x)", (u32)r);
+		return;
+	}
+	sysUsleep(1000 * 1000);
+	press(c, item);
+}
+
+static void do_game(session *c, char *rest)
+{
+	if (!strcmp(rest, "ask"))
+		say_what_runs(c);
+	else if (!strcmp(rest, "close"))
+		close_game(c);
+	else if (!strcmp(rest, "disc"))
+		start_disc(c);
+	else if (!strncmp(rest, "start ", 6) && resolve(c, rest + 6) == 0)
+		start_game(c);
+	else
+		say(c, "501 ask, close, disc, or start and a game's folder");
+}
+
+/* ---- disc images -------------------------------------------------------------------------------- */
+
+static const char *const disc_names[DISC_KINDS] = { "none", "ps3", "ps2", "ps2", "ps1", "bd", "dvd" };
+/* The type of the disc that was in the drive when the tray "opened" last. */
+static u32 disc_before;
+
+static void eject(void)
+{
+	u32 seen;
+
+	disc_types(&disc_before, &seen);
+	disc_event(4, 0);
+	disc_event(8, 0);
+}
+
+static void insert(void)
+{
+	u64 was = (u64)disc_before << 32;
+	u32 seen;
+
+	disc_types(&disc_before, &seen);
+	disc_event(7, 0);
+	disc_event(3, was);
+}
+
+/* The drive is empty afterwards for the PS3, whatever is in it. */
+static void take_out(session *c)
+{
+	disc_state *s = (disc_state *)c->block;
+	u32 real, seen, i;
+
+	disc_types(&real, &seen);
+	eject();
+	for (i = 0; seen && i < 12 && is_dir(DISC_PLACE); i++)
+		sysUsleep(250 * 1000);
+	if (disc_loaded(s) != DISC_NONE)
+		disc_put_away();
+	sysLv2FsUnlink(DISC_ICON);
+	sysUsleep(20 * 1000);
+}
+
+/* A disc in the drive itself comes back. */
+static void put_back(void)
+{
+	u32 real, seen;
+
+	disc_types(&real, &seen);
+	if (real || disc_before)
+		insert();
+}
+
+/* "ps3 /dev_hdd0/PS3ISO/a.iso"; of a PS1 or PS2 disc with music: "ps1 0,1200,8000 <file>", where its tracks start. */
+static void load_disc(session *c, u32 kind, char *rest)
+{
+	/* The start of the block is take_out()'s. */
+	disc_track *tracks = (disc_track *)(c->block + 2048);
+	u32 *files = (u32 *)(c->block + 3072);
+	char *names = (char *)c->block + 4096;
+	u32 count = 0, parts = 1, n, i;
+	sysFSStat st;
+	s32 r;
+
+	memset(tracks, 0, 1024);
+	while (*rest >= '0' && *rest <= '9' && count < DISC_TRACKS) {
+		tracks[count].start = (u32)take_number(&rest);
+		tracks[count].control = count ? 0x10 : 0x14; /* the first has the game, the others are music */
+		tracks[count].number = count + 1;
+		count++;
+		if (*rest == ',')
+			rest++;
+	}
+	if (count == 0) {
+		tracks[0].control = 0x14;
+		tracks[0].number = 1;
+		count = 1;
+	}
+	if (*rest != '/' || resolve(c, rest) != 0 || !may_change(c->path) || is_dir(c->path) || sysLv2FsStat(c->path, &st) != 0 || st.st_size <= 4096) {
+		say(c, "550 This is not a disc image on the PS3");
+		return;
+	}
+	if (!menu_is_calm()) {
+		say(c, "550 The PS3 is not in its menu; close what is open there");
+		return;
+	}
+	n = strlen(c->path);
+	strcpy(names, c->path);
+	files[0] = NARROW(names);
+	if (n > 2 && !strcmp(c->path + n - 2, ".0"))
+		for (; parts < DISC_PARTS; parts++) {
+			char *name = names + parts * (PATH_SIZE + 8);
+
+			strcpy(name, c->path);
+			snprintf(name + n - 1, 4, "%u", parts);
+			if (!is_there(name))
+				break;
+			files[parts] = NARROW(name);
+		}
+	take_out(c);
+	sysUsleep(1000 * 1000);
+	r = disc_load(kind, files, parts, tracks, count);
+	sysUsleep(20 * 1000);
+	if (r != 0) {
+		put_back();
+		say(c, "550 The PS3 did not take this disc image (0x%08x)", (u32)r);
+		return;
+	}
+	insert();
+	/* The PS3 looks at it now. A PS1 or PS2 disc shows up in the menu without a folder of its own. */
+	for (i = 0; i < 40 && !is_dir(DISC_PLACE) && still_there(c); i++)
+		sysUsleep(250 * 1000);
+	say(c, "200 %s", is_dir(DISC_PLACE) || kind == DISC_PS1 || kind == DISC_PS2_DVD ? "loaded" : "unseen");
+}
+
+static void do_disc(session *c, char *rest)
+{
+	static const struct { const char *word; u32 kind; } kinds[] = {
+		{ "ps3 ", DISC_PS3 }, { "ps2 ", DISC_PS2_DVD }, { "ps1 ", DISC_PS1 }, { "bd ", DISC_BD }, { "dvd ", DISC_DVD },
+	};
+	u32 i;
+
+	if (!strcmp(rest, "ask")) {
+		disc_state *s = (disc_state *)c->block;
+		u32 kind = disc_loaded(s), real, seen;
+
+		s->path[PATH_SIZE - 1] = 0;
+		disc_types(&real, &seen);
+		if (kind != DISC_NONE)
+			say(c, "200 %s %s", disc_names[kind], s->path);
+		else
+			say(c, seen ? "200 real" : "200 none");
+		return;
+	}
+	if (!strcmp(rest, "out")) {
+		if (!menu_is_calm()) {
+			say(c, "550 The PS3 is not in its menu; close what is open there");
+			return;
+		}
+		take_out(c);
+		put_back();
+		say(c, "200 out");
+		return;
+	}
+	for (i = 0; i < sizeof(kinds) / sizeof(*kinds); i++)
+		if (!strncmp(rest, kinds[i].word, strlen(kinds[i].word))) {
+			load_disc(c, kinds[i].kind, rest + strlen(kinds[i].word));
+			return;
+		}
+	say(c, "501 ask, out, or ps3, ps2, ps1, bd or dvd and a file");
+}

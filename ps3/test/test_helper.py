@@ -18,7 +18,7 @@ import unittest
 import urllib.error
 
 HERE = pathlib.Path(__file__).resolve().parent
-VERSION = "0.0.10"
+VERSION = "0.0.11"
 
 
 def package(content_id, kind, files):
@@ -289,6 +289,99 @@ class Helper(unittest.TestCase):
                 f.sendcmd(f"XINSTALL {bad}")
         self.assertEqual(f.sendcmd("XINSTALL /dev_hdd0/packages/a b.PKG"), "200 OK")
         self.assertEqual(self.err, ["PAGE\n", "INSTALL /dev_hdd0/packages/a b.PKG\n"])
+
+    def no(self, f, line, why):
+        with self.assertRaises(ftplib.error_perm) as e:
+            f.sendcmd(line)
+        self.assertIn(why, str(e.exception))
+
+    def test_parts_of_files(self):
+        f = self.ftp()
+        data = os.urandom(700000)
+        self.put(f, "/dev_hdd0/packages/x", data)
+        for at, n in ((0, 1), (0, 262144), (5, 262145), (699990, 100), (300000, 0)):
+            f.sendcmd(f"XPART {n}")
+            self.assertEqual(self.get(f, "/dev_hdd0/packages/x", at), data[at:at + n] if n else data[at:])
+        f.sendcmd("XPART 3")
+        f.sendcmd("SIZE /dev_hdd0/packages/x")  # forgotten: something else came between
+        self.assertEqual(self.get(f, "/dev_hdd0/packages/x"), data)
+
+    def test_games(self):
+        f = self.ftp()
+        menu = self.root / "dev_flash/vsh/resource/explore/xmb"
+        menu.mkdir(parents=True)
+        (menu / "category_game.xml").write_text("<Pair key='x'>seg_device</Pair>")
+        game = self.root / "dev_hdd0/game/BLUS30000/USRDIR"
+        game.mkdir(parents=True)
+        self.no(f, "XGAME start /dev_hdd0/game/BLUS30000", "nothing to start")
+        (game / "EBOOT.BIN").write_bytes(b"1")
+        self.no(f, "XGAME start /dev_hdd0/game/BLUS30000", "no item")
+        (menu / "category_game.xml").write_text("<Pair key='x'>seg_gamedebug</Pair>")
+        for bad in ("/dev_hdd0/game", "/dev_hdd0/game/BLUS30000/USRDIR", "/dev_usb000/x"):
+            self.no(f, f"XGAME start {bad}", "not a game")
+        self.no(f, "XGAME", "501")
+        self.assertEqual(f.sendcmd("XGAME ask"), "200 menu")
+        self.assertEqual(f.sendcmd("XGAME close"), "200 menu")
+        self.assertEqual(self.err, [])
+        self.assertEqual(f.sendcmd("XGAME start /dev_hdd0/game/BLUS30000"), "200 started")
+        self.assertEqual(self.err, ["MAP /app_home -\n", "MAP /app_home/PS3_GAME -\n", "MAP /app_home/PS3_GAME /dev_hdd0/game/BLUS30000\n", "MENU close_all_list\n",
+                                    "MENU focus_category game\n", "MENU focus_segment_index seg_gamedebug\n", "MENU exec_push\n"])
+        # Nothing is asked of a game that has only just started.
+        (self.root / "game_plugin").touch()
+        self.err.clear()
+        self.assertEqual(f.sendcmd("XGAME ask"), "200 game")
+        self.no(f, "XGAME close", "try again")
+        self.no(f, "XGAME start /dev_hdd0/game/BLUS30000", "not in its menu")
+        self.no(f, "XGAME disc", "not in its menu")
+        self.no(f, "XDISC out", "not in its menu")
+        self.assertEqual(self.err, [])
+        time.sleep(8.1)
+        for _ in range(3):
+            self.assertEqual(f.sendcmd("XGAME ask"), "200 game BLUS30000 A Game in two lines")
+        self.assertEqual(self.err, ["INFO\n"])  # once
+        self.assertEqual(f.sendcmd("XGAME close"), "200 menu")
+        self.assertEqual(self.err, ["INFO\n", "EXIT 0\n"])
+        self.assertEqual(f.sendcmd("XGAME ask"), "200 menu")
+        (self.root / "no_start").touch()
+        self.no(f, "XGAME start /dev_hdd0/game/BLUS30000", "did not start it")
+
+    def test_discs(self):
+        f = self.ftp()
+        discs, usb, icon = self.root / "dev_hdd0/PS3ISO", self.root / "dev_usb000/PS3ISO", self.root / "dev_hdd0/tmp/game"
+        for d in (discs, usb, icon):
+            d.mkdir(parents=True)
+        (icon / "ICON0.PNG").touch()
+        (discs / "a b.iso").write_bytes(b"1" * 5000)
+        (discs / "small.iso").write_bytes(b"1")
+        for n in (0, 1, 2, 4):
+            (usb / f"big.iso.{n}").write_bytes(b"1" * 5000)
+        self.assertEqual(f.sendcmd("XDISC ask"), "200 none")
+        for bad in ("/dev_hdd0/PS3ISO/none.iso", "/dev_hdd0/PS3ISO/small.iso", "/dev_hdd0/PS3ISO", "", "/dev_flash/x"):
+            self.no(f, f"XDISC ps3 {bad}", "not a disc image")
+        self.no(f, "XDISC psp /x", "501")
+        self.assertEqual(self.err, [])
+        self.assertEqual(f.sendcmd("XDISC ps3 /dev_hdd0/PS3ISO/a b.iso"), "200 loaded")
+        self.assertEqual(self.err, ["EVENT 4 0\n", "EVENT 8 0\n", "DISC 7024 /dev_hdd0/PS3ISO/a b.iso\n", "EVENT 7 0\n", "EVENT 3 0\n"])
+        self.assertFalse((icon / "ICON0.PNG").exists())  # the one of the disc before
+        self.assertEqual(f.sendcmd("XDISC ask"), "200 ps3 /dev_hdd0/PS3ISO/a b.iso")
+        # Another one takes its place; a large one is in parts.
+        self.assertEqual(f.sendcmd("XDISC ps3 /dev_usb000/PS3ISO/big.iso.0"), "200 loaded")
+        self.assertIn("DISC 7024 /dev_usb000/PS3ISO/big.iso.0 /dev_usb000/PS3ISO/big.iso.1 /dev_usb000/PS3ISO/big.iso.2\n", self.err)
+        (icon / "ICON0.PNG").touch()
+        self.err.clear()
+        self.assertEqual(f.sendcmd("XGAME disc"), "200 started")
+        self.assertEqual(self.err, ["MENU close_all_list\n", "MENU focus_category game\n", "MENU focus_segment_index seg_device\n", "MENU exec_push\n"])
+        (self.root / "started").unlink()
+        # Music tracks; the PS2.
+        self.assertEqual(f.sendcmd("XDISC ps1 0,1200,80000 /dev_hdd0/PS3ISO/a b.iso"), "200 loaded")
+        self.assertEqual(f.sendcmd("XDISC ps2 /dev_hdd0/PS3ISO/a b.iso"), "200 loaded")
+        self.assertEqual([x for x in self.err if x.startswith("DISC")], ["DISC 7027 /dev_hdd0/PS3ISO/a b.iso 1/14/0 2/10/1200 3/10/80000\n", "DISC 7028 /dev_hdd0/PS3ISO/a b.iso 1/14/0\n"])
+        self.assertEqual(f.sendcmd("XDISC out"), "200 out")
+        self.assertEqual(f.sendcmd("XDISC ask"), "200 none")
+        self.no(f, "XGAME disc", "no disc")
+        (self.root / "bad_disc").touch()
+        self.no(f, "XDISC bd /dev_hdd0/PS3ISO/a b.iso", "did not take")
+        self.assertEqual(f.sendcmd("XDISC ask"), "200 none")
 
     def test_a_menu_that_takes_its_time(self):
         """The menu calls back after we gave up waiting: until then nothing new, and the helper stays where it is."""

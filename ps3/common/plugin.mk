@@ -19,7 +19,7 @@ SPRX_FLAGS := --pad
 
 .DEFAULT_GOAL := all
 all: $(TARGET).sprx
-build/%.o: source/%.c $(wildcard ../common/*.h)
+build/%.o: source/%.c $(wildcard ../common/*.h source/*.h)
 	@mkdir -p build
 	$(CC) $(CFLAGS) -c $< -o $@
 build/%.o: source/%.S

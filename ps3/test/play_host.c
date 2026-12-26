@@ -37,6 +37,7 @@ int fake_bind(int s, const struct sockaddr *a, socklen_t n)
 	return r;
 }
 
+u32 vshmain_get_running_mode(void) { return VSH_RUNNING_XMB; }
 void vshNotify(const char *text) { (void)text; }
 
 /* A game starts: $FAKE_ROOT/game_plugin is there first, and $FAKE_ROOT/taken when it has the video memory. */

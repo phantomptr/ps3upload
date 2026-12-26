@@ -143,13 +143,19 @@ static inline void vshPluginThreadStop(vsh_plugin_thread *t) { t->stop = 1; pthr
 #ifndef __APPLE__
 #define sin_len sin_zero[0]
 #endif
-static inline u32 vshmain_get_running_mode(void) { return VSH_RUNNING_XMB; }
+#define VSH_RUNNING_GAME 1
+u32 vshmain_get_running_mode(void);
+/* The PS3's kernel reads lists of 32-bit addresses; here they are numbers of a table. */
+u32 shim_narrow(const void *p);
+const char *shim_wide(u32 n);
+#define NARROW(p) shim_narrow(p)
 void vshNotify(const char *text);
 u32 paf_view_find(const char *name);
 u32 paf_plugin_get_interface(u32 plugin, u32 id);
 
 #define lv2syscall3(n, a, b, c) u64 p1 = fake_syscall(n, a, b, c, 0, 0)
 #define lv2syscall4(n, a, b, c, d) u64 p1 = fake_syscall(n, a, b, c, d, 0)
+#define lv2syscall1(n, a) u64 p1 = fake_syscall(n, a, 0, 0, 0, 0)
 #define lv2syscall2(n, a, b) u64 p1 = fake_syscall(n, a, b, 0, 0, 0)
 #define lv2syscall5(n, a, b, c, d, e) u64 p1 = fake_syscall(n, a, b, c, d, e)
 #define return_to_user_prog(type) return (type)p1

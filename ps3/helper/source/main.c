@@ -13,7 +13,9 @@
  * XBOOT on|off|ask (start the loader with the PS3), XFAN auto|60|65|70|75 (degrees), XINSTALL <package on the PS3>,
  * XLOADER (when the loader's file was renewed, the new one takes its place), XSUM <from> <length> <file> (what the drive
  * gives, added up: see sum.h), XSIZE <folder> (bytes, files and folders in it), XFROM <file> and then XCOPY <at> <length>
- * <new file> (a piece of it, from the PS3 to the PS3). The answer to STOR has the sum of what was written. */
+ * <new file> (a piece of it, from the PS3 to the PS3). The answer to STOR has the sum of what was written.
+ * XPART <n>: the next RETR sends at most so much. XGAME ask|close|disc|start <folder> and XDISC ask|out|<kind> <image>:
+ * see games.h. */
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -34,12 +36,13 @@
 #include "accept.h"
 #include "boot.h"
 #include "cobra.h"
+#include "disc.h"
 #include "menu.h"
 #include "same.h"
 #include "sum.h"
 
 #ifndef VERSION /* the tests build an old one */
-#define VERSION "0.0.10"
+#define VERSION "0.0.11"
 #endif
 
 SYS_MODULE_INFO(ps3upload_helper, 0, 0, 1);
@@ -68,7 +71,7 @@ typedef struct {
 	volatile s32 busy;        /* 0 free, 1 in use, 2 ended and not joined yet */
 	s32 control, passive, data;
 	u32 peer;                 /* only this computer may open the data connection */
-	u64 rest;
+	u64 rest, most;           /* of the next transfer: where it starts; how much, 0 is all */
 	int in, renaming;
 	char line[LINE_SIZE], cwd[PATH_SIZE], path[PATH_SIZE], from[PATH_SIZE], reply[LINE_SIZE + 64];
 	char source[PATH_SIZE];   /* of XCOPY */
@@ -382,10 +385,10 @@ static void do_stor(session *c)
 
 static void do_retr(session *c)
 {
-	u64 at = c->rest, pos, n;
+	u64 at = c->rest, left = c->most ? c->most : ~0ull, pos, n;
 	s32 fd, r;
 
-	c->rest = 0;
+	c->rest = c->most = 0;
 	r = is_dir(c->path) ? -1 : sysLv2FsOpen(c->path, SYS_O_RDONLY, &fd, 0, NULL, 0);
 	if (r != 0) {
 		say(c, "550 This file cannot be read (0x%08x)", (u32)r);
@@ -397,9 +400,9 @@ static void do_retr(session *c)
 		return;
 	}
 	say(c, "150 Here it comes");
-	for (;;) {
+	for (r = 0; left > 0; left -= n) {
 		n = 0;
-		r = sysLv2FsRead(fd, c->block, DATA_SIZE, &n);
+		r = sysLv2FsRead(fd, c->block, left < DATA_SIZE ? left : DATA_SIZE, &n);
 		if (r != 0 || n == 0)
 			break;
 		if (send_all(c, c->data, c->block, n) != 0) {
@@ -893,6 +896,8 @@ static void change_end(void)
 	__sync_lock_release(&changing);
 }
 
+#include "games.h"
+
 /* The loader's file was renewed: the new one takes the place of the one that runs, now, in a quiet menu, and not
  * while the menu is busy with opening our app. */
 static void do_loader(session *c)
@@ -1006,6 +1011,18 @@ static int command(session *c)
 		change_begin();
 		do_loader(c);
 		change_end();
+	} else if (IS("XPART")) {
+		c->most = take_number(&rest);
+		say(c, "200 OK");
+	} else if (IS("XGAME") || IS("XDISC")) {
+		int disc = IS("XDISC");
+
+		change_begin();
+		if (disc)
+			do_disc(c, rest);
+		else
+			do_game(c, rest);
+		change_end();
 	} else if (IS("XBOOT")) {
 		do_boot(c, rest);
 	} else if (IS("XSUM") || IS("XCOPY")) {
@@ -1078,9 +1095,9 @@ static int command(session *c)
 		say(c, "500 What?");
 #undef IS
 	/* A data connection serves one transfer. */
-	if (strcasecmp(word, "PASV") && strcasecmp(word, "REST") && strcasecmp(word, "TYPE") && strcasecmp(word, "NOOP")) {
+	if (strcasecmp(word, "PASV") && strcasecmp(word, "REST") && strcasecmp(word, "XPART") && strcasecmp(word, "TYPE") && strcasecmp(word, "NOOP")) {
 		close_socket(&c->data);
-		c->rest = 0;
+		c->rest = c->most = 0;
 	}
 	return 1;
 }
