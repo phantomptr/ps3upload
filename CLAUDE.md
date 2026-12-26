@@ -9,13 +9,14 @@ want PS3Upload to rely on them.
   `ps3upload-engine` (transfer queue, HTTP API on 127.0.0.1:**19510**, serves the page),
   `ps3upload-fake` (a pretend PS3 for tests and `make demo`).
 - `client/`: React + Vite + Tailwind; `src-tauri/` is the desktop shell, with the engine inside it.
-  It is its own Cargo workspace. All words are in `client/src/strings.ts`.
+  It is its own Cargo workspace. All words are in `client/src/strings.ts` (English),
+  and in `client/src/locales/*.json` in 20 more languages: a new or changed text goes into all of them (`language.test.ts`).
 - The look is PS4Upload's and PS5Upload's, as close as possible (owner, 2026-12-24): `index.css` takes their tokens and
   panels as they are, `nav.ts` their screens' names, icons and order. Logos: `scripts/brand-assets.py`.
 - `ps3/`: our programs for the PS3 (SDK: `scripts/install-ps3-sdk.sh`; `make -C ps3` builds all into
   `ps3/dist`, and the engine takes the helper from there when it is built). `setup` is the app that
   starts the `loader`; `helper` serves files, status, messages and power, in the FTP that
-  `ps3upload-core/src/ftp.rs` speaks. `play` (9142) is the controller, sent when it is wanted. `make -C ps3 test` runs the real source of both on this
+  `ps3upload-core/src/ftp.rs` speaks. `play` (9142) is the controller, sent when it is wanted. The helper also adds up, copies and measures on the PS3 (`XSUM`, `XCOPY`, `XSIZE`: `copy.rs`, `common/sum.h`). `make -C ps3 test` runs the real source of both on this
   computer. Read `docs/LOADERS.md` first.
 - Never connect to 9021 to look for a PS3: other consoles' loaders take any connection as something
   to run. The loader says who it is on 9141.

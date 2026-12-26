@@ -1,5 +1,6 @@
-/** Every word the app shows, in one place so that it can be translated later. */
-const en = {
+/** Every word the app shows, in English. The other languages are in locales/, one file each, with the same keys
+ *  (language.ts loads them; language.test.ts looks after them). */
+export const en = {
   nav_label: "Screens",
   nav_home: "Home",
   nav_play: "Play",
@@ -50,6 +51,9 @@ const en = {
   offline_short: "No answer",
   needs_helper: "Needs the helper",
   temperatures: "Temperatures",
+  language_title: "Language",
+  language_system: "Same as this device",
+  language_note: "What the PS3 and the engine answer stays in English.",
   theme_title: "Appearance",
   theme_system: "Same as this device",
   theme_light: "Light",
@@ -67,7 +71,7 @@ const en = {
   connection_about: "The PS3s PS3Upload knows, and how to reach them.",
   connection_all: "Your PS3s",
   activity_about: "What is being sent and copied, and what is done.",
-  settings_about: "How PS3Upload looks on this device.",
+  settings_about: "How PS3Upload looks on this device, and its language.",
   report_about: "Tell us what went wrong, with what helps to find it.",
   report_where: "Report it on GitHub",
   more_about: "Every screen of the app.",
@@ -307,9 +311,9 @@ const en = {
     "This writes one Remote Play place in the PS3's settings file and restarts the PS3 at once. The running game, transfers, and unsaved work will close. Continue only while you are at the PS3.",
   pair_yes: "Pair and restart",
   pair_restarted:
-    "Paired. The PS3 is restarting. When it returns, open PS3Upload on the PS3 again unless it already starts with the PS3, then choose Use Remote Play here.",
+    "Paired. The PS3 is restarting. When it returns, open PS3Upload on the PS3 again unless it already starts with the PS3, then choose Remote Play here.",
   pair_restart_manual:
-    "Paired, but PS3Upload could not restart the PS3. Restart it now, then open PS3Upload on the PS3 again unless it already starts with it, then choose Use Remote Play here.",
+    "Paired, but PS3Upload could not restart the PS3. Restart it now, then open PS3Upload on the PS3 again unless it already starts with it, then choose Remote Play here.",
   play_stop: "Stop",
   play_connecting: "Connecting to the PS3...",
   play_on: "You control the PS3 now.",
@@ -421,6 +425,20 @@ const en = {
 
 export type Key = keyof typeof en;
 
+export type Words = Record<Key, string>;
+
+let words: Partial<Words> = en;
+let rightToLeft = false;
+/** Before anything is drawn. */
+export function speak(next: Partial<Words>, rtl: boolean) {
+  words = next;
+  rightToLeft = rtl;
+}
+
 export function t(key: Key, values: Record<string, string | number> = {}): string {
-  return en[key].replace(/\{(\w+)\}/g, (all, name: string) => String(values[name] ?? all));
+  return (words[key] ?? en[key]).replace(/\{(\w+)\}/g, (all, name: string) => {
+    const value = String(values[name] ?? all);
+    // A path or a number inside Arabic keeps its own direction: "/dev_hdd0", not "dev_hdd0/".
+    return rightToLeft ? `${/^[ -~]/.test(value) ? "\u2066" : "\u2068"}${value}\u2069` : value;
+  });
 }

@@ -163,7 +163,7 @@ as it was, or the saved original is written back over it (the file is never empt
   credentials live in `xRegistry.sys`. PS3Upload's engine therefore generates fresh device
   credentials and the console plugin writes them on the PS3. The engine keeps no copy of them on the
   computer. After the restart, the owner opens PS3Upload on the PS3 again if it does not start with
-  the PS3, then opens **Network > Remote Play** before choosing **Use Remote Play** in the app.
+  the PS3, then opens **Network > Remote Play** before choosing **Remote Play** in the app.
 - Others did this by hand on a PS3 with custom firmware, and then had picture, sound and controls
   (https://github.com/jamiejones85/ps3-remote-play, 2026-12). They wrote the whole file, with a name for the device, and `keyType` 0; ours writes the same values. The read path, including the real console's zero-length empty fields,
   was tested on the owner's CECH-2501A; the plugin writes were tested on this computer against its real
@@ -174,7 +174,7 @@ as it was, or the saved original is written back over it (the file is never empt
   80010235: never only look whether that port is open. Games in Remote Play were not tried.
 - PS3Upload opens **Network > Remote Play** itself (plugin: `REMOTE open|close|ask`): it tells the menu's
   explore_plugin to go to `seg_premo` and open it, only in a quiet menu, and closes it with Circle when it was the one
-  that opened it. Seen on that PS3: open in 1.4 s, closed in 1.5 s, a picture 5 s after the press on **Use Remote
+  that opened it. Seen on that PS3: open in 1.4 s, closed in 1.5 s, a picture 5 s after the press on **Remote
   Play** (13 s right after a close: the menu needs its time). Just opened, the PS3 refuses with 80029841 until it
   hears searches; the engine tries again.
 - `SLOTS` only looks. `free` includes the zero-length fields real consoles use for unused places.

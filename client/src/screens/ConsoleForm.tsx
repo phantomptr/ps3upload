@@ -60,7 +60,7 @@ export function ConsoleForm({
                   <button
                     type="button"
                     aria-pressed={host === f.host}
-                    className="card flex w-full items-center justify-between px-4 py-3 text-left hover:bg-(--float) aria-pressed:border-(--accent)!"
+                    className="card flex w-full items-center justify-between px-4 py-3 text-start hover:bg-(--float) aria-pressed:border-(--accent)!"
                     onClick={() => setHost(f.host)}
                   >
                     <span className="font-medium">{f.host}</span>

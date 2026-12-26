@@ -33,6 +33,8 @@ the phone apps with a real PS3.**
 - Search with ⌘K or Ctrl K, a bell that keeps what was done or went wrong, and your games with large pictures.
 - On a computer PS3Upload updates itself when you press the button in Help.
 - PS3Upload can start with the PS3, and turns that off by itself when a start goes wrong.
+- In 21 languages, as set on your device or in Settings. What the PS3 and the engine answer is in English. No native
+  speaker has checked the translations yet: tell us what reads wrong.
 - Runs on Windows, macOS, Linux (also on ARM), Android, iPhone and iPad, and in a browser from a home server (Docker).
 - On a phone, other apps cannot reach your PS3 through PS3Upload.
 - Works with custom firmware (Cobra) and PS3HEN. webMAN MOD is not needed.

@@ -139,7 +139,7 @@ export function Home({
             className="card mt-4 flex min-h-11 items-center justify-between rounded-full! px-5 font-medium hover:bg-(--float)"
           >
             {t("home_manage")}
-            <ArrowRight size={16} aria-hidden className="text-(--muted)" />
+            <ArrowRight size={16} aria-hidden className="text-(--muted) rtl:rotate-180" />
           </a>
 
           <h3 className={`${HEADING} mt-5`}>{t("home_status")}</h3>
@@ -197,7 +197,7 @@ function Sensor(p: { label: string; value: number | null; unit: string; hot?: nu
     <div className="rounded-2xl bg-(--card) px-2.5 py-2">
       <div className="truncate text-[0.625rem] tracking-wide text-(--muted) uppercase">{p.label}</div>
       <div className={`mt-0.5 text-base font-semibold ${hot ? "text-(--bad)" : ""}`}>
-        {p.value === null ? "–" : `${p.value} ${p.unit}`}
+        <bdi>{p.value === null ? "–" : `${p.value} ${p.unit}`}</bdi>
       </div>
     </div>
   );
@@ -213,7 +213,7 @@ function Tile(p: { to: Screen; icon: LucideIcon; label: string; blocked: string 
       <span className="min-w-0 max-w-full">
         <span className="flex items-center gap-1 text-[0.9375rem] leading-tight font-medium tracking-[-0.01em]">
           {p.label}
-          {!p.blocked && <ChevronRight size={15} aria-hidden className="shrink-0 text-(--muted)" />}
+          {!p.blocked && <ChevronRight size={15} aria-hidden className="shrink-0 text-(--muted) rtl:rotate-180" />}
         </span>
         <span className="mt-0.5 block truncate text-[0.6875rem] text-(--muted)">
           {p.blocked ?? t("ready")}

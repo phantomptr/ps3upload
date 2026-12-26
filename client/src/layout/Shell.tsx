@@ -325,10 +325,10 @@ function TopRow(p: ShellProps & { onSearch: () => void }) {
     <div className="hidden min-w-0 items-center gap-3 px-6 pt-4 md:flex">
       <div className="card flex shrink-0 rounded-full! p-1">
         <button type="button" aria-label={t("back")} title={t("back")} className={step} onClick={() => history.back()}>
-          <ChevronLeft size={17} aria-hidden />
+          <ChevronLeft size={17} aria-hidden className="rtl:rotate-180" />
         </button>
         <button type="button" aria-label={t("forward")} title={t("forward")} className={step} onClick={() => history.forward()}>
-          <ChevronRight size={17} aria-hidden />
+          <ChevronRight size={17} aria-hidden className="rtl:rotate-180" />
         </button>
       </div>
       {/* One PS3 is in the sidebar already. */}
@@ -342,7 +342,7 @@ function TopRow(p: ShellProps & { onSearch: () => void }) {
         >
           <Search size={17} aria-hidden />
           <span className="hidden flex-1 text-start lg:block">{t("search")}</span>
-          <kbd className="hidden rounded-full border border-(--color-border-strong) px-2 font-mono text-[0.6875rem] lg:block">
+          <kbd dir="ltr" className="hidden rounded-full border border-(--color-border-strong) px-2 font-mono text-[0.6875rem] lg:block">
             {isMac ? "⌘K" : "Ctrl K"}
           </kbd>
         </button>

@@ -1,7 +1,8 @@
-import { Bug, CircleHelp, Download, Palette, Plug, RefreshCw, Settings as Gear, ShieldAlert } from "lucide-react";
+import { Bug, CircleHelp, Download, Languages, Palette, Plug, RefreshCw, Settings as Gear, ShieldAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, type Update } from "../api";
 import { place } from "../format";
+import { chooseLanguage, chosenLanguage, type Language, LANGUAGES } from "../language";
 import { FIXED, href, SCREENS, SECTIONS } from "../nav";
 import { t } from "../strings";
 import { type Theme, THEMES } from "../theme";
@@ -51,21 +52,39 @@ export function BugReport() {
 export function Settings({ theme, onTheme }: { theme: Theme; onTheme: (theme: Theme) => void }) {
   return (
     <Page icon={Gear} title={t("nav_settings")} about={t("settings_about")}>
-      <Card icon={Palette} title={t("theme_title")}>
-        <div role="group" aria-label={t("theme_title")} className="flex flex-wrap gap-2">
-          {THEMES.map((one) => (
-            <button
-              key={one}
-              type="button"
-              aria-pressed={theme === one}
-              onClick={() => onTheme(one)}
-              className="min-h-9 rounded-full border border-(--color-border-strong) px-4 hover:bg-(--hover) aria-pressed:border-transparent aria-pressed:bg-(--pill) aria-pressed:font-semibold"
-            >
-              {t(`theme_${one}`)}
-            </button>
-          ))}
-        </div>
-      </Card>
+      <div className="flex flex-col gap-5">
+        <Card icon={Languages} title={t("language_title")}>
+          <select
+            className="field max-w-72"
+            aria-label={t("language_title")}
+            value={chosenLanguage() ?? ""}
+            onChange={(e) => chooseLanguage((e.target.value || null) as Language | null)}
+          >
+            <option value="">{t("language_system")}</option>
+            {LANGUAGES.map(([code, name]) => (
+              <option key={code} value={code} lang={code}>
+                {name}
+              </option>
+            ))}
+          </select>
+          <p className="mt-2 text-xs text-(--muted)">{t("language_note")}</p>
+        </Card>
+        <Card icon={Palette} title={t("theme_title")}>
+          <div role="group" aria-label={t("theme_title")} className="flex flex-wrap gap-2">
+            {THEMES.map((one) => (
+              <button
+                key={one}
+                type="button"
+                aria-pressed={theme === one}
+                onClick={() => onTheme(one)}
+                className="min-h-9 rounded-full border border-(--color-border-strong) px-4 hover:bg-(--hover) aria-pressed:border-transparent aria-pressed:bg-(--pill) aria-pressed:font-semibold"
+              >
+                {t(`theme_${one}`)}
+              </button>
+            ))}
+          </div>
+        </Card>
+      </div>
     </Page>
   );
 }

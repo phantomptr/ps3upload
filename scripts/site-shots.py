@@ -23,12 +23,12 @@ OUT = ROOT / "site/assets/shots"
 sys.path.insert(0, str(ROOT / "tests"))
 import pretend_play as pretend  # noqa: E402
 
-# title, ID, version, picture, where its top edge is
-GAMES = [("Neon Drift", "NPUB90001", "01.02", "PPSA90001", 40), ("Copper Canyon", "NPUB90002", "01.00", "PPSA90011", 20),
-         ("Skyward Isles", "NPEB90003", "01.10", "PPSA90002", 30), ("Clockwork Garden", "BLUS90004", "01.03", "PPSA90009", 40),
-         ("Frostline", "NPUB90005", "02.00", "PPSA90006", 40), ("Pocket Galaxy", "NPUB90006", "01.00", "PPSA90005", 50),
-         ("Midnight Tram", "NPEB90007", "01.05", "CUSA90014", 40), ("Ember Knights", "BLES90008", "01.01", "CUSA90007", 40),
-         ("Kite Season", "NPUB90009", "01.00", "PPSA90012", 40)]
+# title, ID, version, picture, where its top edge is, MB
+GAMES = [("Neon Drift", "NPUB90001", "01.02", "PPSA90001", 40, 3480), ("Copper Canyon", "NPUB90002", "01.00", "PPSA90011", 20, 1210),
+         ("Skyward Isles", "NPEB90003", "01.10", "PPSA90002", 30, 6920), ("Clockwork Garden", "BLUS90004", "01.03", "PPSA90009", 40, 14300),
+         ("Frostline", "NPUB90005", "02.00", "PPSA90006", 40, 8650), ("Pocket Galaxy", "NPUB90006", "01.00", "PPSA90005", 50, 740),
+         ("Midnight Tram", "NPEB90007", "01.05", "CUSA90014", 40, 2170), ("Ember Knights", "BLES90008", "01.01", "CUSA90007", 40, 11800),
+         ("Kite Season", "NPUB90009", "01.00", "PPSA90012", 40, 960)]
 SAVES = [("Clockwork Garden", "BLUS90004", "The greenhouse", "Chapter 4", 3), ("Frostline", "NPUB90005", "Base camp", "Day 12", 4),
          ("Ember Knights", "BLES90008", "Castle gate", "Level 18", 7), ("Pocket Galaxy", "NPUB90006", "Third moon", "61 %", 5)]
 
@@ -49,16 +49,18 @@ def picture(art, top, to):
 
 
 def fill(drive):
-    for title, name, version, art, top in GAMES:
+    for title, name, version, art, top, size in GAMES:
         d = drive / "game" / name
         (d / "USRDIR").mkdir(parents=True)
+        with open(d / "USRDIR/data", "wb") as f:
+            f.truncate(size << 20)  # takes no room here
         (d / "PARAM.SFO").write_bytes(sfo(APP_VER=version, CATEGORY="HG", TITLE=title, TITLE_ID=name))
         picture(art, top, d / "ICON0.PNG")
     for title, name, sub, detail, n in SAVES:
         d = drive / "home/00000001/savedata" / f"{name}-SAVE{n}"
         d.mkdir(parents=True)
         (d / "PARAM.SFO").write_bytes(sfo(CATEGORY="SD", TITLE=title, SUB_TITLE=sub, DETAIL=detail))
-        art, top = next((a, t) for _, g, _, a, t in GAMES if g == name)
+        art, top = next((a, t) for _, g, _, a, t, _ in GAMES if g == name)
         picture(art, top, d / "ICON0.PNG")
         (d / "DATA.BIN").write_bytes(b"\0" * (n << 18))
     for name in ("music", "packages", "photo", "video", "tmp"):

@@ -162,7 +162,7 @@ export function Games({
             ))}
           </div>
           <div className="ms-auto flex items-center gap-1">
-            {total > 0 && <span className="me-2 text-xs whitespace-nowrap text-(--muted) tabular-nums">{t("games_total", { size: size(total) })}</span>}
+            {total > 0 && <span className="me-2 text-xs whitespace-nowrap text-(--muted) tabular-nums max-sm:hidden">{t("games_total", { size: size(total) })}</span>}
             <select
               className="field me-1 w-auto! rounded-full! py-1!"
               aria-label={t("games_sort")}

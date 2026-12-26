@@ -320,7 +320,10 @@ export function Metric({ label, value, tone }: { label: string; value: ReactNode
   return (
     <div className="metric-row">
       <span className="text-(--muted)">{label}</span>
-      <span className={`min-w-0 truncate text-end font-medium ${tone ? TONE[tone] : ""}`}>{value}</span>
+      <span className={`min-w-0 truncate text-end font-medium ${tone ? TONE[tone] : ""}`}>
+        {/* "57 °C" also between Arabic words. */}
+        <bdi>{value}</bdi>
+      </span>
     </div>
   );
 }

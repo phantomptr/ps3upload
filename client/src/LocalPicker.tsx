@@ -125,7 +125,7 @@ export function LocalPicker({
         >
           <ArrowUp size={18} />
         </IconButton>
-        <span className="min-w-0 flex-1 truncate text-(--muted)" title={folder?.path}>
+        <span dir="ltr" className="min-w-0 flex-1 truncate text-start text-(--muted)" title={folder?.path}>
           {folder && place(folder.path)}
         </span>
       </div>
@@ -136,14 +136,14 @@ export function LocalPicker({
               <input
                 type="checkbox"
                 aria-label={entry.name}
-                className="ml-3 size-4 accent-(--color-accent-solid)"
+                className="ms-3 size-4 accent-(--color-accent-solid)"
                 checked={chosen.some((c) => c.path === entry.path)}
                 onChange={() => toggle(entry)}
               />
             )}
             <button
               type="button"
-              className="flex min-h-9 min-w-0 flex-1 items-center gap-2 px-3 text-left"
+              className="flex min-h-9 min-w-0 flex-1 items-center gap-2 px-3 text-start"
               onClick={() => (entry.dir ? void open(entry.path) : toggle(entry))}
             >
               {entry.dir ? (

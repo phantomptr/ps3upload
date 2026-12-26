@@ -314,7 +314,7 @@ export function Play({ console }: { console: Console }) {
                 {KEY_NAMES.map(([key, button]) => (
                   <div key={key} className="contents">
                     <dt>
-                      <kbd className="rounded-md border border-(--color-border-strong) bg-(--color-surface-3) px-1.5 py-0.5 font-mono text-[0.6875rem]">
+                      <kbd dir="ltr" className="rounded-md border border-(--color-border-strong) bg-(--color-surface-3) px-1.5 py-0.5 font-mono text-[0.6875rem]">
                         {key}
                       </kbd>
                     </dt>

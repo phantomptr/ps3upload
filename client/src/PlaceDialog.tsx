@@ -78,7 +78,7 @@ export function PlaceDialog({
         >
           <ArrowUp size={18} />
         </IconButton>
-        <span className="min-w-0 flex-1 truncate text-(--muted)" title={path}>
+        <span dir={path === "/" ? undefined : "ltr"} className="min-w-0 flex-1 truncate text-(--muted)" title={path}>
           {path === "/" ? t("copy_open") : path}
         </span>
         {folder?.can_add && (

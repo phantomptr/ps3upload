@@ -148,7 +148,7 @@ export function Files({
           <Crumb label={t("drives")} last={parts.length === 0} onClick={() => onPath("/")} />
           {parts.map((part, i) => (
             <span key={i} className="flex min-w-0 items-center">
-              <ChevronRight size={16} className="shrink-0 text-(--muted)" aria-hidden />
+              <ChevronRight size={16} className="shrink-0 text-(--muted) rtl:rotate-180" aria-hidden />
               <Crumb
                 label={part}
                 last={i === parts.length - 1}
@@ -192,7 +192,7 @@ export function Files({
             return (
               <li
                 key={entry.name}
-                className={`card flex items-center gap-1 pr-2 hover:bg-(--float) ${chosen.has(entry.name) ? "border-(--color-accent)/60!" : ""}`}
+                className={`card flex items-center gap-1 pe-2 hover:bg-(--float) ${chosen.has(entry.name) ? "border-(--color-accent)/60!" : ""}`}
               >
                 {path !== "/" && (
                   <label className="grid min-h-12 w-10 shrink-0 cursor-pointer place-items-center ps-2">
@@ -208,7 +208,7 @@ export function Files({
                 {entry.dir ? (
                   <button
                     type="button"
-                    className="flex min-h-12 min-w-0 flex-1 items-center gap-3 px-2 text-left"
+                    className="flex min-h-12 min-w-0 flex-1 items-center gap-3 px-2 text-start"
                     onClick={() => onPath(full)}
                   >
                     <Info entry={entry} root={path === "/"} measured={measured[entry.name]} />
@@ -388,7 +388,7 @@ function Info({ entry, root, measured }: { entry: RemoteEntry; root: boolean; me
       <span className="hidden text-xs text-(--muted) tabular-nums sm:inline">
         {!root && stamp(entry.modified)}
       </span>
-      <span className="w-20 shrink-0 text-right text-xs text-(--muted) tabular-nums">
+      <span className="w-20 shrink-0 text-end text-xs text-(--muted) tabular-nums">
         {root
           ? entry.size > 0 && t("free", { size: size(entry.size) })
           : entry.dir
