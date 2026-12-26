@@ -27,7 +27,7 @@ sys.path.insert(0, os.environ.get("TESTBED", str(ROOT.parent / "console-testbed"
 try:
     from consoles import ps3_menu  # noqa: E402
 except ImportError:
-    sys.exit("This console-testbed has no PS3 menu yet: take its branch ps3-menu, or name one that has it with TESTBED")
+    sys.exit("This console-testbed is older than its PS3 menu (2026-12-26): git pull there")
 
 ENGINE = os.environ.get("ENGINE", str(ROOT / "engine/target/debug/ps3upload-engine"))
 MB = 1 << 20
