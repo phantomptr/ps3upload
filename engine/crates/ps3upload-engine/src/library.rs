@@ -14,7 +14,7 @@ const HOME: &str = "/dev_hdd0/home";
 pub const SFO: u64 = 64 * 1024;
 const PICTURE: u64 = 4 << 20;
 /// Where a save goes that a backup takes the place of.
-const ASIDE: &str = "/dev_hdd0/tmp/ps3upload/saves";
+pub const ASIDE: &str = "/dev_hdd0/tmp/ps3upload/saves";
 /// Where a backup is collected before it takes the place of the save.
 pub const RESTORING: &str = "/dev_hdd0/tmp/ps3upload/restore";
 
@@ -125,8 +125,14 @@ pub async fn saves(ftp: &mut Ftp) -> Result<(Vec<String>, Vec<Save>), FtpError> 
 }
 
 /// The picture of a game or save: `folder` is one of the paths above.
-pub async fn picture(ftp: &mut Ftp, folder: &str) -> Result<Option<Vec<u8>>, FtpError> {
-    let picture = small(ftp, &paths::join(folder, "ICON0.PNG"), PICTURE).await?;
+pub async fn picture(
+    ftp: &mut Ftp,
+    folder: &str,
+    large: bool,
+) -> Result<Option<Vec<u8>>, FtpError> {
+    let file = if large { "PIC1.PNG" } else { "ICON0.PNG" };
+    let picture =
+        small(ftp, &paths::join(folder, file), if large { 16 << 20 } else { PICTURE }).await?;
     Ok(picture.filter(|p| p.starts_with(b"\x89PNG\r\n\x1a\n")))
 }
 

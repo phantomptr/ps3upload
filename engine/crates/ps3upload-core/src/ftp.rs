@@ -144,9 +144,18 @@ impl Ftp {
 
     /// Our helper adds up what is on the PS3, copies there and measures folders since 0.0.8.
     pub fn can_sum(&self) -> bool {
-        let version = self.helper().unwrap_or_default();
-        let numbers: Vec<u32> = version.split('.').filter_map(|n| n.parse().ok()).collect();
-        numbers.len() == 3 && numbers >= vec![0, 0, 8]
+        self.is_since(8)
+    }
+
+    /// Since 0.0.11 it starts and closes games, loads disc images and sends parts of files.
+    pub fn can_play(&self) -> bool {
+        self.is_since(11)
+    }
+
+    fn is_since(&self, version: u32) -> bool {
+        let text = self.helper().unwrap_or_default();
+        let numbers: Vec<u32> = text.split('.').filter_map(|n| n.parse().ok()).collect();
+        numbers.len() == 3 && numbers >= vec![0, 0, version]
     }
 
     /// The sum ([`sum`]) of a part of a file, as the PS3 reads it from its drive.
@@ -328,6 +337,31 @@ impl Ftp {
     pub async fn retrieve(&mut self, path: &str, offset: u64) -> Result<Download<'_>> {
         let data = self.transfer("RETR", path, offset).await?;
         Ok(Download { ftp: self, data })
+    }
+
+    /// `length` bytes of a file from `offset` on, or what there is of them. Only our helper can do that.
+    pub async fn part(&mut self, path: &str, offset: u64, length: usize) -> Result<Vec<u8>> {
+        let mut all = Vec::with_capacity(length);
+        if length == 0 {
+            return Ok(all);
+        }
+        self.command(&format!("XPART {length}")).await?.ok(&[200])?;
+        let mut down = self.retrieve(path, offset).await?;
+        let mut block = vec![0u8; 64 * 1024];
+        loop {
+            match down.read(&mut block).await? {
+                0 => break,
+                n => all.extend_from_slice(&block[..n]),
+            }
+        }
+        down.finish().await?;
+        all.truncate(length);
+        Ok(all)
+    }
+
+    /// Like [`Ftp::ask`], for what may take the PS3 a while: starting a game, looking at a disc.
+    pub async fn ask_slowly(&mut self, line: &str) -> Result<String> {
+        self.ask_within(line, FINISH).await
     }
 
     async fn transfer(&mut self, verb: &str, path: &str, offset: u64) -> Result<TcpStream> {

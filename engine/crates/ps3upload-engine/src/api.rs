@@ -31,7 +31,7 @@ use crate::play;
 use crate::store::{ftp_port, helper_port, http_port, loader_port, Console, Consoles};
 use crate::transfer::{address, connect};
 use crate::walk;
-use crate::{inbox, library, log, mcp, report, update};
+use crate::{discs, games, inbox, library, log, mcp, report, update};
 
 #[derive(Clone)]
 struct App {
@@ -119,6 +119,12 @@ pub fn router(consoles: Arc<Consoles>, queue: Arc<Queue>, access: Access) -> Rou
         .route("/consoles/{id}/run", post(run_plugin))
         .route("/consoles/{id}/fan", post(fan))
         .route("/consoles/{id}/games", get(games))
+        .route("/consoles/{id}/game", get(game_details))
+        .route("/consoles/{id}/discs", get(discs_list))
+        .route("/consoles/{id}/disc", get(disc_look).post(disc_load))
+        .route("/consoles/{id}/start", post(game_start))
+        .route("/consoles/{id}/close", post(game_close))
+        .route("/consoles/{id}/leftovers", get(leftovers).post(leftovers_remove))
         .route("/consoles/{id}/saves", get(saves))
         .route("/consoles/{id}/saves/restore", post(save_restore))
         .route("/consoles/{id}/picture", get(picture))
@@ -127,6 +133,7 @@ pub fn router(consoles: Arc<Consoles>, queue: Arc<Queue>, access: Access) -> Rou
         .route("/consoles/{id}/remote-play/pair", post(remote_pair))
         .route("/local", get(local))
         .route("/game-folders/inspect", post(game_folder_inspect))
+        .route("/disc-images/inspect", post(disc_inspect))
         .route(
             "/game-folders/package",
             get(game_package).post(game_package_start).delete(game_package_stop),
@@ -415,6 +422,9 @@ struct StatusView {
     can_install: bool,
     /// Whether PS3Upload starts with the PS3; `None` when that cannot be told or changed.
     starts_with_ps3: Option<bool>,
+    /// `None`: the helper is too old to say, or it is not there.
+    running: Option<games::Running>,
+    disc: Option<games::InDrive>,
 }
 
 async fn status(State(app): State<App>, Path(id): Path<String>) -> Api<StatusView> {
@@ -435,6 +445,13 @@ async fn status(State(app): State<App>, Path(id): Path<String>) -> Api<StatusVie
         let _ = helper::renew_loader(&c, &mut ftp).await;
         let sensors = parse_helper_info(&ftp.ask("XINFO").await?);
         let boot = ftp.ask("XBOOT ask").await;
+        let (mut running, mut disc) = (None, None);
+        if games::Busy::is(&id) {
+            running = Some(games::Running { state: "busy", ..Default::default() });
+        } else if ftp.can_play() {
+            running = games::running(&mut ftp).await.ok();
+            disc = games::in_drive(&mut ftp).await.ok();
+        }
         ftp.quit().await;
         return Ok(Json(StatusView {
             helper: Some(helper),
@@ -448,6 +465,8 @@ async fn status(State(app): State<App>, Path(id): Path<String>) -> Api<StatusVie
             web_commands: true,
             can_install: true,
             starts_with_ps3: boot.ok().map(|answer| answer == "on"),
+            running,
+            disc,
         }));
     }
     ftp.quit().await;
@@ -480,6 +499,8 @@ async fn status(State(app): State<App>, Path(id): Path<String>) -> Api<StatusVie
         web_commands,
         can_install: web_commands,
         starts_with_ps3: None,
+        running: None,
+        disc: None,
     }))
 }
 
@@ -865,24 +886,197 @@ async fn saves(State(app): State<App>, Path(id): Path<String>) -> Api<Value> {
     Ok(Json(json!({ "users": users, "saves": saves })))
 }
 
+#[derive(Deserialize)]
+struct PictureQuery {
+    path: Option<String>,
+    /// The one behind the menu, PIC1.PNG, in place of the small one.
+    #[serde(default)]
+    large: bool,
+    /// Of a disc image: what the list said about it.
+    size: Option<u64>,
+    at: Option<String>,
+}
+
 async fn picture(
     State(app): State<App>,
     Path(id): Path<String>,
-    Query(q): Query<PathQuery>,
+    Query(q): Query<PictureQuery>,
 ) -> Result<Response, ApiError> {
     let folder = paths::clean(q.path.as_deref().unwrap_or_default())?;
+    let headers =
+        [(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "private, max-age=86400")];
+    if discs::system_of(&folder).is_some() {
+        // It was taken out of the image when that was looked at.
+        let picture = discs::picture(&folder, q.size.unwrap_or(0), q.at.as_deref().unwrap_or(""));
+        return Ok(match picture {
+            Some(picture) => (headers, picture).into_response(),
+            None => StatusCode::NOT_FOUND.into_response(),
+        });
+    }
     if !library::has_picture(&folder) {
         return Err(bad("This is not a game or a save"));
     }
     let c = reach(&app, &id)?;
     let _turn = app.pictures.acquire().await.map_err(bad)?;
     let mut ftp = connect(&c).await?;
-    let picture = library::picture(&mut ftp, &folder).await?;
+    let picture = library::picture(&mut ftp, &folder, q.large).await?;
     ftp.quit().await;
     let Some(picture) = picture else { return Ok(StatusCode::NOT_FOUND.into_response()) };
-    let headers =
-        [(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "private, max-age=86400")];
     Ok((headers, picture).into_response())
+}
+
+// ---- games: starting, closing, discs, tidying up -----------------------------------------------
+
+const NEEDS_NEWER: &str = "This needs a newer PS3Upload on the PS3. Open it there, in the Game column, or restart the PS3 and open it again";
+
+/// Our helper, new enough to start games.
+async fn player(app: &App, id: &str) -> Result<Ftp, ApiError> {
+    let ftp = our_helper(&reach(app, id)?).await?.ok_or_else(|| bad(NEEDS_HELPER))?;
+    if !ftp.can_play() {
+        return Err(bad(NEEDS_NEWER));
+    }
+    Ok(ftp)
+}
+
+async fn game_details(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Query(q): Query<PathQuery>,
+) -> Api<games::Details> {
+    let path = paths::clean(&q.path.unwrap_or_default())?;
+    if paths::parent(&path) != library::GAMES {
+        return Err(bad("This is not a game"));
+    }
+    let mut ftp = connect(&reach(&app, &id)?).await?;
+    let details = games::details(&mut ftp, &path).await?;
+    ftp.quit().await;
+    details.map(Json).ok_or_else(|| {
+        ApiError(StatusCode::NOT_FOUND, "The PS3 has no information about this game".into())
+    })
+}
+
+async fn discs_list(State(app): State<App>, Path(id): Path<String>) -> Api<Vec<discs::Disc>> {
+    let mut ftp = connect(&reach(&app, &id)?).await?;
+    let list = discs::list(&mut ftp).await?;
+    ftp.quit().await;
+    Ok(Json(list))
+}
+
+/// What a disc image on the PS3 is. Read once, a few sectors of it, then kept.
+async fn disc_look(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Query(q): Query<PictureQuery>,
+) -> Api<ps3upload_core::iso::Info> {
+    let path = paths::clean(&q.path.unwrap_or_default())?;
+    if discs::system_of(&path).is_none() {
+        return Err(bad("This is not a disc image"));
+    }
+    let _turn = app.pictures.acquire().await.map_err(bad)?;
+    let mut ftp = player(&app, &id).await?;
+    let (size, at) = (q.size.unwrap_or(0), q.at.unwrap_or_default());
+    let info = discs::look_there(&mut ftp, &path, size, &at).await?;
+    ftp.quit().await;
+    Ok(Json(info))
+}
+
+#[derive(Deserialize)]
+struct MaybePath {
+    path: Option<String>,
+}
+
+/// Loads a disc image, or takes out the one that is loaded.
+async fn disc_load(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Json(input): Json<MaybePath>,
+) -> Api<Value> {
+    let _busy = games::Busy::begin(&id).map_err(bad)?;
+    let mut ftp = player(&app, &id).await?;
+    match input.path {
+        Some(path) => games::load_disc(&mut ftp, &paths::clean(&path)?).await.map_err(bad)?,
+        None => drop(ftp.ask_slowly("XDISC out").await?),
+    }
+    ftp.quit().await;
+    Ok(Json(json!({})))
+}
+
+/// Starts a game or a disc image; without a path the disc that is in the drive.
+async fn game_start(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Json(input): Json<MaybePath>,
+) -> Api<Value> {
+    let path = input.path.map(|p| paths::clean(&p)).transpose()?;
+    let _busy = games::Busy::begin(&id).map_err(bad)?;
+    let mut ftp = player(&app, &id).await?;
+    log::note("Starting a game");
+    games::start(&mut ftp, path.as_deref()).await.map_err(bad)?;
+    ftp.quit().await;
+    Ok(Json(json!({})))
+}
+
+/// Closes what runs, without saving.
+async fn game_close(State(app): State<App>, Path(id): Path<String>) -> Api<Value> {
+    let _busy = games::Busy::begin(&id).map_err(bad)?;
+    let mut ftp = player(&app, &id).await?;
+    log::note("Closing a game");
+    ftp.ask_slowly("XGAME close").await?;
+    ftp.quit().await;
+    Ok(Json(json!({})))
+}
+
+/// What a disc image on this computer is.
+async fn disc_inspect(Json(input): Json<OnePath>) -> Api<Value> {
+    let path = PathBuf::from(&input.path);
+    if !path.is_absolute() {
+        return Err(bad("This is not a full path"));
+    }
+    let info = discs::look_here(&path).await?.unwrap_or_default();
+    let size = std::fs::metadata(&path)?.len();
+    Ok(Json(json!({ "info": info, "size": size, "folder": info.system.folder() })))
+}
+
+async fn leftovers(State(app): State<App>, Path(id): Path<String>) -> Api<Vec<games::Leftover>> {
+    let mut ftp = connect(&reach(&app, &id)?).await?;
+    let mut found = games::leftovers(&mut ftp, &app.queue.needs(&id)).await?;
+    if ftp.can_sum() {
+        for item in found.iter_mut().filter(|i| i.size.is_none()) {
+            item.size = ftp.measure(&item.path).await.ok().map(|(bytes, ..)| bytes);
+        }
+    }
+    ftp.quit().await;
+    Ok(Json(found))
+}
+
+#[derive(Deserialize)]
+struct Paths {
+    paths: Vec<String>,
+}
+
+/// Deletes some of them. Looks again first: a transfer may need one by now.
+async fn leftovers_remove(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Json(input): Json<Paths>,
+) -> Api<Value> {
+    let mut ftp = connect(&reach(&app, &id)?).await?;
+    let there = games::leftovers(&mut ftp, &app.queue.needs(&id)).await?;
+    let mut removed = 0;
+    for path in &input.paths {
+        let path = paths::clean(path)?;
+        if !games::is_leftover(&path) || !there.iter().any(|l| l.path == path) {
+            return Err(bad(format!("This cannot be tidied up: {path}")));
+        }
+        if ftp.is_dir(&path).await? {
+            ftp.delete_dir(&path).await?;
+        } else {
+            ftp.delete_file(&path).await?;
+        }
+        removed += 1;
+    }
+    ftp.quit().await;
+    Ok(Json(json!({ "removed": removed })))
 }
 
 #[derive(Deserialize)]

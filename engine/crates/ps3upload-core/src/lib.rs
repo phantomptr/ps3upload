@@ -5,6 +5,7 @@
 pub mod disc;
 pub mod discover;
 pub mod ftp;
+pub mod iso;
 pub mod loader;
 pub mod paths;
 pub mod pkg;

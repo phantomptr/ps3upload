@@ -563,6 +563,23 @@ impl Queue {
         })
     }
 
+    /// What the transfers on the list still need on that PS3: their unfinished files and folders.
+    pub fn needs(&self, console: &str) -> Vec<String> {
+        let jobs: Vec<_> = self.jobs.lock().unwrap().values().cloned().collect();
+        let of = |j: &mut Job| {
+            let mine = j.console == console && needs_source(j.status);
+            let part = j.part.as_ref().map(|p| p.path.clone());
+            let all = part.into_iter().chain(j.leftovers.iter().cloned()).chain(j.own_folder());
+            let ends = [j.dest.clone(), j.source.clone()];
+            if mine {
+                all.chain(ends).collect()
+            } else {
+                Vec::new()
+            }
+        };
+        jobs.iter().flat_map(|h| h.edit(of)).collect()
+    }
+
     /// Takes a transfer that is over off the list.
     pub fn remove(&self, id: &str) -> Result<(), Refused> {
         let mut jobs = self.jobs.lock().unwrap();

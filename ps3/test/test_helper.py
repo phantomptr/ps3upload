@@ -16,6 +16,8 @@ import threading
 import time
 import unittest
 import urllib.error
+import urllib.parse
+import urllib.request
 
 HERE = pathlib.Path(__file__).resolve().parent
 VERSION = "0.0.11"
@@ -583,6 +585,7 @@ class Helper(unittest.TestCase):
             with socket.socket() as s:
                 s.bind(("127.0.0.1", 0))
                 ports.append(s.getsockname()[1])
+        self.api = f"http://127.0.0.1:{ports[1]}/api"
         got, runs = [], []
 
         def run(exe):
@@ -875,6 +878,76 @@ class Installs(Helper):
             self.assertFalse(size["whole"], size)
             (bad / odd).unlink()
         self.assertEqual((bad / "good").read_bytes(), b"1")
+
+    def test_games_and_discs_with_the_engine(self):
+        def sector(*parts):
+            return b"".join(parts).ljust(2048, b"\0")
+
+        def record(name, folder, at, size):
+            name = name if folder else name + b";1"
+            r = bytes([0, 0]) + struct.pack("<II", at, 0) + struct.pack("<II", size, 0) + bytes(7) + bytes([2 if folder else 0]) + bytes(6) + bytes([len(name)]) + name
+            r += bytes(len(r) % 2)
+            return bytes([len(r)]) + r[1:]
+        values = [(b"TITLE", b"A Disc Game"), (b"TITLE_ID", b"BLES11111")]
+        rows, keys, texts = b"", b"", b""
+        for k, v in values:
+            rows += struct.pack("<HHIII", len(keys), 0x204, len(v) + 1, len(v) + 1, len(texts))
+            keys, texts = keys + k + b"\0", texts + v + b"\0"
+        sfo = b"\0PSF" + struct.pack("<IIII", 0x101, 20 + len(rows), 20 + len(rows) + len(keys), len(values)) + rows + keys + texts
+        icon = b"\x89PNG\r\n\x1a\n" + os.urandom(3000)
+        dots = [record(b"\0", True, 20, 2048), record(b"\1", True, 20, 2048)]
+        disc = bytes(16 * 2048) + sector(b"\1CD001".ljust(156, b"\0"), dots[0]) + bytes(3 * 2048)
+        disc += sector(*dots, record(b"PS3_GAME", True, 21, 2048)) + sector(*dots, record(b"PARAM.SFO", False, 22, len(sfo)), record(b"ICON0.PNG", False, 23, len(icon)))
+        disc += sector(sfo) + icon.ljust(4096, b"\0") + bytes(100000)
+        (self.hdd("PS3ISO/sub")).mkdir(parents=True)
+        (self.hdd("PS3ISO/sub/My Game.iso")).write_bytes(disc)
+        (self.hdd("PSXISO")).mkdir()
+        (self.hdd("PSXISO/cd.bin")).write_bytes(bytes(9000))
+        (self.hdd("PSXISO/cd.cue")).write_text("FILE cd.bin BINARY\n TRACK 01 MODE2/2352\n INDEX 01 00:00:00\n TRACK 02 AUDIO\n INDEX 01 00:02:00\n")
+        at = f"/consoles/{self.c}"
+        discs = self.ask("GET", f"{at}/discs")
+        self.assertEqual([(d["name"], d["system"], d["size"], len(d["files"])) for d in discs], [("cd", "ps1", 9000, 2), ("My Game", "ps3", len(disc), 1)])
+        d = discs[1]
+        which = urllib.parse.urlencode({"path": d["path"], "size": d["size"], "at": d["modified"]})
+        info = self.ask("GET", f"{at}/disc?{which}")
+        self.assertEqual((info["system"], info["title"], info["id"], info["encrypted"]), ("ps3", "A Disc Game", "BLES11111", False))
+        with urllib.request.urlopen(f"{self.api}{at}/picture?{which}") as r:
+            self.assertEqual(r.read(), icon)
+        # Loaded and started; what the PS3 says about it; closed.
+        self.hdd("tmp/game").mkdir(parents=True, exist_ok=True)
+        threading.Timer(1.5, (self.hdd("tmp/game/ICON0.PNG")).touch).start()
+        self.assertEqual(self.ask("GET", f"{at}/status")["running"]["state"], "menu")
+        self.ask("POST", f"{at}/start", {"path": d["path"]})
+        (self.root / "game_plugin").touch()
+        status = self.ask("GET", f"{at}/status")
+        self.assertEqual((status["running"]["state"], status["disc"]), ("game", {"what": "ps3", "path": d["path"]}))
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            self.ask("POST", f"{at}/disc", {"path": None})
+        self.assertIn("not in its menu", e.exception.read().decode())
+        time.sleep(8.1)
+        self.assertEqual(self.ask("GET", f"{at}/status")["running"], {"state": "game", "id": "BLUS30000", "title": "A Game in two lines"})
+        self.ask("POST", f"{at}/close")
+        self.assertEqual(self.ask("GET", f"{at}/status")["running"]["state"], "menu")
+        self.ask("POST", f"{at}/disc", {"path": "/dev_hdd0/PSXISO/cd.bin"})
+        self.assertEqual(self.ask("GET", f"{at}/status")["disc"], {"what": "ps1", "path": "/dev_hdd0/PSXISO/cd.bin"})
+        self.ask("POST", f"{at}/disc", {"path": None})
+        self.assertEqual(self.ask("GET", f"{at}/status")["disc"], {"what": "none", "path": None})
+        # What may be tidied up, and nothing else.
+        self.hdd("packages/old.pkg").write_bytes(b"12345")
+        self.hdd("packages/x.iso.ps3up1-1").write_bytes(b"1")
+        self.hdd("packages/keep.txt").write_bytes(b"1")
+        self.hdd("vsh/game_pkg/80000009").mkdir(parents=True)
+        self.hdd("vsh/game_pkg/80000009/a").write_bytes(b"123")
+        self.hdd("vsh/game_pkg/7").mkdir()
+        found = {i["name"]: (i["kind"], i["size"]) for i in self.ask("GET", f"{at}/leftovers")}
+        self.assertEqual(found, {"old.pkg": ("package", 5), "x.iso.ps3up1-1": ("part", 1), "80000009": ("waiting", 3)})
+        for bad in ("/dev_hdd0/packages/keep.txt", "/dev_hdd0/vsh/game_pkg/7", "/dev_hdd0/game"):
+            with self.assertRaises(urllib.error.HTTPError) as e:
+                self.ask("POST", f"{at}/leftovers", {"paths": [bad]})
+            e.exception.close()
+        self.ask("POST", f"{at}/leftovers", {"paths": ["/dev_hdd0/packages/old.pkg", "/dev_hdd0/vsh/game_pkg/80000009"]})
+        self.assertEqual([i["name"] for i in self.ask("GET", f"{at}/leftovers")], ["x.iso.ps3up1-1"])
+        self.assertTrue(self.hdd("packages/keep.txt").exists() and self.hdd("vsh/game_pkg/7").exists())
 
     def test_run_a_plugin(self):
         mine = self.t / "mine.sprx"
