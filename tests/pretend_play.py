@@ -30,36 +30,12 @@ REST = [0, 0, 0, 128, 128, 128, 128]
 FILM = (ROOT / "client/src/fixtures/moving.m4v").read_bytes()
 
 
-class Large(RemotePlay):
-    """Gives the large picture to who asks for it, as a real PS3 did on 2026-12-27. The test bed does not know it yet."""
-
-    class Changed:
-        def __init__(self, s, change):
-            self.s, self.change = s, change
-
-        def sendall(self, data):
-            return self.s.sendall(self.change(bytes(data)))
-
-    def _session(self, s, head, who):
-        self.wish = (head.get("premo-video-codec-ability", "").split(",")[0], head.get("premo-video-resolution"))
-        if self.wish != ("M4HD", "720x480"):
-            return super()._session(s, head, who)
-        return super()._session(self.Changed(s, lambda b: b.replace(b"-Codec: AVC\r\nPREMO-Video-Resolution: 480x272", b"-Codec: M4HD\r\nPREMO-Video-Resolution: 720x480")), head, who)
-
-    def _stream(self, s, kind, now):
-        if kind == "video":  # another kind of packet; its number is after the length of the piece
-            s = self.Changed(s, lambda b: b.replace(b"\r\n\x80\xff", b"\r\n\x80\xfa", 1))
-        return super()._stream(s, kind, now)
-
-
 class Play(test_play.Whole):
     test_controller = test_picture = None  # those are in ps3/test
 
-    def play(self, devices=(ME,), console=RemotePlay, video=None, **settings):
+    def play(self, devices=(ME,), **settings):
         (self.root / "ps3/dev_flash2/etc/xRegistry.sys").write_bytes(settings_file(devices))
-        self.rp = console(list(devices), self.helper + 3, masks=MASKS, **settings)
-        self.rp.video = video or self.rp.video
-        self.rp.start()
+        self.rp = RemotePlay(list(devices), self.helper + 3, masks=MASKS, **settings).start()
         self.addCleanup(self.rp.stop)
         page = self.page(True)
         self.got, self.at = [], []
@@ -87,7 +63,7 @@ class Play(test_play.Whole):
         at = [m.start() for m in re.finditer(b"\0\0\1\xb6", FILM)]
         film = [FILM[a:b] for a, b in zip([0, *at[1:]], [*at[1:], None])]
         film = [p + bytes(-len(p) % 16) for p in film]  # as the PS3 fills them up
-        page = self.play(console=Large, video=film)
+        page = self.play(large=film)
         self.until(lambda: len(self.pictures((5, 6))) > 40)
         got = self.pictures((5, 6))
         self.assertEqual(self.rp.wish, ("M4HD", "720x480"))
@@ -101,7 +77,7 @@ class Play(test_play.Whole):
         return [x for x in self.got if isinstance(x, dict) and x["type"] == kind]
 
     def test_stays_clean(self):
-        page = self.play(damaged_after_s=20.5)
+        page = self.play(damaged_after_s=20.5, has_large=False)  # the small picture: the engine itself knows when
         time.sleep(46)
         page.close()
         self.until(lambda: self.rp.log[-1] == "good-bye")
@@ -121,7 +97,7 @@ class Play(test_play.Whole):
         """The large picture: at once when the page says it is damaged, else in a quiet moment after 21 s."""
         at = [m.start() for m in re.finditer(b"\0\0\1\xb6", FILM)]
         film = [FILM[a:b] for a, b in zip([0, *at[1:]], [*at[1:], None])]
-        page = self.play(console=Large, video=[p + bytes(-len(p) % 16) for p in film])
+        page = self.play(large=[p + bytes(-len(p) % 16) for p in film])
         self.until(lambda: len(self.pictures((5, 6))) > 10)
         page.send("again")  # too early: that is about the one before
         time.sleep(4)
@@ -147,7 +123,7 @@ class Play(test_play.Whole):
         page.close()
 
     def test_a_game_starts(self):
-        page = self.play()
+        page = self.play(has_large=False)
         self.until(lambda: len(self.pictures()) > 100)
         self.rp.hang_up()
         self.until(lambda: self.said("reset"))
@@ -208,7 +184,7 @@ class Play(test_play.Whole):
         self.assertEqual(self.said("error"), [])
 
     def test_closed_in_the_middle(self):
-        self.play()
+        self.play(has_large=False)
         self.until(lambda: len(self.pictures()) > 30)
         self.start_engine()
         self.assertTrue(self.rp.now)  # the PS3 still has it

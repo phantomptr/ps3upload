@@ -1,0 +1,5 @@
+[advisories]
+# zbus 5, on Linux, under tauri-plugin-opener: a program can be cut off from D-Bus. The plugin speaks D-Bus only to show a file in the
+# file manager; PS3Upload never asks it to (only `open_url`, src/lib.rs), and the page has no rights to. No version of the plugin
+# takes the repaired zbus 6 yet (2026-12-27). Remove this line when one does, or before using `reveal_item_in_dir`.
+ignore = ["RUSTSEC-2026-0724"]
