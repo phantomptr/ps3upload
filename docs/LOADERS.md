@@ -237,15 +237,18 @@ signing it on the computer first.
   once, and only when a game has been running for 8 seconds: while it starts, the menu moves its parts.
 - **Disc images** (Cobra, `stage2/storage_ext.c`): eject (events 4 and 8), unload (0x702C), load (0x7024 PS3, 0x7025 DVD, 0x7026
   Blu-ray, 0x7027 PS1, 0x7028 PS2), insert (events 7 and 3). Loading while one is loaded or in is refused as busy. Parts `.iso.0`,
-  `.iso.1`... up to 32. PS1 and PS2 take a list of tracks, from the .cue.
+  `.iso.1`... up to 32. PS1 and PS2 take a list of tracks, from the .cue. **Seen on that PS3 (2026-12-27)**: a made-up PS3
+  disc (`ps3/test/pretend_disc.py`) in after 1.4 s, its files at `/dev_bdvd`, and out again. The PS3 shows no disc when the
+  image has its numbers only in the order of a PC: it reads the other ones. Not tried: a real game's image, starting it.
 
 ## Found on 2026-12-24, second look (sources, nothing tried on a PS3)
 
 - **Installing with nothing left to do on the PS3** (`XINSTALL`, helper 0.0.5): webMAN MOD and PS3HEN's own plugin
   (`henplugin/main.c`) load `game_ext_plugin` (0x16) through `xmb_plugin`'s `XMM0` interface, entry 3, and in the
   function it calls back use its interface 1: entry 0 (the page), then entry 34 (install this path). Built that way,
-  tested on the computer with a pretend XMB. The engine uses it only with `PS3UPLOAD_INSTALL_BY_ITSELF=1`, and falls
-  back to the waiting task when the PS3 refuses. Turn it on for everybody once it was seen to work.
+  tested on the computer with a pretend XMB. **Seen on that PS3 (2026-12-27)**: PS3Upload.pkg over itself, in place after 2 s;
+  the menu shows "Install completed." until somebody presses Circle. The engine does it always (not with
+  `PS3UPLOAD_INSTALL_BY_ITSELF=0`), and falls back to the waiting task when the PS3 refuses. Not tried on PS3HEN.
 - **Fan** (`XFAN`): Cobra's PS3MAPI 0x2235 with 2 to 5 keeps 60, 65, 70 or 75 degrees, never under 33 % and at 97 %
   from 80 degrees on; 1 gives the fan back to the PS3 (`fan_control.c`). HEN has nothing like it.
 - **Picture of a running game**: webMAN's own screenshots stop at games too. What works there is the PS3's recorder

@@ -262,7 +262,9 @@ pub async fn run(
         files.insert(0, ("ICON0.PNG", icon));
     }
     let small = pkg::write(&package.content_id, package.content_type, &files);
-    if std::env::var_os(BY_ITSELF).is_some() && by_itself(ftp, &package.content_id, &small).await? {
+    if std::env::var_os(BY_ITSELF).is_none_or(|v| v != "0")
+        && by_itself(ftp, &package.content_id, &small).await?
+    {
         return Ok("Its files are in place, and the PS3 adds it to its menu now".into());
     }
     let folder = new_task(ftp).await?;
@@ -279,8 +281,9 @@ pub async fn run(
     ))
 }
 
-/// Set it to let the PS3's menu install the small package at once, with nothing left to do there. Off until it
-/// was seen to work on a real PS3.
+/// The PS3's menu installs the small package at once, with nothing left to do there: seen on a PS3 with Evilnat 4.93
+/// (2026-12-27). Set it to 0 to leave that to Package Manager. While something is installed, or its last screen is
+/// still open, the PS3 refuses, and the package waits there.
 const BY_ITSELF: &str = "PS3UPLOAD_INSTALL_BY_ITSELF";
 
 /// False: the PS3 does not do it, so it needs the task.
