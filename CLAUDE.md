@@ -41,6 +41,8 @@ want PS3Upload to rely on them.
   Minecraft there (owner, 2026-12-25).
 - Updates of games: `updates.rs` asks Sony's server, only when somebody presses the button, and checks its certificate against
   Sony's root. Archives and links: `unpack.rs`, `http.rs`. Backups of saves by themselves: `autosave.rs`. Tidying up: `games.rs`, `Storage.tsx`. Health: `Health.tsx`.
+- AI assistants and the API: `docs/MCP.md`. A new address in `api::router` also goes into `mcp/routes.rs` (a test compares them),
+  and what the app can do gets a tool in `mcp/tools.rs`. The page: `client/src/mcp.ts`, `screens/Mcp.tsx`.
 - Game folders: `ps3upload-core/src/disc.rs`, `engine/.../builds.rs`, `docs/GAME_FOLDERS.md`.
 - After changing `ps3/`, raise the `VERSION` in that program: only a newer one replaces what runs.
 - `tests/pretend_ps3.py`: the real engine against console-testbed's pretend PS3 (another project's, made

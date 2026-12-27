@@ -28,7 +28,9 @@ Asked on 2026-12-24: PS4Upload, PS5Upload, NS2Upload, AVA1 and Console-TestBed.
 | Kill and restart at random moments: finds more than planned tests | test `survives_being_closed_at_any_moment` |
 | Loopback only, `Host` and `Origin` checked, also for `/mcp` | `api::guard` |
 | A bug report without addresses, passwords and keys | `report.rs`, `log.rs` |
-| Assistants get the same API with the same rules | `mcp.rs` |
+| Assistants get the same API with the same rules, can be held to only looking, and never get the PS3's settings and keys | `mcp/` |
+| The list of the API's addresses must not go stale: a test compares it with the router | `mcp/routes.rs` |
+| An assistant's app may answer a question by itself, at once: that is nobody's yes | `mcp/ask.rs` |
 
 ## For later
 
