@@ -6,9 +6,9 @@ use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::body::{Body, Bytes};
+use axum::body::Body;
 use axum::extract::ws::WebSocketUpgrade;
-use axum::extract::{ConnectInfo, DefaultBodyLimit, Path, Query, Request, State};
+use axum::extract::{ConnectInfo, Path, Query, Request, State};
 use axum::http::{header, HeaderValue, StatusCode, Uri};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
@@ -22,6 +22,7 @@ use ps3upload_core::webman::{
 use ps3upload_core::{disc, discover, ftp::Ftp};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use tokio::io::AsyncWriteExt;
 
 use crate::access::Access;
 use crate::autosave::AutoSave;
@@ -163,7 +164,7 @@ pub fn router(
         .route("/inbox", post(inbox_add))
         .route("/report", post(bug_report))
         .route("/update", get(|| async { Json(update::view()) }).post(update_start))
-        .route("/captures", post(capture).layer(DefaultBodyLimit::max(16 << 20)))
+        .route("/captures", post(capture))
         .route("/transfers", get(transfers).post(transfer_add))
         .route("/transfers/{id}", axum::routing::delete(transfer_remove))
         .route("/transfers/{id}/{action}", post(transfer_action))
@@ -1464,13 +1465,60 @@ async fn inbox_add(
     Ok(Json(LocalEntry { name: q.name, path, dir: false, size }))
 }
 
-/// A picture of the Play screen, which the page made.
-async fn capture(png: Bytes) -> Api<Value> {
-    if !png.starts_with(b"\x89PNG\r\n\x1a\n") {
-        return Err(bad("This is not a PNG picture"));
+/// The longest clip: ten minutes at twice the rate the page asks for.
+const LARGEST_CAPTURE: usize = 1200 << 20;
+
+/// What it is, from its first bytes: only pictures and films, as the page makes them.
+fn capture_kind(start: &[u8]) -> Option<(&'static str, &'static str)> {
+    match start {
+        [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1A, b'\n', ..] => Some(("picture", "png")),
+        [_, _, _, _, b'f', b't', b'y', b'p', ..] => Some(("clip", "mp4")),
+        [0x1A, 0x45, 0xDF, 0xA3, _, _, _, _, ..] => Some(("clip", "webm")),
+        _ => None,
     }
-    let path = report::put("picture", "png", &png)?;
-    Ok(Json(json!({ "path": path })))
+}
+
+/// A picture or a clip of the Play screen, which the page made. A clip is large: it goes to the drive as it comes.
+async fn capture(mut body: Body) -> Api<Value> {
+    let mut start = Vec::new();
+    let mut to: Option<(PathBuf, tokio::fs::File)> = None;
+    let mut size = 0;
+    let taken = async {
+        while let Some(part) = inbox::next_part(&mut body).await {
+            let part = part.map_err(bad)?;
+            size += part.len();
+            if size > LARGEST_CAPTURE {
+                return Err(bad("This clip is too long"));
+            }
+            if let Some((_, file)) = &mut to {
+                file.write_all(&part).await.map_err(bad)?;
+                continue;
+            }
+            // Something else is read to its end, and thrown away.
+            if start.len() < 12 {
+                start.extend_from_slice(&part);
+            }
+            if let Some((what, ending)) = capture_kind(&start) {
+                let path = report::place(what, ending)?;
+                let mut file = tokio::fs::File::create_new(&path).await.map_err(bad)?;
+                let first = file.write_all(&start).await;
+                to = Some((path, file));
+                first.map_err(bad)?;
+            }
+        }
+        let (_, file) = to.as_mut().ok_or_else(|| bad("This is not a PNG picture or a clip"))?;
+        file.flush().await.map_err(bad)
+    }
+    .await;
+    match (taken, to) {
+        (Ok(()), Some((path, _))) => Ok(Json(json!({ "path": path }))),
+        (taken, to) => {
+            if let Some((path, _)) = to {
+                let _ = tokio::fs::remove_file(path).await;
+            }
+            Err(taken.err().unwrap_or_else(|| bad("This is not a PNG picture or a clip")))
+        }
+    }
 }
 
 // ---- transfers ---------------------------------------------------------------------------------

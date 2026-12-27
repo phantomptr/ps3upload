@@ -13,6 +13,19 @@ fn usable(name: &str) -> bool {
         && !name.contains(|c: char| c.is_control() || "/\\<>:\"|?*".contains(c))
 }
 
+/// The next piece of what a page sends; `None`: that was all.
+pub async fn next_part(body: &mut Body) -> Option<std::io::Result<axum::body::Bytes>> {
+    loop {
+        let frame =
+            std::future::poll_fn(|cx| std::pin::Pin::new(&mut *body).poll_frame(cx)).await?;
+        match frame.map(|f| f.into_data()) {
+            Ok(Ok(bytes)) => return Some(Ok(bytes)),
+            Ok(Err(_)) => {}
+            Err(_) => return Some(Err(std::io::Error::other("The file did not arrive complete"))),
+        }
+    }
+}
+
 /// Writes it into a folder of its own, so that it keeps its name.
 pub async fn take(inbox: PathBuf, name: &str, mut body: Body) -> std::io::Result<(PathBuf, u64)> {
     if !usable(name) {
@@ -23,11 +36,8 @@ pub async fn take(inbox: PathBuf, name: &str, mut body: Body) -> std::io::Result
     let path = dir.path().join(name);
     let mut file = tokio::fs::File::create_new(&path).await?;
     let mut size = 0;
-    while let Some(frame) =
-        std::future::poll_fn(|cx| std::pin::Pin::new(&mut body).poll_frame(cx)).await
-    {
-        let frame = frame.map_err(|_| std::io::Error::other("The file did not arrive complete"))?;
-        let Ok(bytes) = frame.into_data() else { continue };
+    while let Some(bytes) = next_part(&mut body).await {
+        let bytes = bytes?;
         file.write_all(&bytes).await?;
         size += bytes.len() as u64;
     }

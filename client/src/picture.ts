@@ -11,7 +11,10 @@ import { Beat, BETWEEN, BLEND, CALM, SMOOTH } from "./film";
 import type { MenuPicture } from "./menu";
 import network from "./shaders/upscale.glsl?raw";
 
-export type Enhance = "smart" | "sharp" | "off";
+/** `pixels`: as it comes, and every point with hard edges. */
+export type Enhance = "smart" | "sharp" | "off" | "pixels";
+/** All of the picture, no black beside it (something is cut off), or pulled to the window's shape. */
+export type Fit = "fit" | "fill" | "stretch";
 export interface Look {
   enhance: Enhance;
   /** 0 to 100. */
@@ -22,8 +25,9 @@ export interface Look {
   colour: number;
   /** Pictures of our own between those of the PS3. */
   motion: boolean;
+  fit: Fit;
 }
-export const PLAIN: Look = { enhance: "smart", sharpen: 40, brightness: 0, contrast: 0, colour: 0, motion: true };
+export const PLAIN: Look = { enhance: "smart", sharpen: 40, brightness: 0, contrast: 0, colour: 0, motion: true, fit: "fit" };
 
 const KEY = "ps3upload.look";
 /** What was chosen last; anything odd is as at first. */
@@ -39,11 +43,12 @@ export function readLook(raw: string | null): Look {
     return typeof n === "number" && Number.isFinite(n) ? Math.min(to, Math.max(from, Math.round(n))) : PLAIN[key];
   };
   return {
-    enhance: (["smart", "sharp", "off"] as const).find((e) => e === was.enhance) ?? PLAIN.enhance,
+    enhance: (["smart", "sharp", "off", "pixels"] as const).find((e) => e === was.enhance) ?? PLAIN.enhance,
     sharpen: number("sharpen", 0, 100),
     brightness: number("brightness", -50, 50),
     contrast: number("contrast", -50, 50),
     colour: number("colour", -50, 50),
+    fit: (["fit", "fill", "stretch"] as const).find((f) => f === was.fit) ?? PLAIN.fit,
     motion: typeof was.motion === "boolean" ? was.motion : PLAIN.motion,
   };
 }
@@ -62,7 +67,7 @@ const MOST = 4;
 export function drawnSize(from: Size, box: Size, longest = Infinity): Size {
   if (isWide(from)) {
     // Its points are not square: at once in the shape it has on the screen, so that nothing pulls it once more.
-    const { w } = wideIn(box);
+    const { w } = placeIn(box, 16 / 9);
     const width = Math.max((from.h * 16) / 9, Math.min(w, from.h * MOST * (16 / 9), longest));
     return { w: Math.round(width), h: Math.round((width * 9) / 16) };
   }
@@ -80,10 +85,14 @@ export interface Moves {
   half: Int16Array;
 }
 
-/** The middle of `box` in the shape of a wide screen. */
-export function wideIn(box: Size) {
-  const w = Math.min(box.w, (box.h * 16) / 9);
-  const h = (w * 9) / 16;
+/** Its width for a height of 1, as it is meant to be seen. */
+export const shapeOf = (size: Size) => (isWide(size) ? 16 / 9 : size.w / size.h);
+
+/** Where a picture of this shape goes in `box`. */
+export function placeIn(box: Size, shape: number, fit: Fit = "fit") {
+  const [narrow, wide] = [Math.min(box.w, box.h * shape), Math.max(box.w, box.h * shape)];
+  const w = fit === "fit" ? narrow : fit === "fill" ? wide : box.w;
+  const h = fit === "stretch" ? box.h : w / shape;
   return { left: (box.w - w) / 2, top: (box.h - h) / 2, w, h };
 }
 
@@ -430,7 +439,7 @@ export class Painter {
       if (gone >= 1) this.holds = 0;
       else shown = this.pass("over", size, BLEND, { before: this.textures.get("held")!.tex, t: shown }, { when: gone * gone * (3 - 2 * gone) }).tex;
     }
-    if (look.enhance !== "off") shown = this.pass("smooth", size, SMOOTH, { t: shown }, {}).tex;
+    if (look.enhance === "smart" || look.enhance === "sharp") shown = this.pass("smooth", size, SMOOTH, { t: shown }, {}).tex;
     this.enlarge(shown, size, box, look);
   }
 
@@ -466,7 +475,8 @@ export class Painter {
     const { gl, pace } = this;
     const start = performance.now();
     const hidden = document.hidden;
-    const out = look.enhance === "off" ? from : drawnSize(from, box, this.longest);
+    const plain = look.enhance === "off" || look.enhance === "pixels";
+    const out = plain ? from : drawnSize(from, box, this.longest);
     let now: { tex: WebGLTexture } & Size = { tex: input, ...from };
     if (look.enhance === "smart") {
       const most = this.longest / 2;
@@ -481,7 +491,7 @@ export class Painter {
       }
     }
     // EASU is good for twice the size at a time.
-    for (let n = 0; look.enhance !== "off" && (out.w > now.w * 1.02 || (n === 0 && out.h !== now.h && out.w >= now.w)); n++) {
+    for (let n = 0; !plain && (out.w > now.w * 1.02 || (n === 0 && out.h !== now.h && out.w >= now.w)); n++) {
       const to = out.w > now.w * 2.2 ? { w: now.w * 2, h: now.h * 2 } : out;
       now = this.easu(now, to, `easu${n}`);
     }
@@ -497,7 +507,7 @@ export class Painter {
     gl.bindTexture(gl.TEXTURE_2D, now.tex);
     gl.uniform1i(at("t"), 0);
     gl.uniform2i(at("maxp"), now.w - 1, now.h - 1);
-    gl.uniform1f(at("sharp"), look.enhance === "off" ? 0 : 2 ** ((look.sharpen / 100) * 2 - 2) * Math.min(1, look.sharpen / 20));
+    gl.uniform1f(at("sharp"), plain ? 0 : 2 ** ((look.sharpen / 100) * 2 - 2) * Math.min(1, look.sharpen / 20));
     gl.uniform1f(at("real"), menu && menu.step > 1 ? 1 : 0);
     gl.uniform3f(at("tone"), look.brightness / 100, 1 + look.contrast / 100, 1 + look.colour / 50);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -659,7 +669,11 @@ function context(canvas: HTMLCanvasElement, { w, h }: Size) {
 /** A canvas that fills `host`, and what is drawn on it. Without WebGL 2 the picture is shown as it comes. */
 export class Screen {
   canvas: HTMLCanvasElement;
-  look = savedLook();
+  private wish = savedLook();
+  /** Of the last picture. */
+  shape = 16 / 9;
+  /** After each picture that was drawn. */
+  onDrawn: (() => void) | null = null;
   private painter: Painter | null = null;
   /** In the page's points. A window that moves to a finer screen keeps this size. */
   private box: Size = { w: 0, h: 0 };
@@ -667,9 +681,27 @@ export class Screen {
   private layers: CanvasRenderingContext2D[] = [];
   private readonly watch: ResizeObserver;
 
-  constructor(private readonly host: HTMLElement) {
+  get look() {
+    return this.wish;
+  }
+  set look(to: Look) {
+    this.wish = to;
+    this.place();
+  }
+
+  constructor(private host: HTMLElement) {
     this.canvas = this.fresh(true);
     this.watch = new ResizeObserver(() => this.measure());
+    this.watch.observe(host);
+    this.measure();
+  }
+
+  /** Into another place on the page, as it is. */
+  into(host: HTMLElement) {
+    if (host === this.host && this.canvas.parentElement === host) return;
+    this.watch.disconnect();
+    this.host = host;
+    host.replaceChildren(this.canvas);
     this.watch.observe(host);
     this.measure();
   }
@@ -696,7 +728,7 @@ export class Screen {
 
   /** One of the PS3's large pictures; what is between them comes from here. */
   film(picture: ImageData, size: Size, moves: Moves | null) {
-    this.wide = isWide(size);
+    this.shape = shapeOf(size);
     if (this.painter?.lost) this.canvas = this.fresh(true);
     this.place();
     if (!this.painter) return this.show(picture, size);
@@ -730,8 +762,9 @@ export class Screen {
     const place = this.between ? this.beat.place(now, pace.steps) : 1;
     if (place !== this.shownPlace || painter.holding) {
       try {
-        painter.play(place, { w: this.box.w * devicePixelRatio, h: this.box.h * devicePixelRatio }, this.look);
+        painter.play(place, this.points(), this.look);
         this.drawn += 1;
+        this.onDrawn?.();
       } catch {
         painter.release();
         this.canvas = this.fresh(false);
@@ -744,14 +777,18 @@ export class Screen {
 
   show(picture: VideoFrame | ImageData, size: Size, menu?: MenuPicture) {
     this.drawn += 1;
-    this.wide = isWide(size);
+    this.paint(picture, size, menu);
+    this.onDrawn?.();
+  }
+
+  private paint(picture: VideoFrame | ImageData, size: Size, menu?: MenuPicture) {
+    this.shape = shapeOf(size);
     // The graphics chip was taken away (sleep, a new driver): once more from the start.
     if (this.painter?.lost) this.canvas = this.fresh(true);
     this.place();
     if (this.painter) {
-      const box = { w: this.box.w * devicePixelRatio, h: this.box.h * devicePixelRatio };
       try {
-        return this.painter.draw(picture, size, box, this.look, menu);
+        return this.painter.draw(picture, size, this.points(), this.look, menu);
       } catch {
         // A shader this device does not take. A canvas keeps its kind, so a new one.
         this.painter.release();
@@ -785,13 +822,17 @@ export class Screen {
     g.drawImage(above.canvas, 0, 0);
   }
 
-  private wide = false;
+  /** The picture's place on the page, in points of the screen. */
+  private points(): Size {
+    const { w, h } = placeIn(this.box, this.shape, this.wish.fit);
+    return { w: w * devicePixelRatio, h: h * devicePixelRatio };
+  }
+
   private place() {
     const { style } = this.canvas;
-    const to = this.wide ? wideIn(this.box) : null;
-    const px = (n: number | undefined) => (n === undefined ? "" : `${n}px`);
-    style.objectFit = to ? "fill" : "";
-    [style.left, style.top, style.width, style.height] = [px(to?.left), px(to?.top), px(to?.w), px(to?.h)];
+    const { left, top, w, h } = placeIn(this.box, this.shape, this.wish.fit);
+    [style.left, style.top, style.width, style.height] = [left, top, w, h].map((n) => `${n}px`) as [string, string, string, string];
+    style.imageRendering = this.wish.enhance === "pixels" ? "pixelated" : "";
   }
 
   remove() {
@@ -810,7 +851,7 @@ export class Screen {
 
   private fresh(graphics: boolean) {
     const canvas = document.createElement("canvas");
-    canvas.className = "absolute inset-0 h-full w-full object-contain";
+    canvas.className = "absolute max-w-none";
     this.painter = null;
     if (graphics) {
       try {

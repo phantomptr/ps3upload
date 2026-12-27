@@ -25,6 +25,8 @@ import { BugReport, Help, Mcp, More, Settings } from "./screens/Small";
 import { Transfers } from "./screens/Transfers";
 import { Storage } from "./screens/Storage";
 import { SendDialog } from "./SendDialog";
+import { Mini } from "./play/Mini";
+import { useSession } from "./play/session";
 import { useStarter } from "./starter";
 import { useStatus } from "./status";
 import { t } from "./strings";
@@ -95,6 +97,7 @@ export function App() {
   const console = consoles?.find((c) => c.id === chosen) ?? consoles?.[0];
   const live = useStatus(console);
   const starter = useStarter(console, live);
+  const playing = useSession().now?.console.id;
   const choose = (id: string) => {
     localStorage.setItem(CHOSEN, id);
     setChosen(id);
@@ -240,6 +243,15 @@ export function App() {
         )}
         {inside()}
       </Shell>
+      {playing && !(screen === "play" && playing === console?.id) && (
+        <Mini
+          key={screen === "play" ? "play" : "elsewhere"}
+          onBack={() => {
+            if (playing !== console?.id) choose(playing);
+            go("play");
+          }}
+        />
+      )}
       <Toasts />
       <DropHere to={console?.name ?? null} onDrop={drop} />
       {starter.dialog}

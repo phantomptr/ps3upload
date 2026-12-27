@@ -2,6 +2,7 @@
 import { type Field, MenuPicture } from "./menu";
 import type { FromWorker, ToWorker } from "./mpeg4.worker";
 import { type Look, Screen, type Size } from "./picture";
+import { Sound, type SoundWish } from "./play/sound";
 
 export interface Packet {
   kind: "part" | "whole" | "sound" | "large";
@@ -98,9 +99,9 @@ export class Player {
   /** For the large pictures, which no browser plays. */
   private large: Worker | null = null;
   private audio: AudioDecoder | null = null;
-  private sound: AudioContext | null = null;
-  private volume: GainNode | null = null;
-  private soundAt = 0;
+  private sound: Sound | null = null;
+  /** For the statistics: what came, since the last look. */
+  private came = { pictures: 0, bytes: 0, decoding: 0, kind: "" };
   private stopped = false;
   private menu: MenuPicture | null = null;
   private waiting: Menu[] = [];
@@ -124,14 +125,33 @@ export class Player {
     private readonly onSize: (size: Size) => void,
     /** The pictures are damaged from now on, until the engine starts another session. */
     private readonly onDamaged: () => void = () => {},
+    /** The browser keeps the sound back until somebody touches the page. */
+    onBlocked: (blocked: boolean) => void = () => {},
   ) {
     this.screen = new Screen(host);
-    // Made while the click that started it still counts, or the browser keeps it silent.
-    if (typeof AudioDecoder !== "undefined") {
-      this.sound = new AudioContext({ sampleRate: 48000 });
-      this.volume = this.sound.createGain();
-      this.volume.connect(this.sound.destination);
-    }
+    if (typeof AudioDecoder !== "undefined") this.sound = new Sound(onBlocked);
+  }
+
+  /** Into another place on the page. */
+  into(host: HTMLElement) {
+    this.screen.into(host);
+  }
+  /** Its width for a height of 1, as it is seen. */
+  get shape() {
+    return this.screen.shape;
+  }
+  onDrawn(then: (() => void) | null) {
+    this.screen.onDrawn = then;
+  }
+  get heard() {
+    return this.sound;
+  }
+
+  /** What came since the last time this was asked. */
+  counted() {
+    const { came } = this;
+    this.came = { ...came, pictures: 0, bytes: 0, decoding: 0 };
+    return { ...came, size: this.size, sound: this.sound?.stats ?? null };
   }
 
   get canvas() {
@@ -158,13 +178,18 @@ export class Player {
     if (this.size.w !== w || this.size.h !== h) this.onSize((this.size = { w, h }));
   }
 
-  /** 0 to 1. The ear hears the square of it as even steps. */
-  setVolume(to: number) {
-    if (this.volume) this.volume.gain.value = to * to;
+  setSound(wish: SoundWish) {
+    this.sound?.set(wish);
+  }
+  /** From a press: now the browser lets it be heard. */
+  wake() {
+    this.sound?.wake();
   }
 
   take(p: Packet) {
     if (this.stopped) return;
+    this.came.bytes += p.data.length;
+    if (p.kind !== "sound") this.came.pictures += 1;
     if (p.kind === "sound") this.takeSound(p);
     else if (p.kind === "large") this.takeLarge(p);
     else this.takePicture(p);
@@ -173,6 +198,7 @@ export class Player {
   /** The menu's picture: no decoder, no sound. */
   async show(menu: Menu) {
     if (menu.width === 0) return;
+    this.came = { ...this.came, pictures: this.came.pictures + 1, bytes: this.came.bytes + menu.jpeg.size, kind: "JPEG" };
     this.waiting.push(menu);
     if (this.drawing) return;
     this.drawing = true;
@@ -212,7 +238,7 @@ export class Player {
     this.screen.remove();
     if (this.audio?.state !== "closed") this.audio?.close();
     this.audio = null;
-    void this.sound?.close();
+    this.sound?.close();
     this.sound = null;
   }
 
@@ -223,6 +249,8 @@ export class Player {
         if (this.stopped) return;
         if ("damaged" in data) return this.onDamaged();
         const { width: w, height: h, pixels, moves } = data;
+        this.came.decoding += data.took;
+        this.came.kind = "MPEG-4";
         this.screen.film(new ImageData(new Uint8ClampedArray(pixels), w, h), { w, h }, moves);
         this.sized(w, h);
         worker.postMessage({ used: pixels } satisfies ToWorker, [pixels]);
@@ -239,6 +267,7 @@ export class Player {
       if (!config) return;
       const decoder = new VideoDecoder({
         output: (frame) => {
+          this.came.kind = "H.264";
           if (!this.stopped) this.paint(frame, frame.displayWidth, frame.displayHeight);
           frame.close();
         },
@@ -259,7 +288,7 @@ export class Player {
     if (!this.sound) return;
     if (!this.audio) {
       const decoder = new AudioDecoder({
-        output: (sound) => this.play(sound),
+        output: (sound) => (this.sound ? this.sound.play(sound) : sound.close()),
         error: () => {
           if (this.audio === decoder) this.audio = null;
         },
@@ -268,27 +297,5 @@ export class Player {
       this.audio = decoder;
     }
     this.audio.decode(new EncodedAudioChunk({ type: "key", timestamp: time, data }));
-  }
-
-  private play(sound: AudioData) {
-    const to = this.sound;
-    if (to && to.state !== "closed") {
-      const { numberOfChannels, numberOfFrames, sampleRate } = sound;
-      const buffer = to.createBuffer(numberOfChannels, numberOfFrames, sampleRate);
-      for (let c = 0; c < numberOfChannels; c++) {
-        sound.copyTo(buffer.getChannelData(c), { planeIndex: c, format: "f32-planar" });
-      }
-      const source = to.createBufferSource();
-      source.buffer = buffer;
-      source.connect(this.volume!);
-      const now = to.currentTime;
-      // Behind: start again a little ahead. Far ahead (the computer slept): leave this one out.
-      if (this.soundAt < now) this.soundAt = now + 0.06;
-      if (this.soundAt < now + 0.4) {
-        source.start(this.soundAt);
-        this.soundAt += buffer.duration;
-      }
-    }
-    sound.close();
   }
 }

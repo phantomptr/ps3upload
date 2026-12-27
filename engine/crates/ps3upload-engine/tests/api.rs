@@ -276,6 +276,8 @@ async fn only_pictures_are_saved_as_pictures() {
     // More than the usual 2 MB is read, and then it is no picture. A real one would go into Downloads.
     let (code, why) = ask(at, "POST /api/captures", "", Some(json!("x".repeat(3 << 20)))).await;
     assert_eq!((code, why.contains("not a PNG")), (400, true), "{why}");
+    let (code, why) = ask(at, "POST /api/captures", "", None).await;
+    assert_eq!((code, why.contains("not a PNG")), (400, true), "{why}");
 }
 
 /// As on a phone, where other apps reach this address too.
