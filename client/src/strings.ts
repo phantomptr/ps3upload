@@ -657,6 +657,8 @@ export const en = {
   ctl_mouse_invert: "Swap up and down",
   ctl_mouse_left: "Left mouse button",
   ctl_mouse_right: "Right mouse button",
+  ctl_keys_page: "While you play, Shift and Tab go to the buttons over the picture, and Esc goes back to the game.",
+  ctl_pad_unknown: "PS3Upload does not know this controller and guesses its buttons. If one is wrong, set them under Controls.",
   ctl_mouse_refused: "This window does not let PS3Upload use the mouse like this. Try it in Chrome, Edge or Firefox.",
 } as const;
 

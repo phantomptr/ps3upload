@@ -24,6 +24,7 @@ import { isWide, type Look, PLAIN, savedLook, saveLook, type Size } from "../pic
 import { ControlsSettings } from "../play/ControlsSettings";
 import { input } from "../play/input";
 import { KeyList } from "../play/KeySettings";
+import { PadNote } from "../play/PadNote";
 import { PsButton } from "../play/PsButton";
 import { usePads } from "../play/usePads";
 import { Player, readMenu, readPacket } from "../stream";
@@ -43,7 +44,7 @@ export function Play({ console }: { console: Console }) {
   const shown = !!size;
   const [inGame, setInGame] = useState(false);
   const [note, setNote] = useState<string | null>(null);
-  const padName = usePads()[0]?.name ?? null;
+  const pads = usePads();
   const [pairing, setPairing] = useState<RemotePairing | null>(null);
   const [pairProblem, setPairProblem] = useState<string | null>(null);
   const [pairNote, setPairNote] = useState<string | null>(null);
@@ -135,7 +136,7 @@ export function Play({ console }: { console: Console }) {
   }, [state]);
 
   const pad = { state: sent, touch: input.touch, tell: input.look, off: state !== "on" };
-  const fingers = useTouchScreen(!!padName);
+  const fingers = useTouchScreen(pads.length > 0);
   const ways = [
     { want: "remote", icon: MonitorPlay, label: t("play_picture") },
     { want: "menu", icon: LayoutGrid, label: t("play_menu") },
@@ -207,9 +208,7 @@ export function Play({ console }: { console: Console }) {
             ) : (
               <>
                 <DrawnController {...pad} />
-                <p className="text-center text-xs text-(--muted)">
-                  {padName ? t("play_pad_found", { name: padName }) : t("play_pad_none")}
-                </p>
+                <PadNote />
               </>
             )}
           </section>

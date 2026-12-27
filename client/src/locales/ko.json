@@ -628,5 +628,7 @@
   "ctl_mouse_invert": "위아래 바꾸기",
   "ctl_mouse_left": "마우스 왼쪽 버튼",
   "ctl_mouse_right": "마우스 오른쪽 버튼",
+  "ctl_keys_page": "플레이 중 Shift와 Tab을 누르면 화면 위의 버튼으로 가고, Esc를 누르면 게임으로 돌아갑니다.",
+  "ctl_pad_unknown": "PS3Upload가 모르는 컨트롤러라서 버튼을 추측합니다. 틀린 버튼이 있으면 '조작'에서 설정하세요.",
   "ctl_mouse_refused": "이 창에서는 PS3Upload가 마우스를 이렇게 쓸 수 없습니다. Chrome, Edge 또는 Firefox에서 해 보세요."
 }

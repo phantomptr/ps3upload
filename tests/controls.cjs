@@ -112,10 +112,28 @@ async function keys(browser) {
   await now("a controller", "0,64,0,128,128,128,128");
   await page.evaluate(() => (window.pads = [null]));
   await now("it is pulled out", REST);
+  // To Stop and back by the keyboard alone.
+  await page.keyboard.press("Shift+Tab");
+  const focused = () => page.evaluate(() => document.activeElement?.textContent);
+  is("Shift and Tab reach Stop", await focused(), "Stop");
+  await page.keyboard.press("Shift+Tab");
+  is("and the one before", await focused(), "PS");
+  await page.keyboard.down("KeyW");
+  await now("meanwhile no key plays", REST);
+  await page.keyboard.up("KeyW");
+  await page.keyboard.press("Escape");
+  await page.keyboard.down("KeyW");
+  await now("Esc goes back to the game", "0,0,0,128,0,128,128");
+  await page.keyboard.up("KeyW");
+  await wait(50);
   const at = sent.length;
   await page.getByRole("button", { name: "PS", exact: true }).first().click();
   await wait(200);
   is("the PS button", sent.slice(at), ["0,0,1,128,128,128,128", REST]);
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Enter");
+  await wait(100);
+  is("Stop by the keyboard", await page.getByRole("button", { name: "Control only" }).count(), 1);
   await page.context().close();
 }
 
@@ -144,6 +162,11 @@ async function controller(browser) {
   await wait(400);
   await page.evaluate(() => window.set(9, true));
   await now("plays as it was set", "0,64,0,128,128,128,128");
+  await page.evaluate(() => window.plug("Odd pad", ""));
+  await wait(1200);
+  await page.evaluate(() => window.set(1, true));
+  await now("an unknown one plays too", "0,32,0,128,128,128,128");
+  is("and the page says so", await page.getByText("PS3Upload does not know this controller").count(), 1);
   await page.context().close();
 }
 
@@ -165,6 +188,13 @@ async function touching(browser) {
   await shot("sideways");
   await fingers("touchEnd");
   await now("both let go", REST);
+  // The controller on the screen goes away with a finger on it.
+  await fingers("touchStart", [430, 200], await middle(page.getByRole("button", { name: "Cross" })));
+  await wait(50);
+  await page.evaluate(() => window.plug("Good pad (STANDARD GAMEPAD)", "standard"));
+  await wait(1200);
+  is("a controller takes its place", await page.locator("[data-layout]").count(), 0);
+  await now("and nothing stays held", REST);
   await page.context().close();
 }
 

@@ -19,7 +19,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 const press = (type: "keydown" | "keyup", code: string, mods: Partial<KeyPress> = {}) => {
   const preventDefault = vi.fn();
-  const mine = input.key({ type, code, metaKey: false, ctrlKey: false, altKey: false, preventDefault, ...mods });
+  const mine = input.key({ type, code, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, preventDefault, ...mods });
   return { mine, prevented: preventDefault.mock.calls.length > 0 };
 };
 const down = (code: string, mods?: Partial<KeyPress>) => press("keydown", code, mods);

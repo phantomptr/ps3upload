@@ -628,5 +628,7 @@
   "ctl_mouse_invert": "Trocar cima e baixo",
   "ctl_mouse_left": "Botão esquerdo do mouse",
   "ctl_mouse_right": "Botão direito do mouse",
+  "ctl_keys_page": "Enquanto joga, Shift e Tab vão para os botões sobre a imagem, e Esc volta ao jogo.",
+  "ctl_pad_unknown": "O PS3Upload não conhece este controle e adivinha os botões. Se algum estiver errado, configure-os em Controles do jogo.",
   "ctl_mouse_refused": "Esta janela não deixa o PS3Upload usar o mouse assim. Tente no Chrome, Edge ou Firefox."
 }

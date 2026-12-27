@@ -8,7 +8,7 @@ import { type Controls, controls, type Keys, USUAL_KEYS } from "./settings";
 import { Turbo } from "./turbo";
 
 /** What is read of a key. */
-export type KeyPress = Pick<KeyboardEvent, "type" | "code" | "metaKey" | "ctrlKey" | "altKey" | "preventDefault">;
+export type KeyPress = Pick<KeyboardEvent, "type" | "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey" | "preventDefault">;
 
 /** A press of PS that is shorter gets this long: it opens a menu on the PS3, and must not be missed. */
 export const PS_LASTS_MS = 100;
@@ -50,6 +50,19 @@ export function padFromKeys(codes: Iterable<string>, keys: Keys): Pad {
   return { held, sticks: ["lx", "ly", "rx", "ry"].map(way) as Sticks };
 }
 
+/** The next of the buttons over the picture, or the one before; the last one is where it begins: Stop. They are not
+ *  reached with Tab otherwise, for that is a key that plays. */
+function toButton(picture: HTMLElement, back: boolean) {
+  const all = [...picture.querySelectorAll<HTMLElement>("button:enabled, input:enabled, select:enabled")].filter(
+    (e) => !e.closest("[data-layout]") && e.getClientRects().length > 0,
+  );
+  const at = all.indexOf(document.activeElement as HTMLElement);
+  const next = at < 0 ? all.length - 1 : (at + (back ? -1 : 1) + all.length) % all.length;
+  all[next]?.focus();
+  // They go away while nobody moves the mouse.
+  picture.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
+}
+
 interface World {
   controls: () => Controls;
   devices: () => readonly Device[];
@@ -70,6 +83,10 @@ export class Input {
   private readonly turbo = new Turbo();
   private psSince: number | null = null;
   private last: Uint8Array = REST;
+  /** Where the picture and its buttons are. */
+  private picture: HTMLElement | null = null;
+  /** The keys are at the picture's buttons, until Esc or a click. */
+  private atButtons = false;
   private send: ((state: Uint8Array<ArrayBuffer>) => void) | null = null;
 
   constructor(private readonly world: World) {}
@@ -122,13 +139,32 @@ export class Input {
     if (e.code.startsWith("Meta")) this.keys.clear();
     // A key that is let go is let go, whatever else is held.
     if (!down) this.keys.delete(e.code);
-    const mine = (this.world.controls().keys ?? USUAL_KEYS)[e.code] !== undefined && !e.metaKey && !e.ctrlKey && !e.altKey && !paused.size && !this.world.busy();
+    const busy = paused.size > 0 || this.world.busy();
+    if (down && !busy && this.picture && (this.atButtons || (e.code === "Tab" && e.shiftKey)) && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      this.keys.clear();
+      if (e.code === "Tab") {
+        this.atButtons = true;
+        e.preventDefault();
+        toButton(this.picture, e.shiftKey);
+      } else if (e.code === "Escape") {
+        e.preventDefault();
+        this.leaveButtons();
+      }
+      this.look();
+      return false;
+    }
+    const mine = !busy && !this.atButtons && (this.world.controls().keys ?? USUAL_KEYS)[e.code] !== undefined && !e.metaKey && !e.ctrlKey && !e.altKey;
     if (mine) {
       e.preventDefault();
       if (down) this.keys.add(e.code);
     }
     this.look();
     return mine;
+  }
+
+  private leaveButtons() {
+    if (this.atButtons) (document.activeElement as HTMLElement | null)?.blur();
+    this.atButtons = false;
   }
 
   /** A button of the page itself, held or let go. */
@@ -144,6 +180,8 @@ export class Input {
     this.clear();
     this.last = Uint8Array.of(255); // so that the first one is sent
     this.send = send;
+    this.picture = picture ?? null;
+    this.atButtons = false;
     const end = new AbortController();
     const { signal } = end;
     let frame = 0;
@@ -163,12 +201,15 @@ export class Input {
     window.addEventListener("keydown", key, { signal });
     window.addEventListener("keyup", key, { signal });
     window.addEventListener("blur", away, { signal });
+    window.addEventListener("pointerdown", () => this.leaveButtons(), { signal, capture: true });
     document.addEventListener("visibilitychange", () => document.hidden && away(), { signal });
     if (picture) this.catchMouse(picture, signal);
     return () => {
       cancelAnimationFrame(frame);
       end.abort();
       this.send = null;
+      this.picture = null;
+      this.atButtons = false;
       this.clear();
       if (picture && document.pointerLockElement === picture) document.exitPointerLock();
     };

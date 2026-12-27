@@ -628,5 +628,7 @@
   "ctl_mouse_invert": "上下反转",
   "ctl_mouse_left": "鼠标左键",
   "ctl_mouse_right": "鼠标右键",
+  "ctl_keys_page": "游玩时按 Shift 和 Tab 可转到画面上的按钮，按 Esc 返回游戏。",
+  "ctl_pad_unknown": "PS3Upload 不认识这个手柄，只能猜测它的按键。如果有按键不对，请在“操控”中设置。",
   "ctl_mouse_refused": "这个窗口不允许 PS3Upload 这样使用鼠标。请在 Chrome、Edge 或 Firefox 中试试。"
 }

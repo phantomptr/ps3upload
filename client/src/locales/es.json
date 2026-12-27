@@ -628,5 +628,7 @@
   "ctl_mouse_invert": "Invertir arriba y abajo",
   "ctl_mouse_left": "Botón izquierdo del ratón",
   "ctl_mouse_right": "Botón derecho del ratón",
+  "ctl_keys_page": "Mientras juegas, Mayús y Tab van a los botones sobre la imagen, y Esc vuelve al juego.",
+  "ctl_pad_unknown": "PS3Upload no conoce este mando y adivina sus botones. Si alguno está mal, configúralos en Controles.",
   "ctl_mouse_refused": "Esta ventana no deja que PS3Upload use así el ratón. Prueba en Chrome, Edge o Firefox."
 }

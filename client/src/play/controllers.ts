@@ -110,8 +110,13 @@ class Axes {
   }
 }
 
+export const padKey = (g: { index: number; id: string }) => `${g.index} ${g.id}`;
+
 export class Controllers {
   private readonly axes = new Axes();
+  private readonly pressing = new Set<string>();
+  /** The one on which a button was pressed last, by its place in the browser's list and its name. All of them play. */
+  latest: string | null = null;
 
   constructor(private readonly system: () => System | null = thisSystem) {}
 
@@ -134,11 +139,18 @@ export class Controllers {
       if (!axis) return 0;
       const v = axisOf(g, axis);
       // Only the right stick is at a doubtful place.
-      return axis.hat ? v : this.axes.read(`${g.index} ${g.id} ${axis.a}`, v, guessed && i > 1, several, now);
+      return axis.hat ? v : this.axes.read(`${padKey(g)} ${axis.a}`, v, guessed && i > 1, several, now);
     };
     const [left, right] = c.pads[g.id]?.dead ?? [USUAL_DEAD, USUAL_DEAD];
+    const held = new Set(buttons.filter(([, from]) => pressedBy(g, from) > 0.5).map(([b]) => b));
+    const key = padKey(g);
+    if (!held.size) this.pressing.delete(key);
+    else if (!this.pressing.has(key)) {
+      this.pressing.add(key);
+      this.latest = key;
+    }
     return {
-      held: new Set(buttons.filter(([, from]) => pressedBy(g, from) > 0.5).map(([b]) => b)),
+      held,
       // Pushed into a corner a stick may say a little more than all the way.
       sticks: [...deadZone(at(0), at(1), left), ...deadZone(at(2), at(3), right)].map((v) => Math.max(-1, Math.min(1, v))) as Sticks,
     };

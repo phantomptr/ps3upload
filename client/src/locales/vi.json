@@ -628,5 +628,7 @@
   "ctl_mouse_invert": "Đổi chiều lên và xuống",
   "ctl_mouse_left": "Nút chuột trái",
   "ctl_mouse_right": "Nút chuột phải",
+  "ctl_keys_page": "Khi đang chơi, Shift và Tab chuyển đến các nút trên hình, còn Esc quay lại trò chơi.",
+  "ctl_pad_unknown": "PS3Upload không biết tay cầm này và đoán các nút của nó. Nếu có nút sai, hãy đặt lại trong mục Điều khiển.",
   "ctl_mouse_refused": "Cửa sổ này không cho PS3Upload dùng chuột như vậy. Hãy thử trong Chrome, Edge hoặc Firefox."
 }

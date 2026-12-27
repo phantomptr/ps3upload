@@ -52,7 +52,8 @@ and updating the app from inside itself on Windows and Linux. Please report what
 - The controller on the screen can be small, medium or large, fainter, always there or never, and you can move its buttons.
   A thumb rolls over the D-pad, and the left stick can be wherever your thumb lands.
 - △ is on the C key now, because W, A, S and D are the left stick. No key stays pressed any more after Ctrl, Alt or Cmd,
-  and what you type into the search no longer goes to the PS3.
+  and what you type into the search no longer goes to the PS3. Shift and Tab reach Stop and the other buttons over
+  the picture.
 - The short pause of Remote Play comes less often, when nobody presses anything, and goes over softly.
 - A clear picture on a large screen: PS3Upload draws letters, icons and edges anew in a higher resolution, on your device.
   **Picture** on top of it has Smart, Sharp and Original, sharpness, brightness, contrast and colour.

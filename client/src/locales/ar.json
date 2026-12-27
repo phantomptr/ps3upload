@@ -628,5 +628,7 @@
   "ctl_mouse_invert": "تبديل الأعلى والأسفل",
   "ctl_mouse_left": "زر الفأرة الأيسر",
   "ctl_mouse_right": "زر الفأرة الأيمن",
+  "ctl_keys_page": "أثناء اللعب ينقلك Shift وTab إلى الأزرار فوق الصورة، ويعيدك Esc إلى اللعبة.",
+  "ctl_pad_unknown": "لا يعرف PS3Upload يد التحكم هذه ويخمّن أزرارها. إذا كان أحدها خاطئًا، فاضبطها ضمن «التحكم».",
   "ctl_mouse_refused": "لا تسمح هذه النافذة لـ PS3Upload باستخدام الفأرة هكذا. جرّب Chrome أو Edge أو Firefox."
 }

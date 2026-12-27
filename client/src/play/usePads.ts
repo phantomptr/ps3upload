@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { devices, type Kind, kindOf, thisSystem } from "./controllers";
+import { devices, type Kind, kindOf, padKey, thisSystem } from "./controllers";
+import { input } from "./input";
 import { shortName } from "./known";
 import { controls } from "./settings";
 
@@ -8,11 +9,13 @@ export interface PadInfo {
   index: number;
   name: string;
   kind: Kind;
+  /** A button was pressed on it last. */
+  latest: boolean;
 }
 
 const read = (): PadInfo[] => {
   const system = thisSystem();
-  return devices().map((g) => ({ id: g.id, index: g.index, name: shortName(g.id), kind: kindOf(g, controls(), system) }));
+  return devices().map((g) => ({ id: g.id, index: g.index, name: shortName(g.id), kind: kindOf(g, controls(), system), latest: padKey(g) === input.controllers.latest }));
 };
 
 /** The controllers that are connected. A browser tells of one only after a button was pressed on it. */

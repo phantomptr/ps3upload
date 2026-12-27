@@ -33,6 +33,7 @@ export function KeyList() {
           ) : null;
         })}
       </dl>
+      <p className={`mt-3 text-xs leading-relaxed ${SOFT}`}>{t("ctl_keys_page")}</p>
     </div>
   );
 }

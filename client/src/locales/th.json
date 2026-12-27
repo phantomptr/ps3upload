@@ -628,5 +628,7 @@
   "ctl_mouse_invert": "สลับขึ้นกับลง",
   "ctl_mouse_left": "ปุ่มเมาส์ซ้าย",
   "ctl_mouse_right": "ปุ่มเมาส์ขวา",
+  "ctl_keys_page": "ขณะเล่น กด Shift กับ Tab เพื่อไปที่ปุ่มบนภาพ และกด Esc เพื่อกลับไปที่เกม",
+  "ctl_pad_unknown": "PS3Upload ไม่รู้จักจอยนี้จึงเดาปุ่มเอง ถ้ามีปุ่มผิด ให้ตั้งค่าในส่วนการควบคุม",
   "ctl_mouse_refused": "หน้าต่างนี้ไม่ยอมให้ PS3Upload ใช้เมาส์แบบนี้ ลองใช้ Chrome, Edge หรือ Firefox"
 }

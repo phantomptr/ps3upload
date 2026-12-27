@@ -628,5 +628,7 @@
   "ctl_mouse_invert": "Oben und unten tauschen",
   "ctl_mouse_left": "Linke Maustaste",
   "ctl_mouse_right": "Rechte Maustaste",
+  "ctl_keys_page": "Beim Spielen führen Umschalt und Tab zu den Knöpfen über dem Bild, und Esc zurück ins Spiel.",
+  "ctl_pad_unknown": "PS3Upload kennt diesen Controller nicht und rät seine Tasten. Wenn eine falsch ist, stelle sie unter „Steuerung“ ein.",
   "ctl_mouse_refused": "Dieses Fenster lässt PS3Upload die Maus nicht so benutzen. Versuche es in Chrome, Edge oder Firefox."
 }

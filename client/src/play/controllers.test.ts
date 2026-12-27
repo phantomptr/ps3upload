@@ -50,6 +50,19 @@ test("several controllers are one", () => {
   expect(all.sticks).toEqual([-1, 1, 0, 0]);
 });
 
+test("tells on which one a button was pressed last", () => {
+  const r = reader();
+  const read = (a: number[], b: number[]) => (r.read([standard([0, 0, 0, 0], a), device([0, 0, 0, 0], b, { index: 1 })], usual, 0), r.latest);
+  expect(read([], [])).toBeNull();
+  expect(read([0], [])).toBe("0 Good pad");
+  expect(read([0], [3])).toBe("1 Some pad");
+  // Still held on both: nothing new.
+  expect(read([0], [3])).toBe("1 Some pad");
+  expect(read([0], [])).toBe("1 Some pad");
+  expect(read([], [])).toBe("1 Some pad");
+  expect(read([1], [])).toBe("0 Good pad");
+});
+
 test("one that goes away holds nothing", () => {
   const r = reader();
   expect(held(r, standard([1, 0, 0, 0], [0]))).toEqual(["cross"]);

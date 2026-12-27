@@ -628,5 +628,7 @@
   "ctl_mouse_invert": "Yukarı ile aşağı yer değiştirsin",
   "ctl_mouse_left": "Sol fare düğmesi",
   "ctl_mouse_right": "Sağ fare düğmesi",
+  "ctl_keys_page": "Oynarken Shift ve Tab resmin üstündeki düğmelere gider, Esc oyuna döner.",
+  "ctl_pad_unknown": "PS3Upload bu oyun kolunu tanımıyor ve düğmelerini tahmin ediyor. Biri yanlışsa Kumanda altında ayarla.",
   "ctl_mouse_refused": "Bu pencere PS3Upload'un fareyi böyle kullanmasına izin vermiyor. Chrome, Edge veya Firefox'ta dene."
 }

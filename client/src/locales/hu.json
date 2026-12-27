@@ -628,5 +628,7 @@
   "ctl_mouse_invert": "Fel és le felcserélése",
   "ctl_mouse_left": "Bal egérgomb",
   "ctl_mouse_right": "Jobb egérgomb",
+  "ctl_keys_page": "Játék közben a Shift és a Tab a kép fölötti gombokhoz visz, az Esc pedig vissza a játékba.",
+  "ctl_pad_unknown": "A PS3Upload nem ismeri ezt a kontrollert, és találgatja a gombjait. Ha valamelyik rossz, állítsd be őket az Irányítás alatt.",
   "ctl_mouse_refused": "Ez az ablak nem engedi, hogy a PS3Upload így használja az egeret. Próbáld Chrome-ban, Edge-ben vagy Firefoxban."
 }
