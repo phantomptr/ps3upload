@@ -100,7 +100,8 @@
 
 - Finds your PS3 on your network
 - Speaks 21 languages
-- Lets an AI assistant on your computer work with the PS3 (MCP, at `http://127.0.0.1:19510/mcp`)
+- Lets an AI assistant on your computer work with the PS3 (MCP, at `http://127.0.0.1:19510/mcp`), and your own scripts:
+  [how](docs/MCP.md). You can let assistants only look
 - Updates itself on a computer when you say so, and brings the part on the PS3 up to date
 - Saves a bug report without addresses and passwords
 

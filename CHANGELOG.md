@@ -56,6 +56,11 @@ and updating the app from inside itself on Windows and Linux. Please report what
 - The menu's picture shows the whole screen, and gets as sharp as on the TV when the menu stands still for some seconds.
 - Drop packages, files or a game folder on the window to send them.
 - Search with ⌘K or Ctrl K, a bell that keeps what was done or went wrong, and your games with large pictures.
+- AI assistants can work with your PS3 through PS3Upload: games, files, installs, saves, updates, fan, power and more. **MCP &
+  API** adds PS3Upload to Claude Code, Codex or OpenCode with one press, and has the lines to copy for others. It shows every
+  tool, says which ones can lose something, and lists what assistants did. One switch lets them only look. Not tried
+  with a real PS3 yet.
+- For your own scripts, **MCP & API** has every address of the engine with an example, and you can try many of them there.
 - On a computer PS3Upload updates itself when you press the button in Help.
 - PS3Upload can start with the PS3, and turns that off by itself when a start goes wrong.
 - In 21 languages, as set on your device or in Settings. The most common messages from the PS3 and the engine

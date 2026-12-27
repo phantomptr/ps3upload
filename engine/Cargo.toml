@@ -12,6 +12,7 @@ ps3upload-core = { path = "crates/ps3upload-core" }
 ps3upload-fake = { path = "crates/ps3upload-fake" }
 aes = "0.9"
 axum = { version = "0.8", features = ["ws"] }
+base64 = "0.22"
 dirs = "7"
 fs4 = "1"
 getrandom = "0.4"
