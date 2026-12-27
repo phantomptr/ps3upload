@@ -272,7 +272,10 @@ signing it on the computer first.
 - **Pairing** has functions of its own in the PS3's menu (`savePremoPSPInformation`, xsetting 0xCE27E884). They would
   not clash with its own writes; the layout of what they take is not known.
 
-## Fan and clock (helper 0.0.15, loader 0.0.7; sources of 2026-12-27; only the fan targets were tried on a PS3)
+## Fan and clock (helper 0.0.15, loader 0.0.7; sources of 2026-12-27)
+
+**Seen on that PS3 (2026-12-27, helper 0.0.15, in its menu)**: Balanced took the fan within 3 s, 28 to 40 %, and it went from 66 to 63 °C in 45 s;
+back to Automatic it was the PS3's again, at 28 %, within 20 s. The clock was read, and a time server asked. Not tried: the restart, setting the clock.
 
 **To try on a real PS3**: `python3 scripts/first_test.py --care`, 5 minutes with somebody at the TV, in the order from safe to less
 safe. The open question is its restart from the PS3's own menu while a program has the fan: whether the fan then keeps a speed

@@ -142,6 +142,7 @@ export function Drawer(p: {
                   <Choice name={t("look_title")} value={look.enhance} of={(["smart", "sharp", "off", "pixels"] as const).map((e) => [e, t(`look_${e}`)])} onChange={(enhance) => onLook({ ...look, enhance })} />
                   <p className="text-xs text-white/60">{t(look.enhance === "smart" && p.missing ? "look_slow" : `look_${look.enhance}_about`)}</p>
                   {(look.enhance === "smart" || look.enhance === "sharp") && <Slider label={t("look_sharpen")} value={look.sharpen} onChange={(sharpen) => onLook({ ...look, sharpen })} />}
+                  {(look.enhance === "smart" || look.enhance === "sharp") && <Switch label={t("look_compare")} about={t("look_compare_about")} on={!!look.compare} onChange={(compare) => onLook({ ...look, compare })} />}
                 </Part>
                 <Switch label={t("look_motion")} about={t("look_motion_about")} on={look.motion} onChange={(motion) => onLook({ ...look, motion })} />
                 <Part title="play_tab_colours">{(["brightness", "contrast", "colour"] as const).map(tone)}</Part>

@@ -112,6 +112,24 @@ async function run(browser, name, server) {
   await shot("picture");
   const numbers = await page.locator("p.tabular-nums").first().innerText();
   is("the numbers are there", /\d/.test(numbers), true);
+  is("they say how large it is made", /\d+ × \d+ → \d+ × \d+/.test(numbers), true);
+  // The line in the middle, and beside it.
+  const line = () =>
+    page.evaluate(() => {
+      const c = document.querySelector("canvas");
+      const g = new OffscreenCanvas(9, 1).getContext("2d");
+      g.drawImage(c, Math.round(c.width / 2) - 4, Math.round(c.height / 3), 9, 1, 0, 0, 9, 1);
+      const p = g.getImageData(0, 0, 9, 1).data;
+      return p[4 * 4] > 250 && p[4 * 4 + 1] > 250 && p[4 * 4 + 2] > 250 && (p[0] < 245 || p[1] < 245 || p[2] < 245);
+    });
+  is("no line at first", await line(), false);
+  await page.getByRole("switch", { name: "Compare" }).check();
+  await wait(300);
+  is("before and after, with a line between them", await line(), true);
+  await shot("compare");
+  await page.getByRole("switch", { name: "Compare" }).uncheck();
+  await wait(300);
+  is("and gone again", await line(), false);
   console.log(`    ${name}: ${numbers}`);
   sent = [];
   await page.keyboard.press("ArrowRight");

@@ -52,6 +52,7 @@ and updating the app from inside itself on Windows and Linux. Please report what
   picture. Tried in the PS3's menu only, not in games.
 - Remote Play shows the whole screen of the PS3's menu, with nothing cut off, at 60 pictures a second, or 120 on a screen that can show
   them: PS3Upload draws its own between those of the PS3 (**Smooth motion**).
+- **Upscaling** draws letters, icons and edges anew for a large screen. **Compare** shows the PS3's own picture beside it.
 - The game goes on while you look at another page of PS3Upload, in a small window in the corner; a tap brings you back.
 - Play records clips with sound, shows its numbers (pictures, network, sound), fills or stretches the picture, and its settings
   are in one place beside it. A connection that breaks is made again by itself.

@@ -26,6 +26,8 @@ export interface Look {
   /** Pictures of our own between those of the PS3. */
   motion: boolean;
   fit: Fit;
+  /** The left half as the PS3 sent it, to see what this does. Not kept. */
+  compare?: boolean;
 }
 export const PLAIN: Look = { enhance: "smart", sharpen: 40, brightness: 0, contrast: 0, colour: 0, motion: true, fit: "fit" };
 
@@ -302,12 +304,19 @@ uniform sampler2D t;
 uniform ivec2 maxp;
 uniform float sharp; // exp2(-stops); 0: leaves it as it is
 uniform vec3 tone; // brightness, contrast, colour
+uniform sampler2D raw; // as the PS3 sent it, at its own size
+uniform float middle; // left of this the picture as it came is shown; below 0: nowhere
 uniform float real; // 1: the alpha says how much of it are the PS3's own points, which need little of this
 
 vec3 at(ivec2 q) { return texelFetch(t, clamp(q, ivec2(0), maxp), 0).rgb; }
 float luma(vec3 c) { return c.b * 0.5 + (c.r * 0.5 + c.g); }
 
 void main() {
+  if (gl_FragCoord.x < middle + 1.5) {
+    vec3 was = texture(raw, vec2(gl_FragCoord.x, float(maxp.y + 1) - gl_FragCoord.y) / vec2(maxp + 1)).rgb;
+    o = vec4(gl_FragCoord.x > middle - 1.5 ? vec3(1.0) : was, 1.0);
+    return;
+  }
   // Rows count from the top in every texture here, and from the bottom on the canvas.
   ivec2 q = ivec2(int(gl_FragCoord.x), maxp.y - int(gl_FragCoord.y));
   //   b
@@ -383,7 +392,7 @@ export class Painter {
     if (!gl) throw new Error("no WebGL 2");
     this.gl = gl;
     // The network counts with numbers below 0 and above 1.
-    this.floats = !!(gl.getExtension("EXT_color_buffer_float") || gl.getExtension("EXT_color_buffer_half_float"));
+    this.floats = !!(gl.getExtension("EXT_color_buffer_float") || gl.getExtension("EXT_color_buffer_middlefloat"));
     this.pace = new Pace(this.floats ? 2 : 0);
     this.longest = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
@@ -451,8 +460,9 @@ export class Painter {
       if (gone >= 1) this.holds = 0;
       else shown = this.pass("over", size, BLEND, { before: this.textures.get("held")!.tex, t: shown }, { when: gone * gone * (3 - 2 * gone) }).tex;
     }
+    const raw = shown;
     if (look.enhance === "smart" || look.enhance === "sharp") shown = this.pass("smooth", size, SMOOTH, { t: shown }, {}).tex;
-    this.enlarge(shown, size, box, look);
+    this.enlarge(shown, size, box, look, undefined, raw);
   }
 
   /** One shader at the picture's own size. */
@@ -483,7 +493,7 @@ export class Painter {
     this.enlarge(this.input, from, box, look, menu);
   }
 
-  private enlarge(input: WebGLTexture, from: Size, box: Size, look: Look, menu?: MenuPicture) {
+  private enlarge(input: WebGLTexture, from: Size, box: Size, look: Look, menu?: MenuPicture, raw = input) {
     const { gl, pace } = this;
     const start = performance.now();
     const hidden = document.hidden;
@@ -520,6 +530,11 @@ export class Painter {
     gl.uniform1i(at("t"), 0);
     gl.uniform2i(at("maxp"), now.w - 1, now.h - 1);
     gl.uniform1f(at("sharp"), plain ? 0 : 2 ** ((look.sharpen / 100) * 2 - 2) * Math.min(1, look.sharpen / 20));
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, raw);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1i(at("raw"), 1);
+    gl.uniform1f(at("middle"), look.compare && !plain ? Math.round(now.w / 2) : -9);
     gl.uniform1f(at("real"), menu && menu.step > 1 ? 1 : 0);
     gl.uniform3f(at("tone"), look.brightness / 100, 1 + look.contrast / 100, 1 + look.colour / 50);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);

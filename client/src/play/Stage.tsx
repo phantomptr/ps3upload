@@ -120,7 +120,7 @@ export function Stage({
         shown: Math.round((count - before) / s),
         came: Math.round(came.pictures / s),
         rate: (came.bytes * 8) / 1e6 / s,
-        what: `${came.kind} ${came.size.w} × ${came.size.h}`,
+        what: `${came.kind} ${came.size.w} × ${came.size.h}${player.canvas.width > came.size.w ? ` → ${player.canvas.width} × ${player.canvas.height}` : ""}`,
         decoding: came.decoding / Math.max(1, came.pictures),
         sound: came.sound && Math.round(came.sound.ms),
       });
