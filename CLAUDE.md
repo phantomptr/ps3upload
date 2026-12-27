@@ -36,7 +36,7 @@ want PS3Upload to rely on them.
   Phones run the whole engine (`client/src-tauri/src/lib.rs`, `scripts/release/android*`); who may use an engine
   on a server: `access.rs`. `gh workflow run publish.yml` builds all and publishes nothing; only a tag releases.
 - First test on a real PS3, with its owner: `scripts/first_test.py --all` (guided, about 20 minutes, asks before anything that
-  matters). `tests/pretend_first_test.py` rehearses it on this computer, 1 minute: run it after changing the script.
+  matters); `--care`: the fan and the clock only. `tests/pretend_first_test.py` rehearses it on this computer, 1 minute: run it after changing the script.
 - `tests/pages.cjs` (slow, refused and missing answers on every screen), `tests/stage.cjs` (the picture, its settings, the small window,
   clips) and `tests/controls.cjs`: the real page in Chrome, the first two also in Safari's engine; 15 s each. Run them after changing the page.
 - `tests/layout.py`: every screen in 5 sizes and 5 languages, tells what is cut off. Run it after changing a screen's layout; 1 minute.

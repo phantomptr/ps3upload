@@ -64,7 +64,8 @@
   when one is still encrypted. `.zip` and `.7z` files are unpacked first
 - Gets a file from a link, also from a NAS at home, and sends it on. Network folders your computer is connected to can be chosen
   like any other
-- Starts and closes games on the PS3, and puts disc images into its drive or takes them out (new, not tried on a real PS3 yet)
+- Starts and closes games on the PS3, and puts disc images into its drive or takes them out (on a real PS3
+  only a made-up image was tried yet)
 - Gives every game a page: its pictures, version, size, saves and data, and a look for updates on Sony's server when you ask
 - Backs saves up and puts them back, by hand or by itself when they changed. The newest 10 states of each are kept
 
@@ -76,13 +77,13 @@
   new one is complete. After a break it goes on from the last part that is right
 - Browses the PS3's drives: new folder, rename, delete, copy to your computer, for one or several files at once
 - Copies and moves on the PS3 itself, for example a game to a USB drive, without the network. A moved original is deleted
-  only after its copy was compared (new, not tried on a real PS3 yet)
+  only after its copy was compared (from one drive to another: not tried on a real PS3 yet)
 
 **Play**
 
-- Controls the PS3 with a controller, the keyboard or the buttons on the screen
-- Opens the PS3's own Remote Play with one press, with picture (the whole screen, 60 pictures a second) and sound, and closes it again. For that you pair this
-  computer once on the Play page: it adds one device to the PS3's settings and restarts the PS3, after asking you. A PS3
+- Controls the PS3 with a controller, the keyboard, the mouse or the buttons on the screen, set up as you like them
+- Opens the PS3's own Remote Play with one press, with picture (the whole screen, 60 pictures a second) and sound, and closes
+  it again. Saves pictures and clips. For that you pair this computer once on the Play page: it adds one device to the PS3's settings and restarts the PS3, after asking you. A PS3
   that never had a Remote Play device needs one PSP or PS Vita paired there first
 - Or shows the PS3's menu without Remote Play: slower, without sound, and not in games
 

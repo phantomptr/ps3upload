@@ -11,6 +11,7 @@ Pillow. Writes site/assets/shots/*.webp, the picture for links (site/assets/og.j
 import io
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import unittest
@@ -79,12 +80,14 @@ def fill(drive):
 
 
 def video():
-    """The made-up game as Remote Play sends it: 480x272, one access unit per picture."""
-    raw = subprocess.run(["ffmpeg", "-v", "error", "-loop", "1", "-t", "4", "-r", "30", "-i", str(ART / "stream.png"),
-                          "-vf", "scale=480:272", "-c:v", "libx264", "-profile:v", "main", "-pix_fmt", "yuv420p", "-crf", "8",
-                          "-x264-params", "aud=1:keyint=30:bframes=0:repeat-headers=1", "-f", "h264", "-"], capture_output=True, check=True).stdout
-    start = b"\0\0\0\1\x09"
-    return [start + x for x in raw.split(start)[1:]]
+    """The made-up game as a PS3 sends its large picture: MPEG-4, 720x480 points that are higher than wide, a whole one each second.
+    A picture has at most 64 KB there."""
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-loop", "1", "-t", "2", "-r", "30", "-i", str(ART / "stream.png"), "-vf", "scale=720:480", "-c:v", "mpeg4",
+                          "-pix_fmt", "yuv420p", "-qscale:v", "4", "-g", "30", "-bf", "0", "-threads", "1", "-slices", "1", "-f", "m4v", "-"], capture_output=True, check=True).stdout
+    at = [m.start() for m in re.finditer(b"\0\0\1\xb6", raw)]
+    heads = [raw.rfind(b"\0\0\1\xb0", 0, x) for x in at]  # what comes before a whole picture belongs to it
+    starts = [h if h >= 0 and (i == 0 or h > at[i - 1]) else x for i, (h, x) in enumerate(zip(heads, at))]
+    return [raw[x:y] for x, y in zip(starts, [*starts[1:], None])]
 
 
 class Shots(pretend.test_play.Whole):
@@ -95,7 +98,7 @@ class Shots(pretend.test_play.Whole):
         fill(ps3 / "dev_hdd0")
         (ps3 / "dev_usb000").mkdir()
         (ps3 / "dev_flash2/etc/xRegistry.sys").write_bytes(pretend.settings_file([pretend.ME]))
-        play = pretend.RemotePlay([pretend.ME], self.helper + 3, masks=pretend.MASKS, video=video()).start()
+        play = pretend.RemotePlay([pretend.ME], self.helper + 3, masks=pretend.MASKS, large=video()).start()
         self.addCleanup(play.stop)
         send = self.root / "Downloads"
         send.mkdir()

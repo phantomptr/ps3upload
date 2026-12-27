@@ -6,6 +6,9 @@
     python3 scripts/first_test.py            finds the PS3, then looks, shows a message, and sends one file and back
     python3 scripts/first_test.py --mb 100   the same with a larger file, for the speed
     python3 scripts/first_test.py --discs    also puts a small made-up disc image into the drive and takes it out
+    python3 scripts/first_test.py --care     the fan and the clock only, 5 minutes, somebody at the TV: Smart cooling on and off, the
+                                             clock read and, after a yes, set, and a restart from the PS3's own menu with cooling on.
+                                             The fan is the PS3's own again at the end
     python3 scripts/first_test.py --start BLES01234    also starts this game and closes it after 30 s: only with somebody at
                                              the TV, nothing open on the PS3, and a game whose save may be lost
 
@@ -130,6 +133,7 @@ def main():
     a.add_argument("--start", metavar="ID")
     a.add_argument("--mb", type=int)
     a.add_argument("--all", action="store_true")
+    a.add_argument("--care", action="store_true")
     # For the rehearsal with a pretend PS3 (tests/pretend_first_test.py): shorter waits, and where its helper is.
     a.add_argument("--hold", type=float, default=1, help=argparse.SUPPRESS)
     a.add_argument("--helper-port", type=int, help=argparse.SUPPRESS)
@@ -141,7 +145,7 @@ def main():
     ask = Engine(a.port)
     failed = []
     kept = None
-    if a.all:
+    if a.all or a.care:
         kept = ROOT / "output" / time.strftime("first-test-%Y-%m-%d-%H%M%S.txt")
         kept.parent.mkdir(exist_ok=True)
 
@@ -476,6 +480,96 @@ def main():
             ask("POST", f"{at}/boot", {"on": False})
         return f"answers {up:.0f} s after the restart, and is still there 150 s later"
 
+    zone = (time.localtime().tm_gmtoff or 0) // 60  # as the page tells it
+
+    def care():
+        """What the fan and the clock do now."""
+        return ask("GET", f"{at}/status?zone={zone}")
+
+    def fan_line(s):
+        return f"{s['sensors']['cpu_c']}/{s['sensors']['rsx_c']} °C, fan {s['sensors']['fan_percent']} %, with {s['fan']['holder']}"
+
+    def smart_cooling():
+        s = care()
+        if not s["fan"]:
+            return "this PS3 does not let PS3Upload have its fan"
+        lines = [f"before: {fan_line(s)}"]
+        ask("POST", f"{at}/fan", {"choice": "balanced"})
+        for after in (3, 12, 25, 45):
+            time.sleep((after - (0, 3, 12, 25)[(3, 12, 25, 45).index(after)]) * a.hold)
+            s = care()
+            lines.append(f"{after} s: {fan_line(s)}")
+            tell(f"       {lines[-1]}")
+            if s["fan"]["trouble"]:
+                raise RuntimeError(f"it did not stay: {lines}")
+        if s["fan"]["holder"] != "ours":
+            raise RuntimeError(f"the PS3 did not let it: {lines}")
+        return "; ".join(lines)
+
+    def fan_back():
+        ask("POST", f"{at}/fan", {"choice": "auto"})
+        time.sleep(20 * a.hold)
+        s = care()
+        if s["fan"] and s["fan"]["holder"] != "ps3":
+            ask("POST", f"{at}/fan", {"choice": "auto"})  # Cobra may have set one more speed
+            time.sleep(10 * a.hold)
+            s = care()
+            if s["fan"]["holder"] != "ps3":
+                raise RuntimeError(f"{fan_line(s)}. Turn the PS3 off and on")
+        return fan_line(s) if s["fan"] else "never taken"
+
+    def clock_read():
+        s = care()["clock"]
+        if not s:
+            return "the PS3 does not say"
+        said = ask("GET", f"{at}/clock")
+        try:
+            said = ask("GET", f"{at}/clock?network=true")
+        except RuntimeError as e:  # some networks do not let the question out
+            said["network"] = str(e)
+        return f"{s}; {said}"
+
+    def clock_set():
+        ask("POST", f"{at}/clock", {"set": True, "zone": zone})
+        s = care()["clock"]
+        if s["shown"] is None or abs(s["shown"]) > 3:
+            raise RuntimeError(f"it did not take it: {s}")
+        return seen("Does the TV show the right time, at the top right of the menu? (It may take a minute.)")
+
+    def restart_with_cooling():
+        """Nobody tells Cobra to stop then: does the fan keep a speed that nobody looks after?"""
+        ask("POST", f"{at}/fan", {"choice": "balanced"})
+        time.sleep(15 * a.hold)
+        lines = [f"before: {fan_line(care())}"]
+        input("\n>>> Restart the PS3 from its own menu now (hold the PS button, or Users > Turn Off System). When its menu is back, open PS3Upload on it if it does not start by itself. Then press Enter ")
+        end = time.monotonic() + 240
+        while True:
+            try:
+                s = care()
+                break
+            except RuntimeError:
+                if time.monotonic() > end:
+                    raise RuntimeError("the PS3 does not answer. Is PS3Upload open on it?") from None
+                time.sleep(3 * a.hold)
+        lines.append(f"after: {fan_line(s)}")
+        for after in (30, 60):
+            time.sleep(30 * a.hold)
+            lines.append(f"{after} s: {fan_line(care())}")
+        return "; ".join(lines)
+
+    def the_care():
+        step("the clock, only read", clock_read)
+        if not care()["fan"]:
+            tell("no     control of the fan here (Cobra 8.4 or newer can)")
+        elif yes("The fan next: Smart cooling for a minute. It may be loud for half of that. Go on?"):
+            try:
+                if step("Smart cooling", smart_cooling) and yes("With cooling on, may the PS3 restart? You do that at the PS3."):
+                    step("a restart with cooling on", restart_with_cooling)
+            finally:
+                step("the fan is the PS3's again", fan_back)
+        if (care()["clock"] or {}).get("shown") is not None and yes("May the PS3's clock be set to the time of this computer?"):
+            step("the clock is set", clock_set)
+
     def cool_and_there():
         """Between the parts: does it answer, and is it cool enough to go on?"""
         try:
@@ -503,6 +597,8 @@ def main():
                 step("a save there and back", lambda: a_save(game))
         if cool_and_there() and yes("May the PS3 install PS3Upload again by itself, with nobody pressing anything?"):
             step("installs by itself", installs_by_itself)
+        if cool_and_there():
+            the_care()
         if cool_and_there() and yes("Last: may the PS3 restart now, with PS3Upload starting by itself? About five minutes."):
             step("start with the PS3", starts_with_it)
 
@@ -511,7 +607,11 @@ def main():
         print("Stop at any time with Ctrl+C. Should the PS3 stand still: hold its power button until it is off.")
         if not yes("Is all of that so?"):
             sys.exit("Then later.")
-    if step("look", look):
+    if a.care and not a.all:
+        if step("look", look):
+            the_care()
+            step("look again", look)
+    elif step("look", look):
         stick = usb()
         step("message", message)
         if a.all:

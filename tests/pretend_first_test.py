@@ -55,8 +55,9 @@ def the_first_test(rig, keep):
     ps3.start()
     kept = None
     try:
-        # Is all so, the message, Remote Play, the game's number, its title is there, look, X, the save, installs, seen, restart, goes on.
-        said = ["y", "y", "y", "1", "", "", "y", "y", "y", "y", "y", keep]
+        # Is all so, the message, Remote Play, the game's number, its title is there, look, X, the save, installs, seen, the fan, no
+        # restart with it, restart, goes on. The pretend PS3 does not say its time zone, so the clock is only read.
+        said = ["y", "y", "y", "1", "", "", "y", "y", "y", "y", "y", "n", "y", keep]
         test = subprocess.run([sys.executable, str(ROOT / "scripts/first_test.py"), "--all", "--port", str(rig.port), "--mb", "2", "--hold", "0.05", "--helper-port", str(rig.ps3.port)],
                               input="\n".join(said) + "\n", capture_output=True, text=True, timeout=150, env={**os.environ, "ENGINE": ENGINE})
         kept = next((line.split(": ", 1)[1] for line in test.stdout.splitlines() if line.startswith("What came out: ")), None)
@@ -64,6 +65,7 @@ def the_first_test(rig, keep):
         print(test.stdout if "-v" in sys.argv else "", end="")
         lines = pathlib.Path(kept).read_text()
         assert "Paper Boats" not in lines and "BLES01976" not in test.stdout, "a name in what is kept, or the one that must not be started"
+        assert "ok     Smart cooling" in lines and "ok     the fan is the PS3's again" in lines, lines[-3500:]
         assert len(restarts) == 1 and (save / "DATA").read_bytes() == b"d" * 5000
         assert [pad for pad in remote.pads if pad["buttons"] == (0, 0x40)], "no X"
         assert rig.status()["starts_with_ps3"] is (keep == "y")

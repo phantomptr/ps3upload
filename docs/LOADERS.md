@@ -267,6 +267,10 @@ signing it on the computer first.
 
 ## Fan and clock (helper 0.0.15, loader 0.0.7; sources of 2026-12-27; only the fan targets were tried on a PS3)
 
+**To try on a real PS3**: `python3 scripts/first_test.py --care`, 5 minutes with somebody at the TV, in the order from safe to less
+safe. The open question is its restart from the PS3's own menu while a program has the fan: whether the fan then keeps a speed
+that nobody looks after. Later, with a game: Balanced takes over near 68 °C and settles near 65 °C.
+
 Sources: Cobra 8.5, `8.5/4.93/EVILNAT/PEX/SRC/stage2/fan_control.c` and `main.c` (github.com/xXEvilnatXx/Cobra-PS3 608ac4a),
 webMAN MOD `include/poll/fancontrol*.h`, `include/feat/clock.h`, `include/www/www_start.h`, RPCS3 `sys_time.cpp`, `sys_ss.cpp`,
 `cellRtc.cpp`, ps3-health `mod_clock.c` (github.com/lucasdaddiego/ps3-health).
