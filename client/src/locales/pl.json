@@ -633,6 +633,8 @@
   "said_broke_why": "Połączenie z PS3 zostało przerwane: {why}",
   "said_broke": "Połączenie z PS3 zostało przerwane",
   "said_closed": "PS3 zamknęła połączenie",
+  "said_broken": "Coś poszło nie tak w PS3Upload. Zapisz zgłoszenie błędu i spróbuj ponownie",
+  "said_case_here": "Dwa pliki różnią się tylko wielkością liter, a dysk tego komputera nie może ich obu przechować: {names}",
   "said_silent": "PS3 przestała odpowiadać",
   "said_frozen": "PS3 nie odpowiedziała na czas. Jeśli jej obraz się zawiesił, uruchom ją ponownie",
   "said_restarting": "PS3 uruchamia się ponownie lub wyłącza. Poczekaj minutę",

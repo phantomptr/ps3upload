@@ -633,6 +633,8 @@
   "said_broke_why": "Megszakadt a kapcsolat a PS3-mal: {why}",
   "said_broke": "Megszakadt a kapcsolat a PS3-mal",
   "said_closed": "A PS3 lezárta a kapcsolatot",
+  "said_broken": "Valami hiba történt a PS3Uploadban. Ments el egy hibajelentést, majd próbáld újra",
+  "said_case_here": "Két fájl csak kis- és nagybetűkben tér el, ezt a számítógép meghajtója nem tudja tárolni: {names}",
   "said_silent": "A PS3 már nem válaszol",
   "said_frozen": "A PS3 nem válaszolt időben. Ha lefagyott a képernyője, indítsd újra",
   "said_restarting": "A PS3 újraindul vagy kikapcsol. Várj egy percet",

@@ -643,7 +643,13 @@ async fn measure(
     if !ftp.can_sum() {
         return Err(bad(crate::copy::NEEDS_HELPER));
     }
-    let (bytes, files, folders, whole) = ftp.measure(&path).await?;
+    let (bytes, files, folders, whole) = match ftp.measure(&path).await {
+        Err(FtpError::Reply { code: 550, .. }) => {
+            let why = format!("This folder is not there: {path}");
+            return Err(ApiError(StatusCode::NOT_FOUND, why));
+        }
+        other => other?,
+    };
     ftp.quit().await;
     Ok(Json(json!({ "bytes": bytes, "files": files, "folders": folders, "whole": whole })))
 }
@@ -1168,6 +1174,7 @@ async fn updates_start(
         return Err(bad("There are no newer updates"));
     }
     let folder = report::downloads()?.join("PS3 updates");
+    let on = id.clone();
     let (queue, last) = (app.queue.clone(), std::sync::Mutex::new(None::<String>));
     let ready = move |file: &FsPath| {
         let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -1189,7 +1196,7 @@ async fn updates_start(
         *last = Some(view.id);
         true
     };
-    app.updates.start(&input.title, &input.name, list, folder, ready).map_err(bad)?;
+    app.updates.start(&on, &input.title, &input.name, list, folder, ready).map_err(bad)?;
     Ok(Json(app.updates.view()))
 }
 

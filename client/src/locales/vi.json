@@ -633,6 +633,8 @@
   "said_broke_why": "Kết nối với PS3 bị ngắt: {why}",
   "said_broke": "Kết nối với PS3 bị ngắt",
   "said_closed": "PS3 đã đóng kết nối",
+  "said_broken": "Đã xảy ra lỗi trong PS3Upload. Hãy lưu báo cáo lỗi rồi thử lại",
+  "said_case_here": "Hai tệp chỉ khác nhau chữ hoa và chữ thường, ổ đĩa của máy tính này không thể lưu cả hai: {names}",
   "said_silent": "PS3 không còn trả lời",
   "said_frozen": "PS3 không trả lời kịp. Nếu màn hình của nó bị đứng, hãy khởi động lại",
   "said_restarting": "PS3 đang khởi động lại hoặc tắt. Hãy đợi một phút",

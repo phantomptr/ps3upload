@@ -633,6 +633,8 @@
   "said_broke_why": "Koneksi ke PS3 terputus: {why}",
   "said_broke": "Koneksi ke PS3 terputus",
   "said_closed": "PS3 menutup koneksi",
+  "said_broken": "Terjadi kesalahan di PS3Upload. Simpan laporan bug, lalu coba lagi",
+  "said_case_here": "Dua file hanya berbeda huruf besar dan kecil, dan drive komputer ini tidak bisa menyimpan keduanya: {names}",
   "said_silent": "PS3 berhenti menjawab",
   "said_frozen": "PS3 tidak menjawab tepat waktu. Kalau layarnya macet, mulai ulang PS3",
   "said_restarting": "PS3 sedang memulai ulang atau mati. Tunggu satu menit",

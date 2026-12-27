@@ -15,7 +15,7 @@ export function worth(entries: LocalEntry[]): LocalEntry[] {
 }
 
 /** Something the engine unpacks or fetches: how far it is, and what came out. */
-function useWork(onDone: (entries: LocalEntry[], folder: string) => Promise<void> | void) {
+function useWork(onDone: (entries: LocalEntry[], folder: string, open: () => boolean) => Promise<void> | void) {
   const [work, setWork] = useState<Unpacking | null>(null);
   const action = useAction();
   const { run } = action;
@@ -30,7 +30,15 @@ function useWork(onDone: (entries: LocalEntry[], folder: string) => Promise<void
   useEffect(() => {
     if (work?.state !== "done" || !work.folder) return;
     const folder = work.folder;
-    void run(async () => done.current((await api.local(folder)).entries, folder));
+    // Cancelled meanwhile: what was unpacked is gone already.
+    let open = true;
+    void run(async () => {
+      const { entries } = await api.local(folder);
+      if (open) await done.current(entries, folder, () => open);
+    });
+    return () => {
+      open = false;
+    };
   }, [work, run]);
   return {
     work,
@@ -63,9 +71,9 @@ export function UnpackDialog({
   onFound: (what: LocalEntry[] | GameFolder) => void;
   onClose: () => void;
 }) {
-  const it = useWork(async (entries, folder) => {
+  const it = useWork(async (entries, folder, open) => {
     const game = await api.inspectGameFolder(folder).catch(() => null);
-    onFound(game ?? worth(entries));
+    if (open()) onFound(game ?? worth(entries));
   });
   const stop = () => {
     it.stop();

@@ -633,6 +633,8 @@
   "said_broke_why": "與 PS3 的連線中斷：{why}",
   "said_broke": "與 PS3 的連線中斷",
   "said_closed": "PS3 關閉了連線",
+  "said_broken": "PS3Upload 出了問題。請儲存一份錯誤報告，然後再試一次",
+  "said_case_here": "有兩個檔案只有大小寫不同，這台電腦的磁碟無法同時儲存：{names}",
   "said_silent": "PS3 不再回應",
   "said_frozen": "PS3 沒有及時回應。如果畫面停住了，請重新啟動 PS3",
   "said_restarting": "PS3 正在重新啟動或關機。請等一分鐘",

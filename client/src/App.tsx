@@ -9,6 +9,7 @@ import { Shell } from "./layout/Shell";
 import { Toasts } from "./layout/Toasts";
 import { go, useScreen } from "./nav";
 import { useTransferNotices } from "./notices";
+import { Broken } from "./Broken";
 import { ConsoleForm } from "./screens/ConsoleForm";
 import { ConsoleScreen } from "./screens/ConsoleScreen";
 import { Connection } from "./screens/Connection";
@@ -45,7 +46,8 @@ export function App() {
   const { theme, setTheme, dark } = useTheme();
   const [consoles, setConsoles] = useState<Console[] | null>(null);
   const [chosen, setChosen] = useState(() => localStorage.getItem(CHOSEN));
-  const [path, setPath] = useState(START);
+  /** The folder that is open in Files, and on which PS3. */
+  const [open, setOpen] = useState({ on: "", path: START });
   const [transfers, setTransfers] = useState<Transfer[] | null>(null);
   const [gone, setGone] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -96,13 +98,15 @@ export function App() {
   }, []);
 
   const console = consoles?.find((c) => c.id === chosen) ?? consoles?.[0];
+  const on = console?.id ?? "";
+  const path = open.on === on ? open.path : START;
+  const setPath = (next: string) => setOpen({ on, path: next });
   const live = useStatus(console);
   const starter = useStarter(console, live);
   const playing = useSession().now?.console.id;
   const choose = (id: string) => {
     localStorage.setItem(CHOSEN, id);
     setChosen(id);
-    setPath(START);
   };
   const added = (c: Console) => {
     choose(c.id);
@@ -183,9 +187,9 @@ export function App() {
       case "saves":
         return <Saves key={console.id} console={console} onSent={sent} />;
       case "send":
-        return <Send console={console} live={live} path={path} onSent={sent} onArchive={setArchive} onFound={found} />;
+        return <Send key={console.id} console={console} live={live} path={path} onSent={sent} onArchive={setArchive} onFound={found} />;
       case "files":
-        return <Files console={console} path={path} onPath={setPath} onSent={sent} />;
+        return <Files key={console.id} console={console} path={path} onPath={setPath} onSent={sent} />;
       case "storage":
         return <Storage key={console.id} console={console} live={live} openFolder={openFolder} />;
       case "photos":
@@ -242,7 +246,7 @@ export function App() {
             <Notice>{t("engine_gone")}</Notice>
           </div>
         )}
-        {inside()}
+        <Broken key={`${screen} ${on}`}>{inside()}</Broken>
       </Shell>
       {playing && !(screen === "play" && playing === console?.id) && (
         <Mini

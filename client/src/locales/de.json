@@ -633,6 +633,8 @@
   "said_broke_why": "Die Verbindung zur PS3 ist abgebrochen: {why}",
   "said_broke": "Die Verbindung zur PS3 ist abgebrochen",
   "said_closed": "Die PS3 hat die Verbindung geschlossen",
+  "said_broken": "In PS3Upload ist etwas schiefgegangen. Speichere einen Fehlerbericht und versuch es noch einmal",
+  "said_case_here": "Zwei Dateien unterscheiden sich nur in Groß- und Kleinschreibung, das kann das Laufwerk dieses Computers nicht speichern: {names}",
   "said_silent": "Die PS3 antwortet nicht mehr",
   "said_frozen": "Die PS3 hat nicht rechtzeitig geantwortet. Wenn ihr Bild eingefroren ist, starte sie neu",
   "said_restarting": "Die PS3 startet neu oder schaltet sich aus. Warte eine Minute",

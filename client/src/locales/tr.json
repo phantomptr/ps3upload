@@ -633,6 +633,8 @@
   "said_broke_why": "PS3 ile bağlantı koptu: {why}",
   "said_broke": "PS3 ile bağlantı koptu",
   "said_closed": "PS3 bağlantıyı kapattı",
+  "said_broken": "PS3Upload'da bir sorun oluştu. Bir hata raporu kaydedip yeniden deneyin",
+  "said_case_here": "İki dosya yalnızca büyük/küçük harfte farklı ve bu bilgisayarın sürücüsü ikisini birden saklayamaz: {names}",
   "said_silent": "PS3 artık yanıt vermiyor",
   "said_frozen": "PS3 zamanında yanıt vermedi. Ekranı donduysa yeniden başlat",
   "said_restarting": "PS3 yeniden başlıyor veya kapanıyor. Bir dakika bekle",

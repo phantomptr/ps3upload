@@ -633,6 +633,8 @@
   "said_broke_why": "与 PS3 的连接中断：{why}",
   "said_broke": "与 PS3 的连接中断",
   "said_closed": "PS3 关闭了连接",
+  "said_broken": "PS3Upload 出了问题。请保存一份错误报告，然后重试",
+  "said_case_here": "有两个文件仅大小写不同，这台电脑的硬盘无法同时保存：{names}",
   "said_silent": "PS3 不再回应",
   "said_frozen": "PS3 没有及时回应。如果画面卡住了，请重启 PS3",
   "said_restarting": "PS3 正在重启或关机。请等一分钟",

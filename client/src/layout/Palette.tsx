@@ -1,5 +1,5 @@
 import { Cable, Disc3, FolderCog, FolderUp, Gamepad2, type LucideIcon, Moon, PackagePlus, Plus, Search, Sun } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { Console } from "../api";
 import { find, knownItems } from "../library";
 import { go, type Screen, SCREENS } from "../nav";
@@ -32,7 +32,8 @@ export function Palette(p: {
   const box = useRef<HTMLDialogElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const id = useId();
-  useEffect(() => {
+  // Not useEffect: see Dialog.
+  useLayoutEffect(() => {
     const dialog = box.current;
     dialog?.showModal();
     return () => dialog?.close();

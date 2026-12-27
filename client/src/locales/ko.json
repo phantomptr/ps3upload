@@ -633,6 +633,8 @@
   "said_broke_why": "PS3와의 연결이 끊어졌습니다: {why}",
   "said_broke": "PS3와의 연결이 끊어졌습니다",
   "said_closed": "PS3가 연결을 닫았습니다",
+  "said_broken": "PS3Upload에 문제가 발생했습니다. 버그 신고를 저장한 뒤 다시 시도하세요",
+  "said_case_here": "대소문자만 다른 파일이 두 개 있어 이 컴퓨터의 드라이브에 함께 저장할 수 없습니다: {names}",
   "said_silent": "PS3가 더 이상 응답하지 않습니다",
   "said_frozen": "PS3가 제시간에 응답하지 않았습니다. 화면이 멈췄다면 다시 시작하세요",
   "said_restarting": "PS3가 다시 시작하거나 꺼지는 중입니다. 1분 정도 기다리세요",

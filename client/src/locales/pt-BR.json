@@ -633,6 +633,8 @@
   "said_broke_why": "A conexão com o PS3 caiu: {why}",
   "said_broke": "A conexão com o PS3 caiu",
   "said_closed": "O PS3 fechou a conexão",
+  "said_broken": "Algo deu errado no PS3Upload. Salve um relatório de bug e tente de novo",
+  "said_case_here": "Dois arquivos diferem apenas em maiúsculas e minúsculas, e o disco deste computador não consegue guardar os dois: {names}",
   "said_silent": "O PS3 parou de responder",
   "said_frozen": "O PS3 não respondeu a tempo. Se a tela dele estiver travada, reinicie-o",
   "said_restarting": "O PS3 está reiniciando ou desligando. Espere um minuto",

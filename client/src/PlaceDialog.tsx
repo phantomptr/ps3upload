@@ -1,5 +1,5 @@
 import { ArrowUp, Folder, FolderPlus, HardDrive } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorText, type RemoteFolder } from "./api";
 import { baseName, drive, join, size } from "./format";
 import { t } from "./strings";
@@ -31,38 +31,46 @@ export function PlaceDialog({
   const [problem, setProblem] = useState<string | null>(null);
   const [name, setName] = useState<string | null>(null);
   const { busy, error, run } = useAction();
+  /** Those that are done already must not be asked for again when a later one failed. */
+  const [left, setLeft] = useState(paths);
+  const latest = useRef(0);
 
   const load = useCallback(async () => {
+    // A slow answer for a folder that was left would be checked for "there already" in place of the open one.
+    const mine = ++latest.current;
     setFolder(null);
     setProblem(null);
     try {
-      setFolder(await api.files(console, path));
+      const next = await api.files(console, path);
+      if (mine === latest.current) setFolder(next);
     } catch (e) {
-      setProblem(errorText(e));
+      if (mine === latest.current) setProblem(errorText(e));
     }
   }, [console, path]);
   useEffect(() => void load(), [load]);
 
   const dirs = folder?.entries.filter((e) => e.dir && !(path === "/" && SYSTEM.test(e.name)));
-  const taken = paths.map(baseName).filter((n) => folder?.entries.some((e) => e.name.toLowerCase() === n.toLowerCase()));
+  const taken = left.map(baseName).filter((n) => folder?.entries.some((e) => e.name.toLowerCase() === n.toLowerCase()));
   const go = () =>
     run(async () => {
       // The PS3 renames at once, but never over something.
-      if (moves && taken.length === 0 && paths.every((p) => drive(p) === drive(path))) {
-        for (const p of paths) await api.rename(console, p, join(path, baseName(p)));
-        return onMoved();
+      const atOnce = moves && taken.length === 0 && left.every((p) => drive(p) === drive(path));
+      for (const p of left) {
+        await (atOnce ? api.rename(console, p, join(path, baseName(p))) : api.copy(console, p, path, moves));
+        setLeft((all) => all.filter((one) => one !== p));
       }
-      for (const p of paths) await api.copy(console, p, path, moves);
+      if (atOnce) return onMoved();
       onStarted();
     });
 
   return (
     <Dialog
       title={t(moves ? "move_to_title" : "copy_to_title")}
-      onClose={onClose}
+      onClose={left.length < paths.length && moves ? onMoved : onClose}
+      busy={busy}
       footer={
         <>
-          <Button onClick={onClose}>{t("cancel")}</Button>
+          <Button disabled={busy} onClick={left.length < paths.length && moves ? onMoved : onClose}>{t("cancel")}</Button>
           <Button look="primary" busy={busy} disabled={!folder?.can_add} onClick={go}>
             {t(taken.length > 0 ? "replace" : moves ? "move_go" : "copy_go")}
           </Button>

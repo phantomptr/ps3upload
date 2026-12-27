@@ -662,6 +662,8 @@ export const en = {
   said_broke_why: "The connection to the PS3 broke: {why}",
   said_broke: "The connection to the PS3 broke",
   said_closed: "The PS3 closed the connection",
+  said_broken: "Something went wrong in PS3Upload. Save a bug report, then try again",
+  said_case_here: "Two files differ only in upper and lower case, which this computer's drive cannot hold: {names}",
   said_silent: "The PS3 stopped answering",
   said_frozen: "The PS3 did not answer in time. If its screen is frozen, restart it",
   said_restarting: "The PS3 is restarting or turning off. Wait a minute",

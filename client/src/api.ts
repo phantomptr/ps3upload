@@ -1,5 +1,6 @@
 import type { Access, Agent, Agents, Calls, routes, tools } from "./mcp";
 import { inWords, said } from "./said";
+import { t } from "./strings";
 
 export interface Console {
   id: string;
@@ -95,6 +96,8 @@ export interface GameUpdate {
 /** Updates that are being fetched from Sony's server. */
 export interface Fetching {
   state: "running" | "done" | "failed" | "stopped";
+  /** The PS3 they are for. */
+  console: string;
   id: string;
   title: string;
   bytes_done: number;
@@ -303,7 +306,11 @@ export interface Update {
 }
 
 /** The engine itself did not answer (not: the PS3 did not). */
-export class EngineGone extends Error {}
+export class EngineGone extends Error {
+  constructor() {
+    super(t("engine_gone"));
+  }
+}
 
 /** The engine said no. 409: something is there already. */
 export class Refused extends Error {
@@ -314,6 +321,14 @@ export class Refused extends Error {
     super(message);
   }
 }
+
+/** For a question about a folder: `other` when it is not there. Any other answer is a failure, and no "empty". */
+export const orMissing =
+  <T,>(other: T) =>
+  (e: unknown): T => {
+    if (e instanceof Refused && e.status === 404) return other;
+    throw e;
+  };
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   let response: Response;

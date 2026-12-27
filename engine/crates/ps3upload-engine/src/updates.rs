@@ -244,6 +244,8 @@ async fn get_list(id: &str) -> Result<String, String> {
 #[derive(Debug, Clone, Serialize)]
 pub struct View {
     pub state: State,
+    /// The PS3 they are for.
+    pub console: String,
     pub id: String,
     pub title: String,
     pub bytes_done: u64,
@@ -254,6 +256,7 @@ pub struct View {
 }
 
 struct Fetch {
+    console: String,
     id: String,
     title: String,
     total: u64,
@@ -282,6 +285,7 @@ impl Updates {
         };
         Some(View {
             state,
+            console: f.console.clone(),
             id: f.id.clone(),
             title: f.title.clone(),
             bytes_done: f.done.load(Ordering::Relaxed),
@@ -307,6 +311,7 @@ impl Updates {
     /// answers no, the rest is left.
     pub fn start(
         &self,
+        console: &str,
         id: &str,
         title: &str,
         list: Vec<Update>,
@@ -331,6 +336,7 @@ impl Updates {
             return Err(format!("Not enough space in {}", folder.display()));
         }
         let fetch = Arc::new(Fetch {
+            console: console.into(),
             id: id.into(),
             title: title.into(),
             total,
@@ -571,7 +577,7 @@ mod tests {
         assert_eq!(all[0].version, "01.01");
         let dir = tempfile::tempdir().unwrap();
         let updates = Updates::default();
-        updates.start("BCES00065", "x", all, dir.path().into(), |_| true).unwrap();
+        updates.start("a", "BCES00065", "x", all, dir.path().into(), |_| true).unwrap();
         while updates.view().unwrap().state == State::Running {
             tokio::time::sleep(Duration::from_millis(200)).await;
         }

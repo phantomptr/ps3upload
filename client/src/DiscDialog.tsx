@@ -1,6 +1,6 @@
 import { Disc3 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api, type DiscInfo, type LocalEntry, type System } from "./api";
+import { api, orMissing, type DiscInfo, type LocalEntry, type System } from "./api";
 import { isDisc, size } from "./format";
 import { SYSTEMS } from "./library";
 import { HowLong } from "./HowLong";
@@ -81,7 +81,7 @@ export function DiscDialog({
       if (taken.length === 0) {
         const same: string[] = [];
         for (const kind of new Set(rows.map((r) => r.kind))) {
-          const there = await api.files(console, `${drive}/${FOLDERS[kind]}`).catch(() => ({ entries: [] }));
+          const there = await api.files(console, `${drive}/${FOLDERS[kind]}`).catch(orMissing({ entries: [] }));
           const names = new Set(there.entries.map((e) => e.name.toLowerCase()));
           same.push(...rows.filter((r) => r.kind === kind && ["", ".0"].some((end) => names.has(r.entry.name.toLowerCase() + end))).map((r) => r.entry.name));
         }
