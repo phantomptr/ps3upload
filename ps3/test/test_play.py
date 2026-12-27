@@ -211,7 +211,7 @@ class Play(unittest.TestCase):
     def connect(self):
         s = socket.create_connection(("127.0.0.1", self.port), timeout=5)
         f = s.makefile("r")
-        self.assertEqual(f.readline(), "PS3Upload play 0.0.19\n")
+        self.assertEqual(f.readline(), "PS3Upload play 0.0.20\n")
         return s, f
 
     def said(self):

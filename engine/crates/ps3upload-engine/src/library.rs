@@ -169,12 +169,15 @@ pub async fn saves(ftp: &mut Ftp) -> Result<(Vec<String>, Vec<Save>), FtpError> 
         for entry in folders(ftp, &saves_of(user)).await? {
             let path = paths::join(&saves_of(user), &entry.name);
             let sfo = small(ftp, &paths::join(&path, "PARAM.SFO"), SFO).await?.unwrap_or_default();
+            // A game that writes into a file of its save does not change the folder's own date.
+            let files = ftp.list(&path).await?.map(|l| l.entries).unwrap_or_default();
+            let newest = files.into_iter().map(|e| e.modified).max().unwrap_or_default();
             saves.push(Save {
                 title: line(&sfo, "TITLE").unwrap_or_else(|| entry.name.clone()),
                 detail: line(&sfo, "SUB_TITLE").or_else(|| line(&sfo, "DETAIL")),
                 user: user.clone(),
                 name: entry.name,
-                modified: entry.modified,
+                modified: entry.modified.max(newest),
                 path,
             });
         }

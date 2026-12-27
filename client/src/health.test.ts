@@ -4,7 +4,7 @@ import { findings } from "./screens/Health";
 import { nextLook } from "./status";
 
 const clock = (more: Partial<Clock>): Clock => ({
-  shown: 3, world: 3, zone: 0, lost: false, itself: false, mended: false, keep: false, ended: false, ...more,
+  state: "right", minutes: 0, shown: 3, world: 3, zone: 0, itself: false, mended: false, keep: false, ended: false, ...more,
 });
 const status = (more: Partial<Status>, cpu = 60): Status => ({
   helper: "0.0.12", webman: null, firmware: null, game: null, uptime: null, runtime: null,
@@ -21,7 +21,7 @@ test("a PS3 that is all right has nothing to complain about", () => {
 });
 
 test("says what is wrong, the worst first", () => {
-  const all = findings(status({ clock: clock({ shown: -3600, world: -3600 }), volumes: [{ path: "/dev_hdd0", free: 1e9 }] }, 78), null, [
+  const all = findings(status({ clock: clock({ state: "off", minutes: 60 }), volumes: [{ path: "/dev_hdd0", free: 1e9 }] }, 78), null, [
     { path: "a", name: "a", kind: "package", size: 5e9, modified: "" },
   ]);
   expect(all.map((f) => f.tone)).toEqual(["bad", "warn", "warn", "tip", "tip", "good"]);
@@ -36,12 +36,12 @@ test("offers what helps, and only then", () => {
   expect(does(status({}, 78))).toEqual(["smart"]);
   expect(does(status({ fan: null }, 78))).toEqual([]);
   expect(does(status({ fan: { choice: "cool", holder: "ours", keep: 60, trouble: false } }, 78))).toEqual([]);
-  expect(does(status({ clock: clock({ shown: -7200, world: -7200 }) }))).toEqual(["clock"]);
-  expect(does(status({ clock: clock({ shown: -7e8, world: -7e8, lost: true }) }))).toEqual(["look_after"]);
+  expect(does(status({ clock: clock({ state: "off", minutes: 120 }) }))).toEqual(["clock"]);
+  expect(does(status({ clock: clock({ state: "lost" }) }))).toEqual(["look_after"]);
 });
 
 test("the owner's PS3: its menu shows the right time", () => {
-  const all = findings(status({ clock: clock({ shown: -54, world: -3654, zone: 60 }) }, 67), undefined, null);
+  const all = findings(status({ clock: clock({ state: "zone", minutes: 60, shown: -54, world: -3654, zone: 60 }) }, 67), undefined, null);
   expect(all.map((f) => f.tone)).toEqual(["tip", "good", "good", "good"]);
 });
 

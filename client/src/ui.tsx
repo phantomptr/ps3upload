@@ -5,9 +5,11 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import { errorText } from "./api";
 import { t } from "./strings";
 
@@ -79,16 +81,20 @@ export function Dialog({
   children,
   footer,
   wide = false,
+  busy = false,
 }: {
   title: string;
   wide?: boolean;
+  /** Something is on its way that Esc does not stop. */
+  busy?: boolean;
   onClose: () => void;
   children: ReactNode;
   footer: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
-  useEffect(() => {
+  // Not useEffect: when that ends, the window is gone from the page already, and the focus with it.
+  useLayoutEffect(() => {
     const dialog = ref.current;
     dialog?.showModal();
     return () => dialog?.close();
@@ -100,7 +106,7 @@ export function Dialog({
       aria-labelledby={id}
       onCancel={(e) => {
         e.preventDefault();
-        onClose();
+        if (!busy) onClose();
       }}
     >
       <h1 id={id} className="px-5 pt-5 pb-3 text-lg font-semibold break-words">
@@ -130,9 +136,10 @@ export function Confirm({
     <Dialog
       title={title}
       onClose={onClose}
+      busy={action.busy}
       footer={
         <>
-          <Button autoFocus onClick={onClose}>
+          <Button autoFocus disabled={action.busy} onClick={onClose}>
             {t("cancel")}
           </Button>
           <Button
@@ -451,6 +458,8 @@ export function Menu({ label, items }: { label: string; items: MenuItem[] }) {
         aria-label={label}
         className="menu glass-float"
         onKeyDown={move}
+        // What is in it is made when it opens: a folder can have thousands of them.
+        onBeforeToggle={(e) => e.newState === "open" && flushSync(() => setOpen(true))}
         onToggle={(e) => {
           const now = e.newState === "open";
           setOpen(now);
@@ -459,7 +468,7 @@ export function Menu({ label, items }: { label: string; items: MenuItem[] }) {
           list.current?.querySelector("button")?.focus({ preventScroll: true });
         }}
       >
-        {items.map(({ label, icon: Icon, danger, onClick }) => (
+        {(open ? items : []).map(({ label, icon: Icon, danger, onClick }) => (
           <button
             key={label}
             type="button"

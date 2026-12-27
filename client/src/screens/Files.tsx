@@ -17,7 +17,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { api, type Console, errorText, type RemoteEntry, type RemoteFolder } from "../api";
 import { isPackage, join, size, stamp } from "../format";
 import { FolderDialog } from "../FolderDialog";
@@ -45,6 +45,9 @@ type Open =
   | { what: "rename"; entry: RemoteEntry }
   | { what: "delete" | "copy" | "place" | "move"; names: string[] };
 
+/** So many rows at first, and as many more whenever the end comes near: a folder can have thousands. */
+const ROWS = 150;
+
 export function Files({
   console,
   path,
@@ -61,7 +64,9 @@ export function Files({
   const [open, setOpen] = useState<Open | null>(null);
   const [started, setStarted] = useState<string | null>(null);
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
+  /** By their whole path: an answer can come after another folder was opened. */
   const [measured, setMeasured] = useState<Record<string, string>>({});
+  const [rows, setRows] = useState(ROWS);
   const install = useAction();
   const latest = useRef(0);
 
@@ -84,8 +89,18 @@ export function Files({
     setProblem(null);
     setChosen(new Set());
     setMeasured({});
+    setRows(ROWS);
     void load();
   }, [load]);
+
+  const count = folder?.entries.length ?? 0;
+  const end = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (!end.current || rows >= count) return;
+    const near = new IntersectionObserver((seen) => seen.some((s) => s.isIntersecting) && setRows((n) => n + ROWS), { rootMargin: "1500px" });
+    near.observe(end.current);
+    return () => near.disconnect();
+  }, [rows, count]);
 
   const parts = path.split("/").filter(Boolean);
   const close = () => setOpen(null);
@@ -103,20 +118,38 @@ export function Files({
   };
   const measure = (name: string) =>
     install.run(async () => {
-      setMeasured((all) => ({ ...all, [name]: "…" }));
+      const full = join(path, name);
+      setMeasured((all) => ({ ...all, [full]: "…" }));
       try {
-        const { bytes, files, folders, whole } = await api.measure(console.id, join(path, name));
-        setMeasured((all) => ({ ...all, [name]: `${whole ? "" : "≥ "}${size(bytes)}` }));
+        const { bytes, files, folders, whole } = await api.measure(console.id, full);
+        setMeasured((all) => ({ ...all, [full]: `${whole ? "" : "≥ "}${size(bytes)}` }));
         notify({
           tone: "info",
           title: t("size_of", { name, size: size(bytes) }),
           body: whole ? t("size_more", { files, folders }) : t("size_part"),
         });
       } catch (e) {
-        setMeasured(({ [name]: _, ...rest }) => rest);
+        setMeasured(({ [full]: _, ...rest }) => rest);
         throw e;
       }
     });
+
+  const doing = useRef<Act>(() => undefined);
+  doing.current = (what, entry) => {
+    if (what === "open") onPath(join(path, entry.name));
+    else if (what === "choose") toggle(entry.name);
+    else if (what === "size") void measure(entry.name);
+    else if (what === "rename") setOpen({ what, entry });
+    else if (what === "install") {
+      setStarted(null);
+      void install.run(async () => {
+        await api.install(console.id, join(path, entry.name));
+        setStarted(entry.name);
+      });
+    } else setOpen({ what, names: [entry.name] });
+  };
+  // Always the same one, so that a row is drawn again only when something in it changed.
+  const act = useCallback<Act>((what, entry) => doing.current(what, entry), []);
 
   return (
     <Page
@@ -187,77 +220,18 @@ export function Files({
               </Empty>
             </li>
           )}
-          {folder.entries.map((entry) => {
-            const full = join(path, entry.name);
-            return (
-              <li
-                key={entry.name}
-                className={`card flex items-center gap-1 pe-2 hover:bg-(--float) ${chosen.has(entry.name) ? "border-(--color-accent)/60!" : ""}`}
-              >
-                {path !== "/" && (
-                  <label className="grid min-h-12 w-10 shrink-0 cursor-pointer place-items-center ps-2">
-                    <input
-                      type="checkbox"
-                      aria-label={t("choose_entry", { name: entry.name })}
-                      className="size-4 accent-(--color-accent-solid)"
-                      checked={chosen.has(entry.name)}
-                      onChange={() => toggle(entry.name)}
-                    />
-                  </label>
-                )}
-                {entry.dir ? (
-                  <button
-                    type="button"
-                    className="flex min-h-12 min-w-0 flex-1 items-center gap-3 px-2 text-start"
-                    onClick={() => onPath(full)}
-                  >
-                    <Info entry={entry} root={path === "/"} measured={measured[entry.name]} />
-                  </button>
-                ) : (
-                  <div className="flex min-h-12 min-w-0 flex-1 items-center gap-3 px-2">
-                    <Info entry={entry} root={false} />
-                  </div>
-                )}
-                {!entry.dir && isPackage(entry.name) && (
-                  <IconButton
-                    label={`${t("install")}: ${entry.name}`}
-                    disabled={install.busy}
-                    onClick={() => {
-                      setStarted(null);
-                      void install.run(async () => {
-                        await api.install(console.id, full);
-                        setStarted(entry.name);
-                      });
-                    }}
-                  >
-                    <PackagePlus size={17} />
-                  </IconButton>
-                )}
-                {path !== "/" && (
-                  <Menu
-                    label={t("more_for", { name: entry.name })}
-                    items={[
-                      { label: t("copy_here"), icon: Download, onClick: () => setOpen({ what: "copy", names: [entry.name] }) },
-                      { label: t("copy_to"), icon: CopyPlus, onClick: () => setOpen({ what: "place", names: [entry.name] }) },
-                      ...(entry.dir ? [{ label: t("show_size"), icon: Ruler, onClick: () => void measure(entry.name) }] : []),
-                      ...(entry.can_change
-                        ? [
-                            { label: t("move_to"), icon: FolderInput, onClick: () => setOpen({ what: "move", names: [entry.name] }) },
-                            { label: t("rename"), icon: Pencil, onClick: () => setOpen({ what: "rename", entry }) },
-                            {
-                              label: t("delete"),
-                              icon: Trash2,
-                              danger: true,
-                              onClick: () => setOpen({ what: "delete", names: [entry.name] }),
-                            },
-                          ]
-                        : []),
-                    ]}
-                  />
-                )}
-              </li>
-            );
-          })}
+          {folder.entries.slice(0, rows).map((entry) => (
+            <Row
+              key={entry.name}
+              entry={entry}
+              root={path === "/"}
+              chosen={chosen.has(entry.name)}
+              measured={measured[join(path, entry.name)]}
+              busy={install.busy}
+              act={act}
+            />
+          ))}
+          {rows < count && <li ref={end} aria-hidden className="skeleton h-12" />}
         </ul>
       )}
 
@@ -299,10 +273,16 @@ export function Files({
           )}
           yes={t("delete")}
           onYes={async () => {
+            let left = open.names;
             try {
-              for (const name of open.names) await api.remove(console.id, join(path, name));
+              for (const name of open.names) {
+                await api.remove(console.id, join(path, name));
+                left = left.filter((one) => one !== name);
+              }
             } finally {
-              setChosen(new Set());
+              // After a failure: what is still to be deleted, without those that are gone.
+              setChosen(new Set(open.names.length > 1 ? left : []));
+              if (left.length > 0) setOpen({ what: "delete", names: left });
               await load();
             }
           }}
@@ -313,7 +293,13 @@ export function Files({
         <FolderDialog
           onClose={close}
           onFolder={async (into) => {
-            for (const name of open.names) await api.fetch(console.id, join(path, name), into);
+            let left = open.names;
+            for (const name of open.names) {
+              await api.fetch(console.id, join(path, name), into);
+              // Should a later one fail, those already queued must not be copied again.
+              left = left.filter((one) => one !== name);
+              setOpen({ what: "copy", names: left });
+            }
             onSent();
           }}
         />
@@ -356,6 +342,71 @@ export function Files({
     </Page>
   );
 }
+
+type Act = (what: "open" | "choose" | "size" | "install" | "rename" | "copy" | "place" | "move" | "delete", entry: RemoteEntry) => void;
+
+const Row = memo(function Row({
+  entry,
+  root,
+  chosen,
+  measured,
+  busy,
+  act,
+}: {
+  entry: RemoteEntry;
+  root: boolean;
+  chosen: boolean;
+  measured: string | undefined;
+  busy: boolean;
+  act: Act;
+}) {
+  return (
+    <li className={`card flex items-center gap-1 pe-2 hover:bg-(--float) ${chosen ? "border-(--color-accent)/60!" : ""}`}>
+      {!root && (
+        <label className="grid min-h-12 w-10 shrink-0 cursor-pointer place-items-center ps-2">
+          <input
+            type="checkbox"
+            aria-label={t("choose_entry", { name: entry.name })}
+            className="size-4 accent-(--color-accent-solid)"
+            checked={chosen}
+            onChange={() => act("choose", entry)}
+          />
+        </label>
+      )}
+      {entry.dir ? (
+        <button type="button" className="flex min-h-12 min-w-0 flex-1 items-center gap-3 px-2 text-start" onClick={() => act("open", entry)}>
+          <Info entry={entry} root={root} measured={measured} />
+        </button>
+      ) : (
+        <div className="flex min-h-12 min-w-0 flex-1 items-center gap-3 px-2">
+          <Info entry={entry} root={false} />
+        </div>
+      )}
+      {!entry.dir && isPackage(entry.name) && (
+        <IconButton label={`${t("install")}: ${entry.name}`} disabled={busy} onClick={() => act("install", entry)}>
+          <PackagePlus size={17} />
+        </IconButton>
+      )}
+      {!root && (
+        <Menu
+          label={t("more_for", { name: entry.name })}
+          items={[
+            { label: t("copy_here"), icon: Download, onClick: () => act("copy", entry) },
+            { label: t("copy_to"), icon: CopyPlus, onClick: () => act("place", entry) },
+            ...(entry.dir ? [{ label: t("show_size"), icon: Ruler, onClick: () => act("size", entry) }] : []),
+            ...(entry.can_change
+              ? [
+                  { label: t("move_to"), icon: FolderInput, onClick: () => act("move", entry) },
+                  { label: t("rename"), icon: Pencil, onClick: () => act("rename", entry) },
+                  { label: t("delete"), icon: Trash2, danger: true, onClick: () => act("delete", entry) },
+                ]
+              : []),
+          ]}
+        />
+      )}
+    </li>
+  );
+});
 
 /** On a phone only the icon shows. */
 const Words = ({ children }: { children: string }) => <span className="max-md:sr-only">{children}</span>;

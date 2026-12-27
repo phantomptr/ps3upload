@@ -1,6 +1,6 @@
 import { Archive, Clapperboard, Disc3, Gamepad2, HardDrive as Icon, Image, type LucideIcon, Music, Package, Save, Sparkles, Usb } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { api, type Console, errorText, type Leftover } from "../api";
+import { api, type Console, errorText, type Leftover, orMissing } from "../api";
 import { size, stamp } from "../format";
 import { notify } from "../notices";
 import type { Live } from "../status";
@@ -44,8 +44,12 @@ export function Storage({ console, live, openFolder }: { console: Console; live:
         return;
       }
       for (const place of PLACES) {
-        let sum = 0;
-        for (const path of place.paths) sum += await api.measure(console.id, path).then((m) => m.bytes, () => 0);
+        // Not measured is not empty: null then.
+        let sum: number | null = 0;
+        for (const path of place.paths) {
+          const bytes: number | null = await api.measure(console.id, path).catch(orMissing({ bytes: 0 })).then((m) => m.bytes, () => null);
+          sum = sum === null || bytes === null ? null : sum + bytes;
+        }
         if (!on) return;
         setSizes((before) => ({ ...before, [place.label]: sum }));
       }
@@ -95,7 +99,7 @@ export function Storage({ console, live, openFolder }: { console: Console; live:
                   <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ background: p.color }} />
                   <p.icon size={16} aria-hidden className="shrink-0 text-(--muted)" />
                   <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{t(p.label)}</span>
-                  <span className="font-medium tabular-nums">{p.bytes === undefined || p.bytes === null ? <Spinner /> : <bdi>{size(p.bytes)}</bdi>}</span>
+                  <span className="font-medium tabular-nums">{p.bytes === undefined ? <Spinner /> : <bdi>{p.bytes === null ? "–" : size(p.bytes)}</bdi>}</span>
                 </button>
               </li>
             ))}
@@ -170,9 +174,10 @@ export function Storage({ console, live, openFolder }: { console: Console; live:
             try {
               await api.tidyUp(console.id, picked.map((l) => l.path));
               notify({ tone: "good", title: t("tidy_done", { size: size(gain) }) });
-            } finally {
               setChosen(new Set());
               setLeft(null);
+            } finally {
+              // After a failure what is left of it stays chosen.
               setRound((n) => n + 1);
               void refresh();
             }

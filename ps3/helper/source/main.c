@@ -44,7 +44,7 @@
 #include "sum.h"
 
 #ifndef VERSION /* the tests build an old one */
-#define VERSION "0.0.14"
+#define VERSION "0.0.15"
 #endif
 
 SYS_MODULE_INFO(ps3upload_helper, 0, 0, 1);
@@ -769,6 +769,10 @@ static s32 remove_tree(session *c)
 
 /* ---- the console -------------------------------------------------------------------------------- */
 
+/* helper_stop is on its way: nothing may begin that the menu or the loader would come back for. Each side says first what it
+ * does and then looks at the other's, so at least one of them sees it. */
+static volatile s32 leaving;
+
 #include "helper_care.h"
 
 static void do_info(session *c)
@@ -818,6 +822,9 @@ static volatile s32 installing;
 /* The XMB got `package` from us at least once, and reads it while it installs. */
 static volatile s32 installs;
 
+/* The loader is being renewed: it must not wait for us while we wait for it. */
+static volatile s32 renewing;
+
 /* On the XMB's own thread. */
 static void install_now(void)
 {
@@ -841,10 +848,6 @@ static void do_install(session *c)
 		say(c, "550 This is not a package on the PS3");
 		return;
 	}
-	if (installing) {
-		say(c, "550 The PS3 installs something already");
-		return;
-	}
 	if (!menu_is_calm()) {
 		say(c, "550 The PS3 is not in its menu, or it installs something");
 		return;
@@ -855,7 +858,16 @@ static void do_install(session *c)
 		say(c, "550 The PS3's menu does not offer this");
 		return;
 	}
-	installing = 1;
+	if (__sync_lock_test_and_set(&installing, 1)) {
+		say(c, "550 The PS3 installs something already");
+		return;
+	}
+	__sync_synchronize();
+	if (leaving) {
+		installing = 0;
+		say(c, "550 PS3Upload is being renewed on the PS3. Try again");
+		return;
+	}
 	strcpy(package, c->path);
 	xmb_call(interface, XMB_LOAD_PLUGIN, GAME_EXT, CALLBACK(install_now), 0);
 	for (length = 0; length < 50 && installing; length++)
@@ -913,12 +925,19 @@ static void do_loader(session *c)
 		say(c, "200 same");
 	else if (!menu_is_calm())
 		say(c, "550 The PS3 is not in its menu, or it installs something");
-	else if ((r = cobra_unload_plugin(slot)) != 0)
-		say(c, "550 The loader that runs does not stop (0x%08x)", (u32)r);
-	else if ((slot = cobra_load_into_free_slot(BOOT_LOADER, &r)) != 0)
-		say(c, "200 slot %u", slot);
-	else
-		say(c, "550 The PS3 did not start it (0x%08x)", (u32)r);
+	else {
+		renewing = 1;
+		__sync_synchronize();
+		if (leaving)
+			say(c, "550 PS3Upload is being renewed on the PS3. Try again");
+		else if ((r = cobra_unload_plugin(slot)) != 0)
+			say(c, "550 The loader that runs does not stop (0x%08x)", (u32)r);
+		else if ((slot = cobra_load_into_free_slot(BOOT_LOADER, &r)) != 0)
+			say(c, "200 slot %u", slot);
+		else
+			say(c, "550 The PS3 did not start it (0x%08x)", (u32)r);
+		renewing = 0;
+	}
 }
 
 static void do_plugin(session *c, const char *file, const char *what)
@@ -1248,8 +1267,13 @@ int helper_stop(size_t args, void *argp)
 {
 	(void)args;
 	(void)argp;
-	if (installing || (installs && paf_view_find("game_plugin")))
-		return SYS_PRX_STOP_FAIL; /* the menu still uses something of ours */
+	leaving = 1;
+	__sync_synchronize();
+	if (installing || renewing || (installs && paf_view_find("game_plugin"))) {
+		leaving = 0;
+		return SYS_PRX_STOP_FAIL; /* the menu still uses something of ours, or the loader is being renewed */
+	}
+	/* The fan stays with whoever has it: Cobra's control goes on without us, and the next helper takes the choice up. */
 	vshPluginThreadStop(&carer);
 	vshPluginThreadStop(&listener);
 	return SYS_PRX_STOP_OK;

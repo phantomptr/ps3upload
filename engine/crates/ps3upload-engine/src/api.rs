@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use axum::body::{Body, Bytes};
 use axum::extract::ws::WebSocketUpgrade;
-use axum::extract::{ConnectInfo, DefaultBodyLimit, Path, Query, Request, State};
-use axum::http::{header, HeaderValue, StatusCode, Uri};
+use axum::extract::{ConnectInfo, Path, Query, Request, State};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode, Uri};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post};
@@ -20,6 +20,7 @@ use ps3upload_core::webman::{parse_helper_info, parse_sensors, Power, Sensors, W
 use ps3upload_core::{disc, discover, ftp::Ftp};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use tokio::io::AsyncWriteExt;
 
 use crate::access::Access;
 use crate::autosave::AutoSave;
@@ -105,6 +106,7 @@ pub fn router(
     autosave: Arc<AutoSave>,
     care: Arc<Care>,
     access: Access,
+    assistants: Arc<mcp::Mcp>,
 ) -> Router {
     let app = App {
         consoles,
@@ -118,6 +120,8 @@ pub fn router(
     let private = access.is_private();
     let api = Router::new()
         .route("/version", get(move || version(private)))
+        .route("/openapi.json", get(|| async { Json(mcp::routes::openapi()) }))
+        .route("/log", get(log_lines))
         .route("/discover", post(find))
         .route("/consoles", get(consoles_list).post(console_add))
         .route("/consoles/{id}", patch(console_edit).delete(console_remove))
@@ -166,29 +170,34 @@ pub fn router(
         .route("/inbox", post(inbox_add))
         .route("/report", post(bug_report))
         .route("/update", get(|| async { Json(update::view()) }).post(update_start))
-        .route("/captures", post(capture).layer(DefaultBodyLimit::max(16 << 20)))
+        .route("/captures", post(capture))
         .route("/transfers", get(transfers).post(transfer_add))
         .route("/transfers/{id}", axum::routing::delete(transfer_remove))
         .route("/transfers/{id}/{action}", post(transfer_action))
         .fallback(|| async { ApiError(StatusCode::NOT_FOUND, "No such address".into()) });
     Router::new()
-        .route("/mcp", post(for_assistants).fallback(only_post))
-        .nest("/api", api.clone())
+        .route(
+            "/mcp",
+            post(for_assistants).delete(|| async { StatusCode::NO_CONTENT }).fallback(only_post),
+        )
+        .nest("/api", api.clone().merge(mcp::owner(assistants.clone(), private)))
         .fallback(page)
         .layer(middleware::from_fn_with_state(Arc::new(access), guard))
-        .layer(axum::Extension(Tools(api.with_state(app.clone()))))
+        .layer(axum::Extension(Tools(api.with_state(app.clone()), assistants)))
         .with_state(app)
 }
 
 /// The API as the assistants' tools reach it, behind the same guard as `/mcp` itself.
 #[derive(Clone)]
-struct Tools(Router);
+struct Tools(Router, Arc<mcp::Mcp>);
 
 async fn for_assistants(
-    axum::Extension(Tools(api)): axum::Extension<Tools>,
-    body: axum::body::Bytes,
+    axum::Extension(Tools(api, assistants)): axum::Extension<Tools>,
+    ConnectInfo(from): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: Bytes,
 ) -> Response {
-    mcp::serve(api, body).await
+    mcp::serve(&assistants, &api, &from.ip().to_string(), &headers, body).await
 }
 
 /// Nothing is sent without being asked, so there is no stream to open.
@@ -653,7 +662,13 @@ async fn measure(
     if !ftp.can_sum() {
         return Err(bad(crate::copy::NEEDS_HELPER));
     }
-    let (bytes, files, folders, whole) = ftp.measure(&path).await?;
+    let (bytes, files, folders, whole) = match ftp.measure(&path).await {
+        Err(FtpError::Reply { code: 550, .. }) => {
+            let why = format!("This folder is not there: {path}");
+            return Err(ApiError(StatusCode::NOT_FOUND, why));
+        }
+        other => other?,
+    };
     ftp.quit().await;
     Ok(Json(json!({ "bytes": bytes, "files": files, "folders": folders, "whole": whole })))
 }
@@ -887,6 +902,19 @@ async fn run_plugin(
     Ok(Json(json!({ "answer": answer })))
 }
 
+#[derive(Deserialize)]
+struct LogQuery {
+    lines: Option<usize>,
+}
+
+/// What happened last, with the same things taken out as in the bug report.
+async fn log_lines(State(app): State<App>, Query(q): Query<LogQuery>) -> Json<Value> {
+    let text = log::mask(&log::tail(256 * 1024), &report::private_words(&app.consoles));
+    let all: Vec<_> = text.lines().collect();
+    let most = q.lines.unwrap_or(200).clamp(1, 1000);
+    Json(json!({ "lines": all[all.len().saturating_sub(most)..] }))
+}
+
 async fn bug_report(State(app): State<App>) -> Api<Value> {
     let text = report::text(&app.consoles, &app.queue).await;
     let path = tokio::task::spawn_blocking(move || report::save(&text)).await.map_err(bad)??;
@@ -943,7 +971,11 @@ async fn remote_pair(
         return Err(bad(NEEDS_HELPER));
     }
     let result =
-        play::pair_remote(&c).await.map_err(|why| ApiError(StatusCode::BAD_GATEWAY, why))?;
+        // To its end, also when the page goes away: without the restart the PS3 writes its old settings back.
+        tokio::spawn(async move { play::pair_remote(&c).await })
+            .await
+            .map_err(bad)?
+            .map_err(|why| ApiError(StatusCode::BAD_GATEWAY, why))?;
     Ok(Json(result))
 }
 
@@ -1227,6 +1259,7 @@ async fn updates_start(
         return Err(bad("There are no newer updates"));
     }
     let folder = report::downloads()?.join("PS3 updates");
+    let on = id.clone();
     let (queue, last) = (app.queue.clone(), std::sync::Mutex::new(None::<String>));
     let ready = move |file: &FsPath| {
         let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -1248,7 +1281,7 @@ async fn updates_start(
         *last = Some(view.id);
         true
     };
-    app.updates.start(&input.title, &input.name, list, folder, ready).map_err(bad)?;
+    app.updates.start(&on, &input.title, &input.name, list, folder, ready).map_err(bad)?;
     Ok(Json(app.updates.view()))
 }
 
@@ -1554,13 +1587,60 @@ async fn inbox_add(
     Ok(Json(LocalEntry { name: q.name, path, dir: false, size }))
 }
 
-/// A picture of the Play screen, which the page made.
-async fn capture(png: Bytes) -> Api<Value> {
-    if !png.starts_with(b"\x89PNG\r\n\x1a\n") {
-        return Err(bad("This is not a PNG picture"));
+/// The longest clip: ten minutes at twice the rate the page asks for.
+const LARGEST_CAPTURE: usize = 1200 << 20;
+
+/// What it is, from its first bytes: only pictures and films, as the page makes them.
+fn capture_kind(start: &[u8]) -> Option<(&'static str, &'static str)> {
+    match start {
+        [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1A, b'\n', ..] => Some(("picture", "png")),
+        [_, _, _, _, b'f', b't', b'y', b'p', ..] => Some(("clip", "mp4")),
+        [0x1A, 0x45, 0xDF, 0xA3, _, _, _, _, ..] => Some(("clip", "webm")),
+        _ => None,
     }
-    let path = report::put("picture", "png", &png)?;
-    Ok(Json(json!({ "path": path })))
+}
+
+/// A picture or a clip of the Play screen, which the page made. A clip is large: it goes to the drive as it comes.
+async fn capture(mut body: Body) -> Api<Value> {
+    let mut start = Vec::new();
+    let mut to: Option<(PathBuf, tokio::fs::File)> = None;
+    let mut size = 0;
+    let taken = async {
+        while let Some(part) = inbox::next_part(&mut body).await {
+            let part = part.map_err(bad)?;
+            size += part.len();
+            if size > LARGEST_CAPTURE {
+                return Err(bad("This clip is too long"));
+            }
+            if let Some((_, file)) = &mut to {
+                file.write_all(&part).await.map_err(bad)?;
+                continue;
+            }
+            // Something else is read to its end, and thrown away.
+            if start.len() < 12 {
+                start.extend_from_slice(&part);
+            }
+            if let Some((what, ending)) = capture_kind(&start) {
+                let path = report::place(what, ending)?;
+                let mut file = tokio::fs::File::create_new(&path).await.map_err(bad)?;
+                let first = file.write_all(&start).await;
+                to = Some((path, file));
+                first.map_err(bad)?;
+            }
+        }
+        let (_, file) = to.as_mut().ok_or_else(|| bad("This is not a PNG picture or a clip"))?;
+        file.flush().await.map_err(bad)
+    }
+    .await;
+    match (taken, to) {
+        (Ok(()), Some((path, _))) => Ok(Json(json!({ "path": path }))),
+        (taken, to) => {
+            if let Some((path, _)) = to {
+                let _ = tokio::fs::remove_file(path).await;
+            }
+            Err(taken.err().unwrap_or_else(|| bad("This is not a PNG picture or a clip")))
+        }
+    }
 }
 
 // ---- transfers ---------------------------------------------------------------------------------

@@ -4,6 +4,7 @@ export const RELEASES = "https://github.com/phantomptr/ps3upload/releases";
 const LATEST = "https://api.github.com/repos/phantomptr/ps3upload/releases/latest";
 const DAY = 24 * 60 * 60 * 1000;
 const ASKED = "ps3upload.update";
+const FOUND = "ps3upload.update.found";
 
 export function isNewer(theirs: string, ours: string): boolean {
   const numbers = (v: string) => /^v?(\d+)\.(\d+)\.(\d+)$/.exec(v)?.slice(1).map(Number);
@@ -24,7 +25,13 @@ export async function newerVersion(ours: string): Promise<string | null> {
 
 /** The same by itself, at most once a day, and silent when it does not work. */
 export async function dailyCheck(ours: string): Promise<string | null> {
-  if (Date.now() - Number(localStorage.getItem(ASKED) ?? 0) < DAY) return null;
+  if (Date.now() - Number(localStorage.getItem(ASKED) ?? 0) < DAY) {
+    const known = localStorage.getItem(FOUND);
+    return known && isNewer(known, ours) ? known : null;
+  }
   localStorage.setItem(ASKED, String(Date.now()));
-  return newerVersion(ours).catch(() => null);
+  const found = await newerVersion(ours).catch(() => null);
+  if (found) localStorage.setItem(FOUND, found);
+  else localStorage.removeItem(FOUND);
+  return found;
 }

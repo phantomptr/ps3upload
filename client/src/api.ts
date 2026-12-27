@@ -1,5 +1,7 @@
+import type { Access, Agent, Agents, Calls, routes, tools } from "./mcp";
 import { zoneHere } from "./care";
 import { inWords, said } from "./said";
+import { t } from "./strings";
 
 export interface Console {
   id: string;
@@ -55,14 +57,17 @@ export interface Fan {
 }
 
 export interface Clock {
+  /** `right`; `zone`: it shows the right time with a time zone that is not set right; `elsewhere`: its own time is right, and
+   *  it shows that of another time zone; `off`; `lost`: it was reset, as after a power cut with an empty battery. */
+  state: "right" | "zone" | "elsewhere" | "off" | "lost" | "unknown";
+  /** How far what it shows is off; for `zone`, how far its time zone is. */
+  minutes: number;
   /** Seconds that what the PS3 shows is ahead of the time here; `null`: it does not say which time zone it has. */
   shown: number | null;
   /** The same without any time zones. */
   world: number;
   /** Minutes the PS3's time zone and summer time are ahead of the ones here. */
   zone: number | null;
-  /** It was reset, as after a power cut with an empty battery. */
-  lost: boolean;
   /** The PS3 sets a lost clock by itself; it did so since it was turned on. */
   itself: boolean;
   mended: boolean;
@@ -126,6 +131,8 @@ export interface GameUpdate {
 /** Updates that are being fetched from Sony's server. */
 export interface Fetching {
   state: "running" | "done" | "failed" | "stopped";
+  /** The PS3 they are for. */
+  console: string;
   id: string;
   title: string;
   bytes_done: number;
@@ -334,7 +341,11 @@ export interface Update {
 }
 
 /** The engine itself did not answer (not: the PS3 did not). */
-export class EngineGone extends Error {}
+export class EngineGone extends Error {
+  constructor() {
+    super(t("engine_gone"));
+  }
+}
 
 /** The engine said no. 409: something is there already. */
 export class Refused extends Error {
@@ -345,6 +356,14 @@ export class Refused extends Error {
     super(message);
   }
 }
+
+/** For a question about a folder: `other` when it is not there. Any other answer is a failure, and no "empty". */
+export const orMissing =
+  <T,>(other: T) =>
+  (e: unknown): T => {
+    if (e instanceof Refused && e.status === 404) return other;
+    throw e;
+  };
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   let response: Response;
@@ -493,6 +512,27 @@ export const api = {
   act: (id: string, action: "pause" | "resume" | "cancel") =>
     call<Transfer>("POST", `/transfers/${id}/${action}`),
   forget: (id: string) => call<object>("DELETE", `/transfers/${id}`),
+  /** The MCP & API screen (engine: mcp/, agents.rs). */
+  assistants: {
+    access: () => call<Access>("GET", "/mcp/access"),
+    allow: (change: boolean) => call<Access>("PUT", "/mcp/access", { read_only: !change }),
+    calls: () => call<Calls>("GET", "/mcp/calls"),
+    /** Starts their programs to ask them: takes some seconds. */
+    all: () => call<Agents>("GET", "/mcp/agents"),
+    add: (agent: string) => call<Agent>("POST", `/mcp/agents/${agent}`),
+    remove: (agent: string) => call<Agent>("DELETE", `/mcp/agents/${agent}`),
+    api: () => call<Parameters<typeof routes>[0]>("GET", "/openapi.json"),
+    /** As an assistant gets them. */
+    tools: async () => {
+      const ask = { jsonrpc: "2.0", id: 1, method: "tools/list" };
+      const headers = { "content-type": "application/json" };
+      const response = await fetch("/mcp", { method: "POST", headers, body: JSON.stringify(ask) }).catch(() => {
+        throw new EngineGone();
+      });
+      if (!response.ok) throw new Refused(response.status, `${response.status}`);
+      return (await response.json()) as Parameters<typeof tools>[0];
+    },
+  },
 };
 
 export function errorText(error: unknown): string {

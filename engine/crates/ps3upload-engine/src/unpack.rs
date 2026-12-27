@@ -230,11 +230,12 @@ impl Work {
         *self.end.lock().unwrap() = Some(result);
     }
 
-    fn plan(&self, count: usize, bytes: u64) -> Result<(), String> {
+    /// `have`: so much of it is on the drive already.
+    fn plan(&self, count: usize, bytes: u64, have: u64) -> Result<(), String> {
         if count > LARGEST_COUNT {
             return Err("There are too many files in it".into());
         }
-        if fs4::available_space(&self.folder).is_ok_and(|free| free < bytes) {
+        if fs4::available_space(&self.folder).is_ok_and(|free| free < bytes.saturating_sub(have)) {
             return Err(format!(
                 "Not enough space on this computer to unpack it: {} needed",
                 crate::transfer::size_text(bytes)
@@ -277,9 +278,10 @@ impl Work {
 async fn fetch(url: &Url, work: &Work) -> Result<(), String> {
     let (mut have, mut tries) = (0u64, 0);
     let mut open: Option<(tokio::fs::File, PathBuf)> = None;
+    let mut seen = Seen::default();
     loop {
         let before = have;
-        let ended = fetch_on(url, work, &mut have, &mut open).await;
+        let ended = fetch_on(url, work, &mut have, &mut open, &mut seen).await;
         if work.stop.load(Ordering::Relaxed) {
             return Err(STOPPED.into());
         }
@@ -300,6 +302,13 @@ async fn fetch(url: &Url, work: &Work) -> Result<(), String> {
     Ok(())
 }
 
+/// What the server said about the file when it came first: a part of another one must not be joined to it.
+#[derive(Default)]
+struct Seen {
+    same: Option<String>,
+    whole: Option<u64>,
+}
+
 enum Broken {
     ForGood(String),
     MayGoOn(String),
@@ -310,13 +319,23 @@ async fn fetch_on(
     work: &Work,
     have: &mut u64,
     open: &mut Option<(tokio::fs::File, PathBuf)>,
+    seen: &mut Seen,
 ) -> Result<(), Broken> {
-    let mut found = http::get(url, *have).await.map_err(Broken::MayGoOn)?;
+    let mut found = http::get(url, *have, seen.same.as_deref()).await.map_err(Broken::MayGoOn)?;
     let here = |e: io::Error| Broken::ForGood(format!("It cannot be kept here: {e}"));
     if found.answer.header("content-type").is_some_and(|t| t.starts_with("text/html")) {
         let why =
             "This link leads to a web page, not to a file. Copy the link of the download itself";
         return Err(Broken::ForGood(why.into()));
+    }
+    if found.answer.status == 206 {
+        let right = found.answer.range().is_some_and(|(from, whole)| {
+            from == *have && (whole.is_none() || seen.whole.is_none() || whole == seen.whole)
+        });
+        if !right || (seen.same.is_some() && found.answer.same() != seen.same) {
+            // Another file, or another part of it. All of it again.
+            found = http::get(url, 0, None).await.map_err(Broken::MayGoOn)?;
+        }
     }
     if found.answer.status == 200 && *have > 0 {
         // This server only starts at the beginning.
@@ -330,7 +349,13 @@ async fn fetch_on(
     if let Some(left) =
         found.answer.left.filter(|_| found.answer.header("content-length").is_some())
     {
-        work.plan(1, *have + left).map_err(Broken::ForGood)?;
+        work.plan(1, *have + left, *have).map_err(Broken::ForGood)?;
+        if *have == 0 {
+            seen.whole = Some(left);
+        }
+    }
+    if *have == 0 {
+        seen.same = found.answer.same();
     }
     if open.is_none() {
         *work.name.lock().unwrap() = found.name.clone();
@@ -380,7 +405,7 @@ fn unzip(archive: &Path, folder: &Path, work: &Work) -> Result<(), String> {
         }
         total = total.saturating_add(entry.size());
     }
-    work.plan(zip.len(), total)?;
+    work.plan(zip.len(), total, 0)?;
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i).map_err(damaged)?;
         if entry.is_symlink() {
@@ -410,7 +435,7 @@ fn un7z(archive: &Path, folder: &Path, work: &Work) -> Result<(), String> {
         })?;
     let files = &seven.archive().files;
     let total = files.iter().fold(0u64, |sum, f| sum.saturating_add(f.size()));
-    work.plan(files.len(), total)?;
+    work.plan(files.len(), total, 0)?;
     let mut why = None;
     let result = seven.for_each_entries(|entry, from| {
         let mut one = || -> Result<(), String> {
@@ -512,7 +537,7 @@ mod tests {
             let mut asked = Vec::new();
             for answer in [
                 "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n01234",
-                "HTTP/1.1 206 Partial Content\r\nContent-Length: 5\r\n\r\n56789",
+                "HTTP/1.1 206 Partial Content\r\nContent-Length: 5\r\nContent-Range: bytes 5-9/10\r\n\r\n56789",
                 "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<html>",
             ] {
                 let (mut s, _) = server.accept().await.unwrap();
@@ -548,6 +573,41 @@ mod tests {
         let asked = asked.await.unwrap();
         assert!(asked[1].contains("Range: bytes=5-"), "{asked:?}");
         assert!(all.fetch("file:///etc/passwd").is_err());
+    }
+
+    /// The file at the link changes between two parts: they must not become one.
+    #[tokio::test]
+    async fn starts_over_when_the_file_is_another_one() {
+        use tokio::io::AsyncReadExt;
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let at = server.local_addr().unwrap();
+        let asked = tokio::spawn(async move {
+            let mut asked = Vec::new();
+            for answer in [
+                "HTTP/1.1 200 OK\r\nETag: \"a\"\r\nContent-Length: 10\r\n\r\nAAAAA",
+                // This one does not know If-Range.
+                "HTTP/1.1 206 OK\r\nETag: \"b\"\r\nContent-Length: 7\r\nContent-Range: bytes 5-11/12\r\n\r\nBBBBBBB",
+                "HTTP/1.1 200 OK\r\nETag: \"b\"\r\nContent-Length: 12\r\n\r\nBBBBBBBBBBBB",
+            ] {
+                let (mut s, _) = server.accept().await.unwrap();
+                let mut request = vec![0; 2000];
+                let n = s.read(&mut request).await.unwrap();
+                asked.push(String::from_utf8_lossy(&request[..n]).into_owned());
+                s.write_all(answer.as_bytes()).await.unwrap();
+            }
+            asked
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let all = Unpacks::open(dir.path().join("unpacked"));
+        all.fetch(&format!("http://{at}/a.pkg")).unwrap();
+        while all.view().unwrap().state == State::Running {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let view = all.view().unwrap();
+        assert_eq!((view.state, view.error), (State::Done, None));
+        assert_eq!(std::fs::read(view.folder.unwrap().join("a.pkg")).unwrap(), [b'B'; 12]);
+        let asked = asked.await.unwrap();
+        assert!(asked[1].contains("If-Range: \"a\"") && !asked[2].contains("Range"), "{asked:?}");
     }
 
     #[test]

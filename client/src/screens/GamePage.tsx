@@ -51,11 +51,13 @@ export function GamePage({
   const [saves, setSaves] = useState<Save[] | null>(null);
   const [backUp, setBackUp] = useState<Save | null>(null);
   const [moving, setMoving] = useState(false);
+  const [noBackground, setNoBackground] = useState(false);
   const disc = item.group === "disc";
   useEffect(() => {
     let on = true;
     setDetails(null);
     setSaves(null);
+    setNoBackground(false);
     void (async () => {
       if (!disc) {
         const next = await api.game(console.id, item.path).catch(() => null);
@@ -86,12 +88,12 @@ export function GamePage({
         {t("nav_games")}
       </Button>
       <section className="card waves relative mb-6 overflow-hidden text-white">
-        {details?.background && (
+        {details?.background && !noBackground && (
           <img
             src={api.background(console.id, item.path)}
             alt=""
             className="anim-toast absolute inset-0 size-full object-cover opacity-60"
-            onError={(e) => e.currentTarget.remove()}
+            onError={() => setNoBackground(true)}
           />
         )}
         <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/40 to-black/10" />
@@ -232,7 +234,7 @@ function Updates({ console, id, name }: { console: string; id: string; name: str
   const [found, setFound] = useState<{ has: string | null; updates: GameUpdate[] } | null>(null);
   const [fetching, setFetching] = useState<Fetching | null>(null);
   const { busy, error, run } = useAction();
-  const mine = fetching?.id === id ? fetching : null;
+  const mine = fetching?.id === id && fetching.console === console ? fetching : null;
   const running = mine?.state === "running";
   useEffect(() => void api.fetching().then(setFetching, () => undefined), []);
   useEffect(() => {
@@ -240,6 +242,11 @@ function Updates({ console, id, name }: { console: string; id: string; name: str
     const timer = setInterval(() => void api.fetching().then(setFetching, () => undefined), 1000);
     return () => clearInterval(timer);
   }, [running]);
+  // Said once: the next time this page opens it offers to look again.
+  const done = mine?.state === "done";
+  useEffect(() => {
+    if (done) void api.endFetching().catch(() => undefined);
+  }, [done]);
   const total = found?.updates.reduce((sum, u) => sum + u.size, 0) ?? 0;
   return (
     <Card title={t("updates_title")} icon={CircleArrowUp}>
@@ -251,7 +258,7 @@ function Updates({ console, id, name }: { console: string; id: string; name: str
             {t("cancel")}
           </Button>
         </>
-      ) : mine?.state === "done" ? (
+      ) : done ? (
         <p className="text-(--good)">{t("updates_done")}</p>
       ) : found ? (
         found.updates.length === 0 ? (

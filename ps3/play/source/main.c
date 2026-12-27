@@ -40,7 +40,7 @@
 #include "jpeg.h"
 #include "menu.h"
 
-#define VERSION "0.0.19"
+#define VERSION "0.0.20"
 #define PORT 9142
 #ifndef TCP_NODELAY
 #define TCP_NODELAY 1
@@ -1055,7 +1055,8 @@ static void talk(vsh_plugin_thread *t, s32 s)
 	wanted = 0;
 	calm = menu_is_calm() ? CALM : 0;
 	for (;;) {
-		int drawing = picture.row < picture.height, r = ready(t, s, drawing ? 0 : 60000);
+		/* The computer says something every 10 s. When it does not (Wi-Fi gone, a laptop closed), no button may stay pressed. */
+		int drawing = picture.row < picture.height, r = ready(t, s, drawing ? 0 : 25000);
 		char *line = buffer, *end;
 		s32 n;
 

@@ -140,8 +140,13 @@ static void do_fan(session *c, const char *what)
 	}
 	while (__sync_lock_test_and_set(&fan_lock, 1))
 		sysUsleep(20 * 1000);
-	for (i = 0; i < 40 && fan_settles(); i++)
+	for (i = 0; i < 40 && fan_settles() && !leaving; i++)
 		sysUsleep(250 * 1000);
+	if (leaving) { /* the seconds are not counted any more */
+		__sync_lock_release(&fan_lock);
+		say(c, "550 PS3Upload is being renewed on the PS3. Try again");
+		return;
+	}
 	/* Also the smart ones begin with Cobra's control: only then it is certain that it can be done here. */
 	fan_tell(fan_choices[choice].keep);
 	sysUsleep(200 * 1000);

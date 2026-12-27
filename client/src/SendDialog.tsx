@@ -1,6 +1,6 @@
 import { File, Folder } from "lucide-react";
 import { useState } from "react";
-import { api, type LocalEntry } from "./api";
+import { api, type LocalEntry, orMissing } from "./api";
 import { isArchive, isPackage, size } from "./format";
 import { HowLong, useSize } from "./HowLong";
 import { LocalPicker } from "./LocalPicker";
@@ -42,11 +42,8 @@ export function SendDialog({
   const send = () =>
     run(async () => {
       if (!skip && taken.length === 0) {
-        const there = await api.files(console, into).catch((e) => {
-          // The packages folder is made by the first upload.
-          if (packages) return { entries: [] };
-          throw e;
-        });
+        // A folder that is not there yet is made by the first upload.
+        const there = await api.files(console, into).catch(orMissing({ entries: [] }));
         const names = new Set(there.entries.map((e) => e.name.toLowerCase()));
         const same = chosen.map((e) => e.name).filter((n) => names.has(n.toLowerCase()));
         setTaken(same);
@@ -57,7 +54,7 @@ export function SendDialog({
         await api.send(console, entry.path, into, {
           existing: skip ? "skip_same_size" : "replace",
           verify,
-          install: install && isPackage(entry.name),
+          install: install && canInstall && isPackage(entry.name),
         });
         // Should a later one fail, those already queued must not be sent again.
         left = left.filter((e) => e !== entry);

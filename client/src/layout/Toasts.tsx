@@ -78,7 +78,9 @@ export function Inbox({ small }: { small?: boolean }) {
   useEffect(() => {
     if (!open) return;
     const outside = (e: PointerEvent) => {
-      if (!box.current?.contains(e.target as Node)) setOpen(false);
+      if (box.current?.contains(e.target as Node)) return;
+      setOpen(false);
+      readAll();
     };
     window.addEventListener("pointerdown", outside);
     return () => window.removeEventListener("pointerdown", outside);

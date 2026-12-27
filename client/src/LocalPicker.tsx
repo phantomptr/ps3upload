@@ -37,13 +37,24 @@ export function LocalPicker({
   const [typed, setTyped] = useState<string | null>(null);
   const [granted, setGranted] = useState(() => android()?.filesGranted() ?? true);
 
+  /** Cancelled: nothing more is handed over. */
+  const leaving = useRef(new AbortController());
+  useEffect(() => {
+    if (leaving.current.signal.aborted) leaving.current = new AbortController();
+    return () => leaving.current.abort();
+  }, []);
+  const latest = useRef(0);
+
   const open = (path: string | null) =>
     run(async () => {
+      // A slow answer for a folder that was left must not replace the one that is open.
+      const mine = ++latest.current;
       // The folder of last time may be gone.
       const next = await api.local(path).catch((e) => {
-        if (folder) throw e;
+        if (folder && mine === latest.current) throw e;
         return api.local(null);
       });
+      if (mine !== latest.current) return;
       setFolder(next);
       setTyped(null);
       onChosen?.([]);
@@ -77,9 +88,10 @@ export function LocalPicker({
       for (const [i, file] of files.entries()) {
         const at = (part: number) => setProgress(Math.floor(((i + part) / files.length) * 100));
         at(0);
-        const entry = await handOver(file, at).catch((e: Error) => {
+        const entry = await handOver(file, at, leaving.current.signal).catch((e: Error) => {
           throw e.message ? e : new EngineGone();
         });
+        if (leaving.current.signal.aborted) return;
         setBrought((before) => [entry, ...before]);
         if (!filter || filter(entry)) onChosen?.((picked = [...picked, entry]));
       }

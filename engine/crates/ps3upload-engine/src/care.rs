@@ -73,16 +73,33 @@ pub fn fan(info: &Info) -> Option<Fan> {
     Some(Fan { choice, holder, keep, trouble: info.is("trouble") })
 }
 
+/// What there is to say about the PS3's clock.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum State {
+    Right,
+    /// It shows the right time with another time zone than the one here: the time inside is wrong.
+    Zone,
+    /// The time inside is right, and it shows that of another time zone.
+    Elsewhere,
+    Off,
+    /// It was reset, as after a power cut with an empty battery.
+    Lost,
+    /// One of the two time zones is not known.
+    Unknown,
+}
+
 #[derive(Debug, Serialize, PartialEq)]
 pub struct Clock {
+    state: State,
+    /// How far what it shows is off; for `zone`, how far its time zone is.
+    minutes: i64,
     /// How many seconds what the PS3 shows is ahead of the time here. `None`: one of the two time zones is not known.
     shown: Option<i64>,
     /// The same without any time zones.
     world: i64,
     /// How many minutes the PS3's time zone and summer time are ahead of the ones here.
     zone: Option<i64>,
-    /// It was reset, as after a power cut with an empty battery.
-    lost: bool,
     /// The helper sets a lost clock by itself.
     itself: bool,
     /// It did so since the PS3 was turned on.
@@ -97,11 +114,23 @@ fn clock(info: &Info, now: i64, here: Option<i32>, keep: bool) -> Option<Clock> 
     let time = info.number("time").filter(|t| *t > 0)?;
     let world = time - now;
     let zone = here.and_then(|here| Some(info.ahead()? - i64::from(here)));
+    let shown = zone.map(|z| world + z * 60);
+    let minutes = (shown.unwrap_or(world).abs() + 30) / 60;
+    let near = |seconds: i64| seconds.abs() <= OFF;
+    let (state, minutes) = match (shown, zone) {
+        _ if time < NOT_BEFORE => (State::Lost, minutes),
+        (Some(shown), Some(0)) if near(shown) => (State::Right, minutes),
+        (Some(shown), Some(zone)) if near(shown) => (State::Zone, zone.abs()),
+        (Some(_), _) if near(world) => (State::Elsewhere, minutes),
+        (Some(_), _) => (State::Off, minutes),
+        _ => (State::Unknown, minutes),
+    };
     Some(Clock {
-        shown: zone.map(|z| world + z * 60),
+        state,
+        minutes,
+        shown,
         world,
         zone,
-        lost: time < NOT_BEFORE,
         itself: info.is("itself"),
         mended: info.is("mended"),
         keep,
@@ -113,7 +142,7 @@ impl Clock {
     /// Neither what the PS3 shows nor its time without zones is right. When one of them is, its time zone is set to
     /// something else, and only a person can say which one they meant.
     fn is_wrong(&self) -> bool {
-        self.shown.is_some_and(|s| s.abs() > OFF) && self.world.abs() > OFF
+        self.shown.is_some() && matches!(self.state, State::Off | State::Lost)
     }
 }
 
@@ -288,27 +317,32 @@ mod tests {
 
     #[test]
     fn what_the_ps3_shows_counts() {
+        let say = |c: Clock| (c.state, c.minutes, c.is_wrong());
         // The owner's: an hour behind, and its summer time makes up for it.
         let c = see(-3654, -300, 60, -300);
-        assert_eq!((c.shown, c.zone, c.is_wrong(), c.lost), (Some(-54), Some(60), false, false));
-        // Right, and set to another place.
-        let c = see(3, 540, 0, 60);
-        assert_eq!((c.shown, c.is_wrong()), (Some(8 * 3600 + 3), false));
+        assert_eq!((c.shown, c.zone), (Some(-54), Some(60)));
+        assert_eq!(say(c), (State::Zone, 60, false));
+        assert_eq!(say(see(12, 60, 0, 60)), (State::Right, 0, false));
+        assert_eq!(say(see(3, 540, 0, 60)), (State::Elsewhere, 480, false));
         // Two different zones, and still a wrong clock.
-        assert!(see(-3600 + 200, -300, 60, -300).is_wrong() && see(-500, 60, 0, 60).is_wrong());
-        assert!(!see(59, 60, 0, 60).is_wrong());
+        assert_eq!(say(see(-3900, -300, 60, -300)), (State::Off, 5, true));
+        assert_eq!(say(see(-7200, 60, 0, 60)), (State::Off, 120, true));
+        assert!(see(61, 60, 0, 60).is_wrong() && !see(59, 60, 0, 60).is_wrong());
         let c = see(1_104_537_600 - NOW, 60, 0, 60);
-        assert!(c.lost && c.is_wrong());
+        assert!(c.state == State::Lost && c.is_wrong());
     }
 
     #[test]
     fn what_is_not_known_is_not_judged() {
-        let info = format!("time={}", NOW + 9000);
-        let c = clock(&Info::read(&info), NOW, Some(60), false).unwrap();
-        assert_eq!((c.shown, c.world, c.is_wrong()), (None, 9000, false));
-        let c = clock(&Info::read(&line(9000, 60, 0)), NOW, None, false).unwrap();
-        assert_eq!((c.shown, c.is_wrong()), (None, false));
-        assert_eq!(clock(&Info::read("cpu=60"), NOW, Some(0), false), None);
+        let see = |line: &str, here| clock(&Info::read(line), NOW, here, false);
+        let c = see(&format!("time={}", NOW + 9000), Some(60)).unwrap();
+        assert_eq!((c.state, c.shown, c.world, c.is_wrong()), (State::Unknown, None, 9000, false));
+        let c = see(&line(9000, 60, 0), None).unwrap();
+        assert_eq!((c.state, c.shown, c.is_wrong()), (State::Unknown, None, false));
+        // It was reset, that is certain; what it should show is not.
+        let c = see("time=1104537600", Some(60)).unwrap();
+        assert_eq!((c.state, c.is_wrong()), (State::Lost, false));
+        assert_eq!(see("cpu=60", Some(0)), None);
     }
 
     #[test]

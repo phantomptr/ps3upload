@@ -168,6 +168,7 @@ async fn right_up_to(
 ) -> Step<u64> {
     while at < end {
         check(handle)?;
+        handle.live.lock().unwrap().compared = Some(std::time::Instant::now());
         let n = PIECE.min(end - at);
         if ftp.sum(from, at, n).await? != ftp.sum(copy, at, n).await? {
             break;

@@ -271,6 +271,46 @@ async fn cancel_removes_the_unfinished_file() {
     assert!(rig.queue.views().is_empty());
 }
 
+/// Cancel is the last word, whatever is pressed after it.
+#[tokio::test]
+async fn cancelled_is_cancelled() {
+    let rig = Rig::new().await;
+    rig.ps3.state.faults.upload_delay_ms.store(5, SeqCst);
+    let from = rig.file("a", &bytes(8_000_000));
+    let id = rig.upload(&from, PKG, Options::default());
+    rig.until(&id, |v| v.bytes_done > 1_000_000).await;
+    rig.queue.cancel(&id).unwrap();
+    let _ = rig.queue.pause(&id);
+    assert_eq!(rig.over(&id).await.status, Status::Cancelled);
+    assert!(rig.temporary(DIR).is_empty());
+}
+
+/// A crash between the two files of a transfer: its list can be shorter than what it had done.
+#[tokio::test]
+async fn a_list_that_is_too_short() {
+    let mut rig = Rig::new().await;
+    rig.ps3.state.faults.upload_delay_ms.store(5, SeqCst);
+    for n in 0..4 {
+        rig.file(&format!("many/{n}"), &bytes(1_500_000));
+    }
+    let many = rig.dir.path().join("src/many");
+    let id = rig.upload(&many, "/dev_hdd0/packages/many", Options::default());
+    rig.until(&id, |v| v.files_done >= 2).await;
+    rig.queue.pause(&id).unwrap();
+    rig.until(&id, |v| v.status == Status::Paused).await;
+    let list = rig.dir.path().join("state/transfers").join(format!("{id}.files"));
+    let mut plan: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&list).unwrap()).unwrap();
+    plan["files"].as_array_mut().unwrap().truncate(1);
+    std::fs::write(&list, plan.to_string()).unwrap();
+    rig.restart().await;
+    rig.ps3.state.faults.upload_delay_ms.store(0, SeqCst);
+    rig.queue.resume(&id).unwrap();
+    let other = rig.upload(&rig.file("b", b"b"), "/dev_hdd0/packages/b", Options::default());
+    assert_eq!(rig.over(&id).await.status, Status::Done);
+    assert_eq!(rig.over(&other).await.status, Status::Done);
+}
+
 #[tokio::test]
 async fn downloads_a_folder() {
     let rig = Rig::new().await;

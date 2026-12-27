@@ -12,7 +12,7 @@ import {
   Search,
   Sun,
 } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Console, Transfer } from "../api";
 import { baseName, duration, size } from "../format";
 import { FIXED, go, href, PHONE, type Screen, SCREENS, SECTIONS } from "../nav";
@@ -46,7 +46,9 @@ export function Shell(p: ShellProps) {
   const [searching, setSearching] = useState(false);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() !== "k" || !(isMac ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey) return;
+      // By its place on a keyboard that has no "k", like a Russian one.
+      const k = /^[a-z]$/i.test(e.key) ? e.key.toLowerCase() === "k" : e.code === "KeyK";
+      if (!k || !(isMac ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey) return;
       e.preventDefault();
       // Not over another window, which would stay behind it.
       setSearching((on) => !on && !document.querySelector("dialog[open]"));
@@ -230,14 +232,27 @@ function Switcher({
   onAdd,
 }: Pick<ShellProps, "consoles" | "console" | "live" | "onChoose" | "onAdd">) {
   const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  // Safari gives a pressed button no focus, so nothing is lost when one clicks elsewhere.
+  useEffect(() => {
+    if (!open) return;
+    const outside = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    const key = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    window.addEventListener("pointerdown", outside);
+    window.addEventListener("keydown", key);
+    return () => {
+      window.removeEventListener("pointerdown", outside);
+      window.removeEventListener("keydown", key);
+    };
+  }, [open]);
   const item = "flex w-full items-center gap-2 px-4 py-2 text-start text-xs hover:bg-(--color-surface-3)";
   return (
     <div
+      ref={box}
       className="relative mx-4 mb-1"
       onBlur={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false);
+        if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setOpen(false);
       }}
-      onKeyDown={(e) => e.key === "Escape" && setOpen(false)}
     >
       <button
         type="button"

@@ -23,14 +23,22 @@ want PS3Upload to rely on them.
   to run. The loader says who it is on 9141.
 - Remote Play: `ps3upload-core/src/premo.rs`, `ps3upload-engine/src/play.rs`, `client/src/stream.ts`; the picture made larger:
   `picture.ts` (WebGL 2), the menu put together from thirds: `menu.ts`; the large pictures of
-  Remote Play (MPEG-4, 720x480) are decoded by `mpeg4.ts` in a worker, and `film.ts` draws one more between every two. Never
+  Remote Play (MPEG-4, 720x480) are decoded by `mpeg4.ts` in a worker, and `film.ts` draws one more between every two.
+  What plays belongs to the window, not to the Play screen: `play/session.ts` (connection, picture, sound), shown by `play/Stage.tsx`
+  or on other screens by `play/Mini.tsx`; settings in `play/Drawer.tsx`. Never
   write to the PS3's settings (`xRegistry`, pairing: `scripts/pair_ps3.py --pair`) without the owner at the PS3.
   `tests/pretend_play.py`: the real engine, helper and plugin against console-testbed's pretend Remote Play, 50 s.
+- What plays (keys, controllers, fingers, mouse) is in `client/src/play/`: `input.ts` makes the seven bytes of all of them, `settings.ts` keeps
+  what the player chose, `ControlsSettings.tsx` shows it; `pauseInput(owner, on)` while a sheet is open over the game.
+  `padTable.ts` is made by `scripts/gen-pad-mappings.mjs`. `tests/controls.cjs`: the real page in Chrome with made-up controllers and
+  fingers, 20 s. Run it after changing any of these or `Controller.tsx`.
 - Same systems as the siblings (owner, 2026-12-24): Windows, macOS, Linux (x64 and ARM), Android, iPhone, Docker.
   Phones run the whole engine (`client/src-tauri/src/lib.rs`, `scripts/release/android*`); who may use an engine
   on a server: `access.rs`. `gh workflow run publish.yml` builds all and publishes nothing; only a tag releases.
 - First test on a real PS3, with its owner: `scripts/first_test.py --all` (guided, about 20 minutes, asks before anything that
   matters). `tests/pretend_first_test.py` rehearses it on this computer, 1 minute: run it after changing the script.
+- `tests/pages.cjs` (slow, refused and missing answers on every screen), `tests/stage.cjs` (the picture, its settings, the small window,
+  clips) and `tests/controls.cjs`: the real page in Chrome, the first two also in Safari's engine; 15 s each. Run them after changing the page.
 - `tests/layout.py`: every screen in 5 sizes and 5 languages, tells what is cut off. Run it after changing a screen's layout; 1 minute.
 - Pages tell what happened through `client/src/notices.ts` (messages and the bell). Dropped files: `drop.tsx`; the desktop
   shell hands it their paths.
@@ -41,7 +49,14 @@ want PS3Upload to rely on them.
   Minecraft there (owner, 2026-12-25).
 - Updates of games: `updates.rs` asks Sony's server, only when somebody presses the button, and checks its certificate against
   Sony's root. Archives and links: `unpack.rs`, `http.rs`. Backups of saves by themselves: `autosave.rs`. Tidying up: `games.rs`, `Storage.tsx`. Health: `Health.tsx`.
+- AI assistants and the API: `docs/MCP.md`. A new address in `api::router` also goes into `mcp/routes.rs` (a test compares them),
+  and what the app can do gets a tool in `mcp/tools.rs`. The page: `client/src/mcp.ts`, `screens/Mcp.tsx`.
+- Fan and clock: `ps3/common/fan.h` (who should have it, tested by `ps3/test/fan_sim.c`), `ps3/helper/source/helper_*.h`, `care.rs`,
+  `Care.tsx`; read "Fan and clock" in `docs/LOADERS.md` first. Never set a fan speed that stays.
 - Game folders: `ps3upload-core/src/disc.rs`, `engine/.../builds.rs`, `docs/GAME_FOLDERS.md`.
+- `scripts/auto.py`: `check` runs every test side by side (say what failed from `output/auto/`), `mac` builds and installs the Mac app
+  while it is closed, `ps3` tries the real PS3 with nobody there (own files only, no game, no restart; refuses while it is busy or
+  warm, and when this build has newer PS3 programs, unless somebody near the PS3 says `--renew`). Speeds: `output/ps3-history.jsonl`.
 - After changing `ps3/`, raise the `VERSION` in that program: only a newer one replaces what runs.
 - `tests/pretend_ps3.py`: the real engine against console-testbed's pretend PS3 (another project's, made
   from webMAN's source on its own). Run it after changing transfers; about 45 s.

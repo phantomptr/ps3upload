@@ -54,7 +54,7 @@ const NO_SEARCH_YET: &str = "80029841";
 const ANSWERS_EVERY: Duration = Duration::from_millis(500);
 /// The plugin talks to one computer at a time. A short question about pairing must not make Play fail.
 static QUESTION: Mutex<()> = Mutex::const_new(());
-/// The plugin hangs up after a minute without a word.
+/// The plugin hangs up after 25 s without a word, so that no button stays pressed (a minute before play 0.0.20).
 const STILL_HERE: Duration = Duration::from_secs(10);
 /// How often the PS3's Remote Play wants to hear from the controller.
 const PAD_EVERY: Duration = Duration::from_millis(16);
@@ -834,7 +834,7 @@ pub async fn run(mut page: WebSocket, c: Console, picture: bool, menu: bool) {
     }
 }
 
-/// As it was before. A new connection: the plugin hangs up when it hears nothing for a minute.
+/// As it was before. A new connection: the plugin hangs up when it hears nothing for a while.
 async fn close_remote(c: &Console) {
     let _alone = QUESTION.lock().await;
     let closed = match self::plugin(c).await {

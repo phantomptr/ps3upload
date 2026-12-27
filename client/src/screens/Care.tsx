@@ -1,7 +1,6 @@
 import { Clock as ClockIcon, Fan as FanIcon } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { api, type Console, type FanChoice } from "../api";
-import { clockState } from "../care";
 import type { Live } from "../status";
 import { t } from "../strings";
 import { ActionError, Button, Card, Check, Metric, Notice, useAction } from "../ui";
@@ -109,7 +108,7 @@ export function ClockCard({ console, live }: { console: Console; live: Live }) {
   const { status, problem } = live;
   const clock = status?.clock;
   if (!clock) return null;
-  const { state, minutes } = clockState(clock);
+  const { state, minutes } = clock;
   const shows = clock.shown === null ? null : new Date(Date.now() + clock.shown * 1000);
   const change = (what: { keep?: boolean; itself?: boolean }) =>
     void options.run(async () => {

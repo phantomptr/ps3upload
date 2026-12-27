@@ -33,9 +33,11 @@ export const apple = (agent = navigator.userAgent) => /iPhone|iPad/.test(agent) 
 const isIPad = (agent: string) => /Macintosh/.test(agent) && navigator.maxTouchPoints > 1;
 
 /** `fetch` cannot say how far it got. */
-export function handOver(file: File, onProgress: (part: number) => void): Promise<LocalEntry> {
+export function handOver(file: File, onProgress: (part: number) => void, until?: AbortSignal): Promise<LocalEntry> {
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
+    if (until?.aborted) return reject(new Error("cancelled"));
+    until?.addEventListener("abort", () => (request.abort(), reject(new Error("cancelled"))), { once: true });
     request.open("POST", `/api/inbox?name=${encodeURIComponent(file.name)}`);
     request.responseType = "json";
     request.upload.onprogress = (e) => onProgress(e.total ? e.loaded / e.total : 0);

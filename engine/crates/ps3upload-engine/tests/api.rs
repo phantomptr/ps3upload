@@ -276,6 +276,8 @@ async fn only_pictures_are_saved_as_pictures() {
     // More than the usual 2 MB is read, and then it is no picture. A real one would go into Downloads.
     let (code, why) = ask(at, "POST /api/captures", "", Some(json!("x".repeat(3 << 20)))).await;
     assert_eq!((code, why.contains("not a PNG")), (400, true), "{why}");
+    let (code, why) = ask(at, "POST /api/captures", "", None).await;
+    assert_eq!((code, why.contains("not a PNG")), (400, true), "{why}");
 }
 
 /// As on a phone, where other apps reach this address too.
@@ -359,11 +361,12 @@ async fn assistants() {
     let hello = mcp(at, "initialize", json!({ "protocolVersion": "2025-03-26" })).await;
     assert_eq!(hello["result"]["protocolVersion"], "2025-03-26");
     let hello = mcp(at, "initialize", json!({ "protocolVersion": "1999-01-01" })).await;
-    assert_eq!(hello["result"]["protocolVersion"], "2025-06-18");
+    assert_eq!(hello["result"]["protocolVersion"], "2025-11-25");
     let note = json!({ "jsonrpc": "2.0", "method": "notifications/initialized" });
     assert_eq!(ask(at, "POST /mcp", "", Some(note)).await, (202, String::new()));
     assert_eq!(ask(at, "GET /mcp", "", None).await.0, 405);
-    assert_eq!(mcp(at, "resources/list", json!({})).await["error"]["code"], -32601);
+    assert_eq!(ask(at, "DELETE /mcp", "", None).await.0, 204);
+    assert_eq!(mcp(at, "roots/list", json!({})).await["error"]["code"], -32601);
 
     let list = mcp(at, "tools/list", json!({})).await;
     for t in list["result"]["tools"].as_array().unwrap() {
@@ -374,11 +377,28 @@ async fn assistants() {
         );
         // Every one of them leads somewhere: a missing address would say "No such".
         let needed = t["inputSchema"]["required"].as_array().unwrap();
-        let args: serde_json::Map<_, _> =
-            needed.iter().map(|n| (n.as_str().unwrap().into(), "pause".into())).collect();
-        if name != "consoles_find" {
+        let any = |name: &Value| {
+            let name = name.as_str().unwrap();
+            let kind = &t["inputSchema"]["properties"][name];
+            let value = match kind["type"].as_str().unwrap() {
+                "boolean" => true.into(),
+                "array" => json!(["/dev_hdd0/home/00000001/savedata/x"]),
+                _ if name == "path" && t["name"].as_str().unwrap().starts_with("api_") => {
+                    "/api/version".into()
+                }
+                _ => kind["enum"][0].as_str().unwrap_or("pause").into(),
+            };
+            (name.to_string(), value)
+        };
+        let args: serde_json::Map<_, _> = needed.iter().map(any).collect();
+        // These look on the network, and write into the Downloads folder.
+        if !["consoles_find", "bug_report"].contains(&name) {
             let (_, said) = tool(at, name, args.into()).await;
-            assert!(!said.to_string().contains("No such"), "{name}: {said}");
+            let said = said.to_string();
+            assert!(
+                !said.contains("No such a") && !said.contains("There is no GET"),
+                "{name}: {said}"
+            );
         }
     }
 
@@ -390,13 +410,14 @@ async fn assistants() {
     std::fs::write(dir.path().join("a b.txt"), "hello").unwrap();
     let send = json!({ "console": id, "path_here": dir.path().join("a b.txt"), "into": "/dev_hdd0/packages" });
     assert!(tool(at, "send", send).await.0);
-    for _ in 0..100 {
-        let (_, list) = tool(at, "transfers_list", json!({})).await;
-        if list[0]["status"] == "done" {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    }
+    let (ok, waited) = tool(at, "transfers_wait", json!({ "wait_seconds": 20 })).await;
+    assert!(ok && waited["finished"] == true, "{waited}");
+    let (_, list) = tool(at, "transfers_list", json!({ "console": id })).await;
+    assert_eq!(list[0]["status"], "done");
+    let (_, list) = tool(at, "transfers_list", json!({ "open": true })).await;
+    assert_eq!(list, json!([]));
+    let (ok, why) = tool(at, "transfers_wait", json!({ "transfer": "nothing" })).await;
+    assert!(!ok && why.as_str().unwrap().contains("transfers_list"), "{why}");
     let (ok, list) =
         tool(at, "files_list", json!({ "console": id, "path": "/dev_hdd0/packages" })).await;
     assert!(ok && list["entries"][0]["name"] == "a b.txt", "{list}");
@@ -414,6 +435,254 @@ async fn assistants() {
     }
     let answer = ask(at, "POST /mcp", "", Some(json!([]))).await;
     assert!(answer.1.contains("-32600"), "{answer:?}");
+    let two = json!([{ "jsonrpc": "2.0", "id": 1, "method": "ping" }, { "jsonrpc": "2.0", "method": "x" }, { "jsonrpc": "2.0", "id": 2, "method": "ping" }]);
+    assert_eq!(json(at, "POST /mcp", Some(two)).await.as_array().unwrap().len(), 2);
+}
+
+/// A console that is on the engine's list, with the pretend PS3 behind it.
+async fn on_the_list(at: SocketAddr, ps3: &FakePs3) -> String {
+    let input = json!({ "host": "127.0.0.1", "name": "Living room", "ftp_port": ps3.ftp.port(), "http_port": ps3.http.port() });
+    json(at, "POST /api/consoles", Some(input)).await["id"].as_str().unwrap().to_string()
+}
+
+#[tokio::test]
+async fn assistants_reach_the_rest_of_the_api() {
+    let (_dir, ps3, at) = start().await;
+    let id = on_the_list(at, &ps3).await;
+    let (ok, found) = tool(at, "api_catalog", json!({ "search": "folder PS3 makes" })).await;
+    assert!(ok && found["routes"][0]["path"] == "/api/consoles/{id}/mkdir", "{found}");
+    let which = json!({ "method": "POST", "path": "/api/consoles/{id}/mkdir" });
+    let (ok, about) = tool(at, "api_describe", which).await;
+    assert!(ok && about["operation"]["requestBody"].is_object(), "{about}");
+    let request = async |method: &str, path: &str, query: Value, body: Value| {
+        let call = json!({ "method": method, "path": path, "query": query, "body": body });
+        tool(at, "api_request", call).await
+    };
+    let base = format!("/api/consoles/{id}");
+    let new = json!({ "path": "/dev_hdd0/packages/a b" });
+    assert!(request("POST", &format!("{base}/mkdir"), json!({}), new).await.0);
+    let folder = json!({ "path": "/dev_hdd0/packages" });
+    let (ok, list) = request("GET", &format!("{base}/files"), folder, json!({})).await;
+    assert!(ok && list["entries"][0]["name"] == "a b", "{list}");
+    for (method, path, query, body, says) in [
+        ("GET", "/api/nothing", json!({}), json!({}), "api_catalog"),
+        ("GET", "/mcp", json!({}), json!({}), "/api/"),
+        ("GET", "/api/version?x=1", json!({}), json!({}), "query"),
+        ("GET", "/api/consoles/{id}/games", json!({}), json!({}), "{names}"),
+        ("POST", &format!("{base}/mkdir"), json!({}), json!({}), "\"path\""),
+        (
+            "POST",
+            &format!("{base}/power"),
+            json!({}),
+            json!({ "action": "melt" }),
+            "restart, shutdown",
+        ),
+        ("GET", "/api/log", json!({ "lines": "many" }), json!({}), "1 to 1000"),
+        // The person's own, and what makes the PS3 this one.
+        ("PUT", "/api/mcp/access", json!({}), json!({ "read_only": false }), "Not for assistants"),
+        ("GET", "/api/mcp/calls", json!({}), json!({}), "Not for assistants"),
+        ("POST", "/api/mcp/agents/codex", json!({}), json!({}), "Not for assistants"),
+        ("GET", &format!("{base}/remote-play/pairing"), json!({}), json!({}), "Not for assistants"),
+        ("GET", &format!("{base}/play"), json!({}), json!({}), "WebSocket"),
+        (
+            "POST",
+            "/api/transfers",
+            json!({}),
+            json!({ "kind": "download", "console": id, "source": "/dev_flash2/etc/xRegistry.sys", "into": "/" }),
+            "own settings",
+        ),
+    ] {
+        let (ok, why) = request(method, path, query, body).await;
+        assert!(!ok && why.as_str().unwrap().contains(says), "{method} {path}: {why}");
+    }
+    for (name, args) in [
+        (
+            "fetch",
+            json!({ "console": id, "path": "/dev_hdd0/home/00000001/exdata", "into_here": "/" }),
+        ),
+        (
+            "copy_on_ps3",
+            json!({ "console": id, "path": "/dev_flash2/etc", "into": "/dev_hdd0/packages" }),
+        ),
+        (
+            "files_rename",
+            json!({ "console": id, "from": "/dev_hdd0/tmp/ps3upload/xRegistry.1.sys", "to": "/dev_hdd0/packages/a" }),
+        ),
+    ] {
+        let (ok, why) = tool(at, name, args).await;
+        assert!(!ok && why.as_str().unwrap().contains("own settings"), "{name}: {why}");
+    }
+    let document = json(at, "GET /api/openapi.json", None).await;
+    assert!(document["paths"]["/api/consoles/{id}/mkdir"]["post"].is_object());
+    // The log has neither the PS3's name nor its address.
+    let (ok, log) = tool(at, "engine_log", json!({ "lines": 1000 })).await;
+    assert!(ok && !log.to_string().contains("Living room"), "{log}");
+}
+
+#[tokio::test]
+async fn the_person_decides_what_assistants_may() {
+    let (dir, ps3, at) = start().await;
+    let id = on_the_list(at, &ps3).await;
+    let access = |read_only: bool| Some(json!({ "read_only": read_only }));
+    let count = async || {
+        mcp(at, "tools/list", json!({})).await["result"]["tools"].as_array().unwrap().len()
+    };
+    let all = count().await;
+    assert_eq!(json(at, "GET /api/mcp/access", None).await["read_only"], false);
+    assert_eq!(json(at, "PUT /api/mcp/access", access(true)).await["read_only"], true);
+    assert!(count().await < all);
+    let new = json!({ "console": id, "path": "/dev_hdd0/packages/x" });
+    let (ok, why) = tool(at, "files_make_folder", new.clone()).await;
+    assert!(!ok && why.as_str().unwrap().contains("only look"), "{why}");
+    let raw = json!({ "method": "POST", "path": format!("/api/consoles/{id}/mkdir"), "body": { "path": "/dev_hdd0/packages/x" } });
+    assert!(!tool(at, "api_request", raw).await.0);
+    assert!(!ps3.local("/dev_hdd0/packages/x").exists());
+    let look =
+        json!({ "method": "POST", "path": "/api/local/size", "body": { "paths": [dir.path()] } });
+    assert!(tool(at, "api_request", look).await.0 && tool(at, "consoles_list", json!({})).await.0);
+    let hello =
+        mcp(at, "initialize", json!({ "clientInfo": { "name": "tester", "version": "3" } })).await;
+    assert!(hello["result"]["instructions"].as_str().unwrap().contains("may only look"));
+    json(at, "PUT /api/mcp/access", access(false)).await;
+    assert!(tool(at, "files_make_folder", new).await.0);
+    assert!(ps3.local("/dev_hdd0/packages/x").is_dir());
+
+    let done = json(at, "GET /api/mcp/calls", None).await;
+    assert_eq!(done["client"]["name"], "tester");
+    let calls = done["calls"].as_array().unwrap();
+    assert_eq!(
+        (&calls[0]["tool"], &calls[0]["result"]),
+        (&json!("files_make_folder"), &json!("done"))
+    );
+    assert_eq!(calls[0]["target"], "/dev_hdd0/packages/x");
+    assert!(calls.iter().any(|c| c["result"] == "refused"));
+    // Other pages do not get to it.
+    let evil = "Origin: https://evil.com\r\n";
+    assert_eq!(ask(at, "PUT /api/mcp/access", evil, access(false)).await.0, 403);
+    let (code, _) = ask(at, "PUT /api/mcp/access", "", Some(json!({ "read": true }))).await;
+    assert_eq!(code, 422);
+    // Setting assistants up is for the page of this computer; nothing is run for another name.
+    let there = "Host: ps3.local\r\n";
+    assert_eq!(ask(at, "GET /api/mcp/agents", there, None).await.0, 403);
+    assert_eq!(json(at, "GET /api/mcp/agents", None).await["can"], false);
+    assert_eq!(ask(at, "POST /api/mcp/agents/codex", "", None).await.0, 403);
+    let here = format!("Host: 127.0.0.1:{}\r\n", at.port());
+    assert_eq!(ask(at, "POST /api/mcp/agents/sh", &here, None).await.0, 502);
+}
+
+/// 2026-07-28: no handshake, and an app that can show a question is asked before something is lost.
+#[tokio::test]
+async fn assistants_of_the_newer_kind() {
+    let (_dir, ps3, at) = start().await;
+    let id = on_the_list(at, &ps3).await;
+    let say = async |method: &str, mut params: Value, headers: &str| {
+        params["_meta"] = json!({
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": { "elicitation": {} },
+        });
+        let message = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
+        let headers =
+            format!("MCP-Protocol-Version: 2026-07-28\r\nMcp-Method: {method}\r\n{headers}");
+        let (code, text) = ask(at, "POST /mcp", &headers, Some(message)).await;
+        (code, serde_json::from_str::<Value>(&text).unwrap())
+    };
+    let (code, hello) = say("server/discover", json!({}), "").await;
+    assert_eq!((code, &hello["result"]["resultType"]), (200, &json!("complete")));
+    assert_eq!(hello["result"]["ttlMs"], 0);
+    let (code, answer) =
+        say("tools/call", json!({ "name": "power" }), "Mcp-Name: message\r\n").await;
+    assert_eq!((code, &answer["error"]["code"]), (400, &json!(-32020)));
+    assert_eq!(say("roots/list", json!({}), "").await.0, 404);
+    let old = json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" });
+    let version = "MCP-Protocol-Version: 1999-01-01\r\n";
+    assert_eq!(ask(at, "POST /mcp", version, Some(old)).await.0, 400);
+
+    let file = ps3.local("/dev_hdd0/packages/x.txt");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, "x").unwrap();
+    let delete = json!({ "name": "files_delete", "arguments": { "console": id, "path": "/dev_hdd0/packages/x.txt" } });
+    let name = "Mcp-Name: files_delete\r\n";
+    let answered = async |answer: Value| {
+        let (_, asked) = say("tools/call", delete.clone(), name).await;
+        assert_eq!(asked["result"]["resultType"], "input_required");
+        let text = asked["result"]["inputRequests"]["confirm"]["params"]["message"].to_string();
+        assert!(text.contains("Living room") && text.contains("x.txt"), "{text}");
+        assert!(file.exists());
+        // Nobody reads faster.
+        tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+        let mut again = delete.clone();
+        again["requestState"] = asked["result"]["requestState"].clone();
+        again["inputResponses"] = json!({ "confirm": answer });
+        say("tools/call", again, name).await.1["result"].clone()
+    };
+    let no = answered(json!({ "action": "decline" })).await;
+    assert!(no["isError"] == true && file.exists(), "{no}");
+    let yes = answered(json!({ "action": "accept", "content": { "confirm": true } })).await;
+    assert!(yes["isError"] == false && !file.exists(), "{yes}");
+}
+
+#[tokio::test]
+async fn assistants_read_and_begin() {
+    let (_dir, ps3, at) = start().await;
+    let id = on_the_list(at, &ps3).await;
+    let list = mcp(at, "resources/list", json!({})).await;
+    for one in list["result"]["resources"].as_array().unwrap() {
+        let read = mcp(at, "resources/read", json!({ "uri": one["uri"] })).await;
+        let text = read["result"]["contents"][0]["text"].as_str().unwrap();
+        assert!(serde_json::from_str::<Value>(text).unwrap().is_object());
+    }
+    let uri = format!("ps3upload://consoles/{id}/status");
+    let read = mcp(at, "resources/read", json!({ "uri": uri })).await;
+    assert!(read["result"]["contents"][0]["text"].as_str().unwrap().contains("volumes"));
+    let read = mcp(at, "resources/read", json!({ "uri": "file:///etc/passwd" })).await;
+    assert_eq!(read["error"]["code"], -32602);
+    let prompts = mcp(at, "prompts/list", json!({})).await;
+    assert!(prompts["result"]["prompts"].as_array().unwrap().len() > 3);
+    let (ok, health) = tool(at, "console_health", json!({ "console": id })).await;
+    assert!(ok && health["findings"].as_array().unwrap().len() > 2, "{health}");
+    let (ok, why) = tool(at, "console_status", json!({ "console": "gone" })).await;
+    assert!(!ok && why.as_str().unwrap().contains("consoles_list"), "{why}");
+}
+
+/// Claude Desktop starts a program and talks to its input and output.
+#[tokio::test]
+async fn the_bridge() {
+    let (_dir, _ps3, at) = start().await;
+    #[derive(Clone, Default)]
+    struct Kept(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+    impl std::io::Write for Kept {
+        fn write(&mut self, part: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend(part);
+            Ok(part.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let through = async |to: String, lines: &'static str| {
+        let kept = Kept::default();
+        let output = kept.clone();
+        let carry = move || ps3upload_engine::bridge::carry(&to, lines.as_bytes(), output);
+        tokio::task::spawn_blocking(carry).await.unwrap().unwrap();
+        let text = String::from_utf8(kept.0.lock().unwrap().clone()).unwrap();
+        text.lines().map(|l| serde_json::from_str(l).unwrap()).collect::<Vec<Value>>()
+    };
+    let lines = concat!(
+        r#"{"jsonrpc":"2.0","id":7,"method":"initialize","params":{}}"#,
+        "\n",
+        r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+        "\n\nnot json\n",
+    );
+    let answers = through(at.to_string(), lines).await;
+    assert_eq!(answers.len(), 2, "{answers:?}");
+    let hello = answers.iter().find(|a| a["id"] == 7).unwrap();
+    assert_eq!(hello["result"]["serverInfo"]["name"], "ps3upload");
+    assert!(answers.iter().any(|a| a["error"]["code"] == -32700));
+    // Nobody is there.
+    let free = TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap();
+    let answers = through(free.to_string(), lines).await;
+    let why = answers.iter().find(|a| a["id"] == 7).unwrap()["error"]["message"].to_string();
+    assert!(why.contains("not open"), "{why}");
 }
 
 #[tokio::test]

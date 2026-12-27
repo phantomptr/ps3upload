@@ -781,7 +781,8 @@ dialog.palette {
   *,
   *::before,
   *::after {
-    transition-duration: 0.01ms !important;
+    /* Not a very short one: that would be one for every property, and what is measured right after a change would be the old place. */
+    transition: none !important;
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
   }

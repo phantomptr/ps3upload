@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { Beat } from "./film";
-import { drawnSize, Pace, PLAIN, readLook, steps, wideIn } from "./picture";
+import { drawnSize, Pace, PLAIN, readLook, steps, placeIn } from "./picture";
 import network from "./shaders/upscale.glsl?raw";
 
 test("a size for the screen", () => {
@@ -20,8 +20,10 @@ test("the large pictures get their shape at once", () => {
 });
 
 test("the PS3's 720 points are for a wide screen, whatever the window is", () => {
-  expect(wideIn({ w: 1280, h: 800 })).toEqual({ left: 0, top: 40, w: 1280, h: 720 });
-  expect(wideIn({ w: 2000, h: 900 })).toEqual({ left: 200, top: 0, w: 1600, h: 900 });
+  expect(placeIn({ w: 1280, h: 800 }, 16 / 9)).toEqual({ left: 0, top: 40, w: 1280, h: 720 });
+  expect(placeIn({ w: 2000, h: 900 }, 16 / 9)).toEqual({ left: 200, top: 0, w: 1600, h: 900 });
+  expect(placeIn({ w: 2000, h: 900 }, 16 / 9, "fill")).toEqual({ left: 0, top: -112.5, w: 2000, h: 1125 });
+  expect(placeIn({ w: 2000, h: 900 }, 16 / 9, "stretch")).toEqual({ left: 0, top: 0, w: 2000, h: 900 });
 });
 
 test("less to do only for a device that is too slow, and one step at a time", () => {
@@ -47,7 +49,7 @@ test("less to do only for a device that is too slow, and one step at a time", ()
 
 test("only what can be is taken from the settings", () => {
   for (const odd of [null, "", "no", "null", "[]", '{"enhance":"magic","sharpen":"x"}']) expect(readLook(odd)).toEqual(PLAIN);
-  expect(readLook('{"enhance":"off","sharpen":900,"brightness":-7.4,"contrast":-90,"colour":null}')).toEqual({ enhance: "off", sharpen: 100, brightness: -7, contrast: -50, colour: 0, motion: true });
+  expect(readLook('{"enhance":"off","sharpen":900,"brightness":-7.4,"contrast":-90,"colour":null}')).toEqual({ enhance: "off", sharpen: 100, brightness: -7, contrast: -50, colour: 0, motion: true, fit: "fit" });
   expect(readLook('{"motion":false}').motion).toBe(false);
 });
 

@@ -79,9 +79,12 @@ export function useStatus(console: Console | undefined): Live {
     };
   }, [refresh]);
 
+  // An answer that comes after another PS3 was chosen is not about that one.
   const change = useCallback(
-    (part: Partial<Status>) => setStatus((before) => before && { ...before, ...part }),
-    [],
+    (part: Partial<Status>) => {
+      if (latest.current === at) setStatus((before) => before && { ...before, ...part });
+    },
+    [at],
   );
   const light = problem ? "bad" : status ? "good" : "idle";
   return { status, problem, light, refresh, change };

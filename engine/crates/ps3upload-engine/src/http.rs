@@ -124,10 +124,15 @@ impl Url {
         Ok(Self { login: if same { self.login.clone() } else { next.login.clone() }, ..next })
     }
 
-    fn request(&self, from: u64) -> String {
+    /// `same`: what the server called the file when the first part came; another one starts at its beginning.
+    fn request(&self, from: u64, same: Option<&str>) -> String {
         let usual = self.port == if self.tls { 443 } else { 80 };
         let port = if usual { String::new() } else { format!(":{}", self.port) };
-        let range = if from > 0 { format!("Range: bytes={from}-\r\n") } else { String::new() };
+        let range = match (from, same) {
+            (0, _) => String::new(),
+            (_, Some(same)) => format!("Range: bytes={from}-\r\nIf-Range: {same}\r\n"),
+            (_, None) => format!("Range: bytes={from}-\r\n"),
+        };
         let login = self.login.as_ref();
         let login = login.map(|l| format!("Authorization: Basic {}\r\n", base64(l.as_bytes())));
         format!(
@@ -213,6 +218,19 @@ impl<S: AsyncRead + Unpin> Answer<S> {
 
     pub fn header(&self, name: &str) -> Option<&str> {
         self.headers.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_str())
+    }
+
+    /// What tells this file from another one at the same address: its strong mark, or its date.
+    pub fn same(&self) -> Option<String> {
+        let mark = self.header("etag").filter(|e| !e.starts_with("W/"));
+        mark.or_else(|| self.header("last-modified")).map(String::from)
+    }
+
+    /// Where the bytes of a 206 start, and how large the whole file is.
+    pub fn range(&self) -> Option<(u64, Option<u64>)> {
+        let (range, whole) =
+            self.header("content-range")?.strip_prefix("bytes ")?.split_once('/')?;
+        Some((range.split('-').next()?.trim().parse().ok()?, whole.trim().parse().ok()))
     }
 
     /// Reads more behind what is there. False: the server has closed.
@@ -304,10 +322,10 @@ pub struct Found {
     pub answer: Answer<Body>,
 }
 
-async fn connect(url: &Url, from: u64) -> io::Result<Answer<Body>> {
+async fn connect(url: &Url, from: u64, same: Option<&str>) -> io::Result<Answer<Body>> {
     let host = url.host.trim_matches(['[', ']']);
     let mut stream = TcpStream::connect((host, url.port)).await?;
-    let request = url.request(from);
+    let request = url.request(from, same);
     if !url.tls {
         stream.write_all(request.as_bytes()).await?;
         return Answer::read(Box::new(stream) as Body).await;
@@ -327,11 +345,12 @@ async fn connect(url: &Url, from: u64) -> io::Result<Answer<Body>> {
     Answer::read(Box::new(stream) as Body).await
 }
 
-/// Asks for the file, from a place in it on. A server that cannot do that starts over: look at the status.
-pub async fn get(url: &Url, from: u64) -> Result<Found, String> {
+/// Asks for the file, from a place in it on. A server that cannot do that, or that has another file there now (`same`),
+/// starts over: look at the status.
+pub async fn get(url: &Url, from: u64, same: Option<&str>) -> Result<Found, String> {
     let mut url = url.clone();
     for _ in 0..REDIRECTS {
-        let asked = timeout(WAIT, connect(&url, from)).await;
+        let asked = timeout(WAIT, connect(&url, from, same)).await;
         let answer = asked
             .map_err(|_| format!("{} does not answer", url.host))?
             .map_err(|e| format!("{} cannot be reached: {e}", url.host))?;
@@ -364,7 +383,12 @@ mod tests {
         assert_eq!((u.tls, u.host.as_str(), u.port), (true, "nas.local", 8443));
         assert_eq!(u.path, "/My%20Games/a%20b.pkg?x=1");
         assert_eq!(u.name().as_deref(), Some("a b.pkg"));
-        assert!(u.request(5).contains("Range: bytes=5-\r\nAuthorization: Basic bWU6YUBi\r\n"));
+        let again = u.request(5, Some("\"x\""));
+        assert!(again.contains("Range: bytes=5-\r\nIf-Range: \"x\"\r\n"), "{again}");
+        assert!(!u.request(0, Some("\"x\"")).contains("ange"));
+        assert!(u
+            .request(5, None)
+            .contains("Range: bytes=5-\r\nAuthorization: Basic bWU6YUBi\r\n"));
         assert_eq!(Url::parse("http://[::1]:81/x").unwrap().port, 81);
         assert_eq!(Url::parse("http://a.b").unwrap().path, "/");
         for no in [
@@ -403,6 +427,19 @@ mod tests {
             (base64(b"a"), base64(b"ab"), base64(b"abc")),
             ("YQ==".into(), "YWI=".into(), "YWJj".into())
         );
+    }
+
+    #[tokio::test]
+    async fn says_which_file_and_which_part_it_is() {
+        let head = b"HTTP/1.1 206 OK\r\nETag: W/\"weak\"\r\nLast-Modified: Sun\r\nContent-Range: bytes 5-9/10\r\n\r\nx";
+        let a = Answer::read(&head[..]).await.unwrap();
+        assert_eq!((a.same().as_deref(), a.range()), (Some("Sun"), Some((5, Some(10)))));
+        let a = Answer::read(
+            &b"HTTP/1.1 206 OK\r\nETag: \"s\"\r\nContent-Range: bytes 5-9/*\r\n\r\n"[..],
+        )
+        .await;
+        let a = a.unwrap();
+        assert_eq!((a.same().as_deref(), a.range()), (Some("\"s\""), Some((5, None))));
     }
 
     async fn whole(raw: &'static [u8]) -> io::Result<Vec<u8>> {
@@ -449,9 +486,9 @@ mod tests {
             }
         });
         let url = Url::parse(&format!("http://{at}/first")).unwrap();
-        let mut found = get(&url, 0).await.unwrap_or_else(|e| panic!("{e}"));
+        let mut found = get(&url, 0, None).await.unwrap_or_else(|e| panic!("{e}"));
         assert_eq!((found.name.as_str(), found.url.path.as_str()), ("My Game.pkg", "/real?x"));
         assert_eq!(found.answer.next().await.unwrap(), Some(&b"ok"[..]));
-        assert!(get(&url, 0).await.err().unwrap().contains("nothing at this link"));
+        assert!(get(&url, 0, None).await.err().unwrap().contains("nothing at this link"));
     }
 }

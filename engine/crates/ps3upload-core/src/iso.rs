@@ -233,7 +233,9 @@ pub fn tracks(cue: &str) -> Result<Vec<u32>, String> {
                 let [minutes, seconds, frames] = parts[..] else {
                     return Err("This .cue file cannot be read".into());
                 };
-                found.push((minutes * 60 + seconds) * 75 + frames);
+                let at = minutes.checked_mul(60).and_then(|m| m.checked_add(seconds));
+                let at = at.and_then(|s| s.checked_mul(75)).and_then(|s| s.checked_add(frames));
+                found.push(at.ok_or("This .cue file cannot be read")?);
             }
             _ => {}
         }

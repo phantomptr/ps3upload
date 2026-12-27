@@ -78,7 +78,7 @@ pub fn is_fat(path: &str) -> bool {
 
 /// The drive a path is on: `/dev_hdd0/game/X` is on `/dev_hdd0`.
 pub fn volume(path: &str) -> &str {
-    match path[1..].find('/') {
+    match path.strip_prefix('/').and_then(|rest| rest.find('/')) {
         Some(at) => &path[..at + 1],
         None => path,
     }

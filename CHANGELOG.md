@@ -26,12 +26,13 @@ and updating the app from inside itself on Windows and Linux. Please report what
   title and picture, and says when one is still encrypted. Put one into the PS3's drive or take it out with one press.
 - Send `.zip` and `.7z` files: they are unpacked on your computer first, and what is in them is sent the right way.
 - Get a file from a link and send it on. Drives and network folders of your computer are one click away.
-- Health says whether the PS3 is too warm, too full, or has a wrong clock, and what to do.
+- Health says whether the PS3 is too warm, too full, has a wrong clock or an empty battery, with a button for what helps.
 - Look at the photos and videos on the PS3, and copy them to your computer.
 - Every game has a page of its own: pictures, version, size, saves and data. There you can also look for updates on Sony's
   server and install them.
 - See the games and saves on the PS3; back saves up and put them back. The save that was there is kept.
-- Backups of saves by themselves: PS3Upload looks now and then, copies the saves that changed, and keeps the newest 10 of each.
+- Backups of saves by themselves: PS3Upload looks now and then, copies the saves that changed, and keeps the newest 10 of
+  each, also when the PS3 lost its clock and says that it is 2005.
 - See what takes the room on the PS3, and clean up what is not needed any more.
 - Every file is checked as it arrives, and again on the PS3's drive if you ask. After a power cut or a broken connection
   a transfer goes on from the last part that is right.
@@ -39,19 +40,41 @@ and updating the app from inside itself on Windows and Linux. Please report what
   an original is deleted, the copy is compared with it. Select several files at once.
 - See how much room each game takes, and put the largest or newest first.
 - Browse the PS3's drives, see temperatures and free space, restart the PS3 or turn it off.
-- Let the fan keep the PS3 below 60, 65, 70 or 75 degrees (custom firmware with a recent Cobra).
+- Cooling: let the PS3 look after its fan itself, choose Smart (quiet while the PS3 is cool, faster as soon as it gets warm;
+  quiet, balanced or cool), or keep the PS3 below 60, 65, 70 or 75 degrees. Your choice stays after a restart. Needs custom
+  firmware with a recent Cobra. Smart was not tried on a real PS3 yet.
+- The PS3's clock: Health compares the time the PS3 shows with yours, also with another time zone. Set it with one press, or
+  let PS3Upload keep it right. A PS3 with an empty battery can ask the network for the time by itself after a power cut,
+  without a computer. Not tried on a real PS3 yet.
 - Control the PS3 from the computer and see its menu here.
 - Or play through the PS3's own Remote Play, with sound: pair this computer once on the Play page (the PS3 restarts),
   then one press opens Remote Play on the PS3, and Stop closes it. Volume, full screen and saving a picture are on the
   picture. Tried in the PS3's menu only, not in games.
 - Remote Play shows the whole screen of the PS3's menu, with nothing cut off, at 60 pictures a second: PS3Upload draws one
   between every two of the PS3's (**Smooth motion**).
+- The game goes on while you look at another page of PS3Upload, in a small window in the corner; a tap brings you back.
+- Play records clips with sound, shows its numbers (pictures, network, sound), fills or stretches the picture, and its settings
+  are in one place beside it. A connection that breaks is made again by itself.
+- The sound no longer crackles when the page is busy, and does not stay behind the picture.
+- Play your way: choose the keys yourself, also for both sticks; swap buttons; let buttons fire rapidly; use the mouse as the
+  right stick; and set dead zones for a stick that moves by itself. Controllers that the browser does not know are
+  recognized, or you set them up by pressing one button after the other. Tried with made-up controllers only so far.
+- The controller on the screen can be small, medium or large, fainter, always there or never, and you can move its buttons.
+  A thumb rolls over the D-pad, and the left stick can be wherever your thumb lands.
+- △ is on the C key now, because W, A, S and D are the left stick. No key stays pressed any more after Ctrl, Alt or Cmd,
+  and what you type into the search no longer goes to the PS3. Shift and Tab reach Stop and the other buttons over
+  the picture.
 - The short pause of Remote Play comes less often, when nobody presses anything, and goes over softly.
 - A clear picture on a large screen: PS3Upload draws letters, icons and edges anew in a higher resolution, on your device.
   **Picture** on top of it has Smart, Sharp and Original, sharpness, brightness, contrast and colour.
 - The menu's picture shows the whole screen, and gets as sharp as on the TV when the menu stands still for some seconds.
 - Drop packages, files or a game folder on the window to send them.
 - Search with ⌘K or Ctrl K, a bell that keeps what was done or went wrong, and your games with large pictures.
+- AI assistants can work with your PS3 through PS3Upload: games, files, installs, saves, updates, fan, power and more. **MCP &
+  API** adds PS3Upload to Claude Code, Codex or OpenCode with one press, and has the lines to copy for others. It shows every
+  tool, says which ones can lose something, and lists what assistants did. One switch lets them only look. Not tried
+  with a real PS3 yet.
+- For your own scripts, **MCP & API** has every address of the engine with an example, and you can try many of them there.
 - On a computer PS3Upload updates itself when you press the button in Help.
 - PS3Upload can start with the PS3, and turns that off by itself when a start goes wrong.
 - In 21 languages, as set on your device or in Settings. The most common messages from the PS3 and the engine

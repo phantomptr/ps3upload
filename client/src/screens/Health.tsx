@@ -1,7 +1,6 @@
 import { ChevronRight, CircleAlert, CircleCheck, HeartPulse as Icon, Info, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, type AutoSave, type Console, type Leftover, type Status } from "../api";
-import { clockState } from "../care";
 import { size } from "../format";
 import { href, type Screen } from "../nav";
 import type { Live } from "../status";
@@ -53,7 +52,7 @@ export function findings(status: Status, auto: AutoSave | null | undefined, left
     );
   }
   if (status.clock) {
-    const { state, minutes } = clockState(status.clock);
+    const { state, minutes } = status.clock;
     if (state === "lost") all.push({ tone: "warn", title: t("clock_lost"), body: t("clock_battery"), to: "console", does: "look_after" });
     else if (state === "off") all.push({ tone: minutes > 5 ? "warn" : "tip", title: t("health_clock", { minutes }), body: t("health_clock_body"), to: "console", does: "clock" });
     else if (state === "zone") all.push({ tone: "tip", title: t("clock_zone"), body: t("clock_zone_body", { minutes }), to: "console" });
