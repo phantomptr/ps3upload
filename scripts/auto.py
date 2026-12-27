@@ -57,13 +57,12 @@ AFTER = {
     "loader": [("tests", "python3 ps3/test/test_loader.py")],
     "helper": [("tests", "python3 ps3/test/test_helper.py Helper")],
     "installs": [("tests", "python3 ps3/test/test_helper.py Installs")],
-    "play": [("tests", "python3 ps3/test/test_play.py")],
     "layout": [("German, Russian, Arabic", "python3 tests/layout.py de,ru,ar")],
     "layout 2": [("French, Japanese", "python3 tests/layout.py fr,ja")],
     "browser": [("pages", "node tests/pages.cjs"), ("controls", "node tests/controls.cjs"), ("the picture", "node tests/stage.cjs")],
 }
 # These measure how fast something is: nothing beside them.
-ALONE = {"pretend": [("play", "python3 tests/pretend_play.py")]}
+ALONE = {"play": [("tests", "python3 ps3/test/test_play.py"), ("pretend", "python3 tests/pretend_play.py")]}
 
 
 def run_lines(lines):
