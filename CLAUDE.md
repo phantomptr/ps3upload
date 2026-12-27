@@ -28,11 +28,17 @@ want PS3Upload to rely on them.
   or on other screens by `play/Mini.tsx`; settings in `play/Drawer.tsx`. Never
   write to the PS3's settings (`xRegistry`, pairing: `scripts/pair_ps3.py --pair`) without the owner at the PS3.
   `tests/pretend_play.py`: the real engine, helper and plugin against console-testbed's pretend Remote Play, 50 s.
+- What plays (keys, controllers, fingers, mouse) is in `client/src/play/`: `input.ts` makes the seven bytes of all of them, `settings.ts` keeps
+  what the player chose, `ControlsSettings.tsx` shows it; `pauseInput(owner, on)` while a sheet is open over the game.
+  `padTable.ts` is made by `scripts/gen-pad-mappings.mjs`. `tests/controls.cjs`: the real page in Chrome with made-up controllers and
+  fingers, 20 s. Run it after changing any of these or `Controller.tsx`.
 - Same systems as the siblings (owner, 2026-12-24): Windows, macOS, Linux (x64 and ARM), Android, iPhone, Docker.
   Phones run the whole engine (`client/src-tauri/src/lib.rs`, `scripts/release/android*`); who may use an engine
   on a server: `access.rs`. `gh workflow run publish.yml` builds all and publishes nothing; only a tag releases.
 - First test on a real PS3, with its owner: `scripts/first_test.py --all` (guided, about 20 minutes, asks before anything that
   matters). `tests/pretend_first_test.py` rehearses it on this computer, 1 minute: run it after changing the script.
+- `tests/pages.cjs` (slow, refused and missing answers on every screen), `tests/stage.cjs` (the picture, its settings, the small window,
+  clips) and `tests/controls.cjs`: the real page in Chrome, the first two also in Safari's engine; 15 s each. Run them after changing the page.
 - `tests/layout.py`: every screen in 5 sizes and 5 languages, tells what is cut off. Run it after changing a screen's layout; 1 minute.
 - Pages tell what happened through `client/src/notices.ts` (messages and the bell). Dropped files: `drop.tsx`; the desktop
   shell hands it their paths.

@@ -1,5 +1,5 @@
 import { Camera, Circle, Maximize, Minimize, SlidersHorizontal, Square, Volume2, VolumeX } from "lucide-react";
-import { type ComponentProps, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type ComponentProps, type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { api, errorText } from "../api";
 import { type DrawnController, TouchController, useUpright } from "../Controller";
 import { android, apple, keepScreenOn } from "../device";
@@ -9,7 +9,9 @@ import { savedLook, saveLook } from "../picture";
 import { t } from "../strings";
 import { canRecord, Clip, drawTo, LONGEST } from "./clip";
 import { Drawer, type Missing } from "./Drawer";
-import { currentPlayer, press, showIn, stop, useSession } from "./session";
+import { input } from "./input";
+import { PsButton } from "./PsButton";
+import { currentPlayer, showIn, stop, useSession } from "./session";
 import { savedSound, saveSound } from "./sound";
 
 const NUMBERS = "ps3upload.numbers";
@@ -33,11 +35,14 @@ interface Seen {
 
 /** The picture with its bar and its settings on top. They go away while nobody moves the mouse. */
 export function Stage({
+  box,
   mine,
   pad,
   controls,
   children,
 }: {
+  /** All of it: its buttons and its picture. */
+  box: RefObject<HTMLDivElement | null>;
   /** What plays is of the PS3 this page is about. */
   mine: boolean;
   /** For fingers: the controller is drawn on the full screen. */
@@ -47,7 +52,6 @@ export function Stage({
 }) {
   const { now } = useSession();
   const on = mine ? now : null;
-  const box = useRef<HTMLDivElement>(null);
   const screen = useRef<HTMLDivElement>(null);
   const [sound, setSound] = useState(savedSound);
   const [look, setLook] = useState(savedLook);
@@ -160,7 +164,7 @@ export function Stage({
       if ((history.state as { full?: boolean } | null)?.full) history.back();
     };
   }, [full, leave]);
-  // A quick Esc belongs to the PS3 (it is Circle), a long one leaves. Where the browser keeps Esc for itself, it only leaves.
+  // A quick Esc belongs to the PS3 (it is Circle, unless somebody chose another key), a long one leaves. Where the browser keeps Esc for itself, it only leaves.
   useEffect(() => {
     if (!full) return;
     let held: ReturnType<typeof setTimeout> | undefined;
@@ -176,7 +180,10 @@ export function Stage({
       } else if (e.type === "keyup" && held) {
         clearTimeout(held);
         held = undefined;
-        if (!document.fullscreenElement || keys?.lock) press(0, 0x20);
+        if (document.fullscreenElement && !keys?.lock) return;
+        const esc = { code: "Escape", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, preventDefault: () => undefined };
+        input.key({ ...esc, type: "keydown" });
+        setTimeout(() => input.key({ ...esc, type: "keyup" }), 80);
       }
     };
     window.addEventListener("keydown", key, true);
@@ -293,6 +300,7 @@ export function Stage({
             <span className="truncate">{on.console.name}</span>
             {seen && seen.shown > 0 && <span className="whitespace-nowrap text-white/70 tabular-nums max-sm:hidden">{t("play_rate", { count: seen.shown })}</span>}
           </span>
+          {state === "on" && !byTouch && <PsButton className={round} />}
           {playing && on.want === "remote" && (
             <span className="flex items-center rounded-full bg-black/45 pe-4 backdrop-blur-md max-sm:pe-0">
               <button type="button" tabIndex={-1} aria-pressed={quiet} aria-label={t("play_mute")} title={t("play_mute")} onClick={() => setSound({ ...sound, muted: !quiet, volume: sound.volume || 1 })} className="grid size-10 place-items-center text-white">

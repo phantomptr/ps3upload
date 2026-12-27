@@ -35,8 +35,6 @@ let player: Player | null = null;
 let socket: WebSocket | null = null;
 let retry: ReturnType<typeof setTimeout> | undefined;
 let tried = 0;
-/** Who holds the controls back: a dialog, a field somebody types in. */
-const holders = new Set<string>();
 let last: Uint8Array = REST;
 
 const listeners = new Set<() => void>();
@@ -143,32 +141,16 @@ function connect() {
   };
 }
 
-const gate = (state: Uint8Array) => new Uint8Array(holders.size ? REST : state);
 /** What the PS3 was told last. */
 let told = "";
 /** What the controller is like now. */
 export function send(state: Uint8Array) {
   last = state;
   if (socket?.readyState !== WebSocket.OPEN || now?.state !== "on") return;
-  const next = gate(state);
-  if (next.join() === told) return;
-  told = next.join();
-  socket.send(next);
+  if (state.join() === told) return;
+  told = state.join();
+  socket.send(new Uint8Array(state));
 }
-/** A short press of buttons, by their bits, beside what is held. */
-export function press(first: number, second: number, ms = 80) {
-  const back = last;
-  send(Uint8Array.from(back, (v, i) => (i === 0 ? v | first : i === 1 ? v | second : v)));
-  setTimeout(() => send(back), ms);
-}
-/** While somebody holds them, nothing is pressed on the PS3, whatever happens here. */
-export function hold(who: string, on: boolean) {
-  const before = holders.size > 0;
-  if (on) holders.add(who);
-  else holders.delete(who);
-  if (before !== holders.size > 0) send(last);
-}
-
 /** Shows the picture in `host`, until the answer is called or another place takes it. */
 let place: HTMLElement | null = null;
 export function showIn(host: HTMLElement): () => void {

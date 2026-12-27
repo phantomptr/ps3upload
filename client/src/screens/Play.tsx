@@ -2,26 +2,17 @@ import { Gamepad2, Info, Keyboard, LayoutGrid, Link2, MonitorPlay } from "lucide
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { api, type Console, errorText, type RemotePairing } from "../api";
 import { DrawnController, useTouchScreen } from "../Controller";
-import { KEYS, noTouch, padState, REST } from "../pad";
+import { REST } from "../pad";
+import { ControlsSettings } from "../play/ControlsSettings";
+import { input } from "../play/input";
+import { KeyList } from "../play/KeySettings";
+import { PadNote } from "../play/PadNote";
 import { forget, playing, send, start, stateText, useSession, type Want } from "../play/session";
 import { Stage } from "../play/Stage";
+import { usePads } from "../play/usePads";
 import { Player } from "../stream";
 import { t } from "../strings";
 import { Button, Card, Confirm, Notice, Page, Spinner } from "../ui";
-
-/** Shown under the picture, in this order. */
-const KEY_NAMES: [string, string][] = [
-  ["Arrows", "↑ ↓ ← →"],
-  ["Enter / X", "✕"],
-  ["Esc / Backspace", "○"],
-  ["Z", "□"],
-  ["S", "△"],
-  ["Q / E", "L1 / R1"],
-  ["1 / 3", "L2 / R2"],
-  ["Space", "START"],
-  ["Tab", "SELECT"],
-  ["P", "PS"],
-];
 
 export function Play({ console }: { console: Console }) {
   const { now, ended } = useSession();
@@ -29,18 +20,14 @@ export function Play({ console }: { console: Console }) {
   const mine = now?.console.id === console.id;
   const on = mine ? now : null;
   const state = on?.state ?? "off";
-  const [padName, setPadName] = useState<string | null>(null);
+  const pads = usePads();
   const [pairing, setPairing] = useState<RemotePairing | null>(null);
   const [pairProblem, setPairProblem] = useState<string | null>(null);
   const [pairOpen, setPairOpen] = useState(false);
   const [pairNote, setPairNote] = useState<string | null>(null);
-  const touch = useRef(noTouch());
+  const stage = useRef<HTMLDivElement>(null);
   const [sent, setSent] = useState<Uint8Array>(REST);
-  const tell = useRef(() => {});
   const note = ended ?? on?.note ?? null;
-  useEffect(() => {
-    if (state === "off") Object.assign(touch.current, noTouch());
-  }, [state]);
   useEffect(() => forget, []);
 
   const refreshPairing = useCallback(async () => {
@@ -57,64 +44,22 @@ export function Play({ console }: { console: Console }) {
     if (!playing()) void refreshPairing();
   }, [refreshPairing, state === "off"]);
 
-  // One look per frame at the controller, and one at every key and button: a short press can begin and end
-  // between two frames. Sent only when something changed.
   useEffect(() => {
     if (state !== "on") return;
-    let last = "";
-    let frame = 0;
-    const look = () => {
-      const pads = navigator.getGamepads?.() ?? [];
-      const pad = pads.find((p) => p?.connected && p.mapping === "standard") ?? null;
-      setPadName(pad?.id ?? null);
-      give(padState(touch.current.held, pad, touch.current.sticks));
+    const give = (now: Uint8Array) => {
+      setSent(now);
+      send(now);
     };
-    const everyFrame = () => {
-      frame = requestAnimationFrame(everyFrame);
-      look();
-    };
-    const give = (now: Uint8Array<ArrayBuffer>) => {
-      if (now.join() !== last) {
-        last = now.join();
-        setSent(now);
-        send(now);
-      }
-    };
-    tell.current = look;
-    everyFrame();
-    const key = (e: KeyboardEvent) => {
-      const button = KEYS[e.code];
-      if (!button || e.metaKey || e.ctrlKey || e.altKey) return;
-      e.preventDefault();
-      if (e.type === "keydown") touch.current.held.add(button);
-      else touch.current.held.delete(button);
-      look();
-    };
-    // A key let go in another window is never heard of, and frames stop in a hidden one.
-    const away = () => {
-      Object.assign(touch.current, noTouch());
-      give(padState([], null));
-    };
-    const hidden = () => document.hidden && away();
-    window.addEventListener("keydown", key);
-    window.addEventListener("keyup", key);
-    window.addEventListener("blur", away);
-    document.addEventListener("visibilitychange", hidden);
+    const end = input.play(give, stage.current);
     return () => {
-      cancelAnimationFrame(frame);
+      end();
       // On another screen nothing is pressed.
-      send(REST);
-      setSent(REST);
-      tell.current = () => {};
-      window.removeEventListener("keydown", key);
-      window.removeEventListener("keyup", key);
-      window.removeEventListener("blur", away);
-      document.removeEventListener("visibilitychange", hidden);
+      give(REST);
     };
   }, [state]);
 
-  const pad = { state: sent, touch: touch.current, tell: () => tell.current(), off: state !== "on" };
-  const fingers = useTouchScreen(!!padName);
+  const pad = { state: sent, touch: input.touch, tell: input.look, off: state !== "on" };
+  const fingers = useTouchScreen(pads.length > 0);
   const ways = [
     { want: "remote", icon: MonitorPlay, label: t("play_picture") },
     { want: "menu", icon: LayoutGrid, label: t("play_menu") },
@@ -128,7 +73,7 @@ export function Play({ console }: { console: Console }) {
       <div className="flex flex-col gap-5">
         {note && <Notice>{note}</Notice>}
 
-        <Stage mine={mine} pad={fingers && on ? pad : null}>
+        <Stage box={stage} mine={mine} pad={fingers && on ? pad : null} controls={<ControlsSettings />}>
           {!on ? (
             <div className="relative z-10 flex flex-col items-center gap-6 px-5 py-10 text-center text-white">
               <div>
@@ -176,9 +121,7 @@ export function Play({ console }: { console: Console }) {
             ) : (
               <>
                 <DrawnController {...pad} />
-                <p className="text-center text-xs text-(--muted)">
-                  {padName ? t("play_pad_found", { name: padName }) : t("play_pad_none")}
-                </p>
+                <PadNote />
               </>
             )}
           </section>
@@ -226,19 +169,13 @@ export function Play({ console }: { console: Console }) {
                 )}
               </Card>
             )}
+            {state === "off" && (
+              <Card icon={Gamepad2} title={t("ctl_title")}>
+                <ControlsSettings />
+              </Card>
+            )}
             <Card icon={Keyboard} title={t("play_keys")}>
-              <dl className="grid grid-cols-[auto_1fr_auto_1fr] items-center gap-x-3 gap-y-2">
-                {KEY_NAMES.map(([key, button]) => (
-                  <div key={key} className="contents">
-                    <dt>
-                      <kbd dir="ltr" className="rounded-md border border-(--color-border-strong) bg-(--color-surface-3) px-1.5 py-0.5 font-mono text-[0.6875rem]">
-                        {key}
-                      </kbd>
-                    </dt>
-                    <dd className="whitespace-nowrap">{button}</dd>
-                  </div>
-                ))}
-              </dl>
+              <KeyList />
             </Card>
             <Card icon={Info} title={t("play_ways")}>
               <div className="space-y-2 text-xs leading-relaxed text-(--muted)">

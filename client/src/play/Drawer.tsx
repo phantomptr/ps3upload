@@ -2,7 +2,7 @@ import { Gamepad2, type LucideIcon, MonitorPlay, Volume2, X } from "lucide-react
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type Fit, type Look, PLAIN } from "../picture";
 import { type Key, t } from "../strings";
-import { hold } from "./session";
+import { pauseInput } from "./input";
 import { BUFFERS, type SoundWish } from "./sound";
 
 /** What this device cannot do. */
@@ -85,17 +85,19 @@ export function Drawer(p: {
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
     box.current?.focus();
-    hold("drawer", true);
+    pauseInput("drawer", true);
     const key = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      // A window over this one closes first.
+      if (e.key !== "Escape" || document.querySelector("dialog[open]")) return;
       e.preventDefault();
       e.stopPropagation();
       close.current();
     };
-    window.addEventListener("keydown", key, true);
+    // Not before the others: who waits for a key in here takes its Esc first.
+    window.addEventListener("keydown", key);
     return () => {
-      window.removeEventListener("keydown", key, true);
-      hold("drawer", false);
+      window.removeEventListener("keydown", key);
+      pauseInput("drawer", false);
       before?.focus?.();
     };
   }, []);

@@ -1,0 +1,187 @@
+// Plays a small film through the real Play page, in Chrome and in Safari's engine: the settings beside the picture, the small window
+// on other screens, a connection that breaks, a picture and a clip. No engine and no PS3: this file answers for them. About 15 seconds.
+//
+//     (cd client && npm run build) && NODE_PATH=<node_modules with playwright> node tests/stage.cjs [FOLDER for pictures]
+const { chromium, webkit } = require("playwright");
+const fs = require("fs");
+const path = require("path");
+const DIST = path.join(__dirname, "../client/dist");
+const FILM = fs.readFileSync(path.join(__dirname, "../client/src/fixtures/moving.m4v"));
+const [out] = process.argv.slice(2);
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2" };
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+let bad = 0;
+const SAVED = {};
+
+/** The film's pictures as the engine sends them: 6 and the time before a whole one, 5 before the others. */
+const PICTURES = (() => {
+  const starts = [];
+  for (let i = FILM.indexOf("000001", 0, "hex"); i >= 0; i = FILM.indexOf("000001", i + 3, "hex")) starts.push(i);
+  const all = [];
+  let from = 0;
+  for (const [n, at] of starts.entries()) {
+    if (FILM[at + 3] !== 0xb6) continue;
+    const end = starts[n + 1] ?? FILM.length;
+    all.push({ whole: FILM[at + 4] >> 6 === 0, data: FILM.subarray(from, end) });
+    from = end;
+  }
+  return all;
+})();
+
+async function run(browser, name, server) {
+  const context = await browser.newContext({ viewport: { width: 1400, height: 950 }, reducedMotion: "reduce" });
+  context.setDefaultTimeout(6000);
+  await context.addInitScript(() => localStorage.setItem("ps3upload.language", "en"));
+  const page = await context.newPage();
+  const is = (what, got, want) => {
+    const ok = JSON.stringify(got) === JSON.stringify(want);
+    if (!ok) bad++;
+    console.log(`${ok ? "ok " : "BAD"} ${name}: ${what}${ok ? "" : `: ${JSON.stringify(got)}, not ${JSON.stringify(want)}`}`);
+  };
+  page.on("pageerror", (e) => is("no error on the page", e.message, ""));
+  let [sent, sockets, cut] = [[], 0, null];
+  const saved = (SAVED[name] = []);
+  await page.route((u) => u.origin !== server, (route) => (route.request().url().startsWith("blob:") ? route.continue() : route.fulfill({ json: { tag_name: "v0.0.1" } })));
+  await page.route("**/api/**", (route) => {
+    const what = new URL(route.request().url()).pathname.slice(5);
+    if (what === "captures") return route.continue(); // Safari's engine does not show a test what is sent
+    if (what === "version") return route.fulfill({ json: { version: "0.0.1", private: false } });
+    if (what === "transfers") return route.fulfill({ json: [] });
+    if (what === "consoles") return route.fulfill({ json: [{ id: "a", name: "Living room", host: "ps3.test", ftp_port: 21, http_port: 80, has_password: false }] });
+    if (what.endsWith("/pairing")) return route.fulfill({ json: { slots: [], paired: 1, free: 5, missing: 0 } });
+    if (what.endsWith("/files")) return route.fulfill({ json: { path: "/dev_hdd0", can_add: true, entries: [] } });
+    return route.fulfill({ json: { volumes: [], running: null, helper: "9.9.9", sensors: {} } });
+  });
+  await page.routeWebSocket(/\/play\?/, (ws) => {
+    sockets++;
+    ws.onMessage((m) => sent.push(typeof m === "string" ? m : [...m].join()));
+    ws.send(JSON.stringify({ type: "ready", picture: true, why: null }));
+    const began = Date.now();
+    let n = 0;
+    const timer = setInterval(() => {
+      for (; n * 33.37 < Date.now() - began; n++) {
+        const { whole, data } = PICTURES[n % PICTURES.length];
+        const head = Buffer.alloc(5);
+        head[0] = whole ? 6 : 5;
+        head.writeUInt32BE(n * 3003, 1);
+        ws.send(Buffer.concat([head, data]));
+      }
+    }, 5);
+    cut = () => (clearInterval(timer), ws.close());
+    ws.onClose(() => clearInterval(timer));
+  });
+  const shot = (what) => out && page.screenshot({ path: path.join(out, `${name}-${what}.png`) });
+  const canvas = page.locator("canvas").first();
+  const button = (label) => page.getByRole("button", { name: label, exact: true });
+  const place = async () => {
+    const b = await canvas.boundingBox();
+    return [b.x < 700 ? "left" : "right", b.y < 475 ? "top" : "bottom", b.width < 400 ? "small" : "large"].join(" ");
+  };
+
+  await page.goto(`${server}/?${name}#/play`);
+  await page.locator("button.min-h-11").first().click();
+  await canvas.waitFor();
+  await wait(1200);
+  const lit = () =>
+    canvas.evaluate((c) => {
+      const g = Object.assign(document.createElement("canvas"), { width: 32, height: 18 }).getContext("2d");
+      g.drawImage(c, 0, 0, 32, 18);
+      return new Set(g.getImageData(0, 0, 32, 18).data).size > 8;
+    });
+  await page.keyboard.down("ArrowRight");
+  await wait(60);
+  is("a key plays", sent.at(-1), "32,0,0,128,128,128,128");
+  await page.keyboard.up("ArrowRight");
+  await wait(60);
+
+  await page.mouse.move(700, 400);
+  await button("Picture, sound and controls").click();
+  await page.getByRole("switch", { name: "Show numbers" }).check();
+  await wait(1200);
+  await shot("picture");
+  const numbers = await page.locator("p.tabular-nums").first().innerText();
+  is("the numbers are there", /\d/.test(numbers), true);
+  console.log(`    ${name}: ${numbers}`);
+  sent = [];
+  await page.keyboard.press("ArrowRight");
+  await wait(60);
+  is("no key plays while the settings are open", sent, []);
+  await page.getByRole("tab", { name: "Controls" }).click();
+  await page.getByText("Keys", { exact: true }).first().click();
+  await shot("controls");
+  await page.getByRole("dialog").getByRole("button", { name: /^△:/ }).click();
+  await page.keyboard.press("Escape");
+  is("Esc ends the question for a key, not the settings", await page.getByRole("dialog").count(), 1);
+  await page.keyboard.press("Escape");
+  await wait(60);
+  is("then the settings", await page.getByRole("dialog").count(), 0);
+  await page.keyboard.press("ArrowRight");
+  await wait(60);
+  is("and keys play again", sent.includes("32,0,0,128,128,128,128"), true);
+
+  await page.evaluate(() => (location.hash = "#/files"));
+  await wait(500);
+  is("small on another screen", [await place(), sockets], ["right bottom small", 1]);
+  const b = await canvas.boundingBox();
+  await page.mouse.move(b.x + 80, b.y + 60);
+  await page.mouse.down();
+  await page.mouse.move(300, 200, { steps: 6 });
+  await page.mouse.up();
+  for (let i = 0; i < 20 && (await place()) !== "left top small"; i++) await wait(100);
+  is("dragged into another corner", await place(), "left top small");
+  const c = await canvas.boundingBox();
+  await page.mouse.click(c.x + 80, c.y + 80);
+  await wait(500);
+  is("a tap brings it back", [await place(), sockets], ["left top large", 1]);
+
+  cut();
+  await wait(1100);
+  is("a broken connection is made again", [sockets, await canvas.count()], [2, 1]);
+  await wait(600);
+  is("with a picture", await lit(), true);
+  await page.mouse.move(700, 380);
+  await button("Save a picture").click();
+  await wait(700);
+  is("a picture is saved", saved.at(-1)?.subarray(1, 4).toString(), "PNG");
+  if (await button("Record a clip").count()) {
+    await button("Record a clip").click();
+    await wait(1500);
+    await page.mouse.move(690, 390);
+    await button("Stop and save the clip").click();
+    await wait(1000);
+    is("a clip is saved", saved.length === 2 && saved[1].length > 3000, true);
+  }
+  await page.mouse.move(680, 380);
+  await button("Stop").click();
+  await wait(100);
+  is("Stop ends it", await canvas.count(), 0);
+  await context.close();
+}
+
+(async () => {
+  if (out) fs.mkdirSync(out, { recursive: true });
+  // The worker and the sound's program do not come through what a test answers for a page: a small server has the files.
+  const server = require("http").createServer((q, a) => {
+    if (q.url === "/api/captures") {
+      const parts = [];
+      q.on("data", (d) => parts.push(d)).on("end", () => {
+        SAVED[new URL(q.headers.referer).search.slice(1)]?.push(Buffer.concat(parts));
+        a.writeHead(200, { "content-type": "application/json" }).end('{"path":"/x/y"}');
+      });
+      return;
+    }
+    let file = path.join(DIST, new URL(q.url, "http://x").pathname);
+    if (!file.startsWith(DIST) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(DIST, "index.html");
+    a.writeHead(200, { "content-type": TYPES[path.extname(file)] ?? "application/octet-stream" }).end(fs.readFileSync(file));
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const at = `http://127.0.0.1:${server.address().port}`;
+  const browsers = await Promise.all([chromium.launch({ channel: "chrome", args: ["--use-angle=metal", "--autoplay-policy=no-user-gesture-required"] }), webkit.launch()]);
+  const only = process.env.ONLY;
+  await Promise.all(
+    browsers.map((b, i) => (!only || only === (i ? "Safari" : "Chrome")) && run(b, i ? "Safari" : "Chrome", at).catch((e) => (bad++, console.log(`BAD ${i ? "Safari" : "Chrome"}: ${e.message.split("\n").slice(0, 4).join(" ")}`)))),
+  );
+  await Promise.all(browsers.map((b) => b.close()));
+  console.log(bad ? `${bad} BAD` : "all right");
+  process.exit(bad ? 1 : 0);
+})();

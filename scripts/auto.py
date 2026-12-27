@@ -59,6 +59,7 @@ AFTER = {
     "installs": [("tests", "python3 ps3/test/test_helper.py Installs")],
     "play": [("tests", "python3 ps3/test/test_play.py")],
     "layout": [("every screen", "python3 tests/layout.py")],
+    "browser": [("pages", "node tests/pages.cjs"), ("controls", "node tests/controls.cjs"), ("the picture", "node tests/stage.cjs")],
 }
 
 
@@ -69,7 +70,7 @@ def run_lines(lines):
         for what, command in steps:
             log = LOGS / f"{name}-{what}.log".replace(" ", "-")
             began = time.monotonic()
-            env = {**os.environ, **SDK, "PATH": f"{os.environ['PATH']}:/opt/ps3dev/bin:/opt/ps3dev/ppu/bin"}
+            env = {**os.environ, **SDK, "NODE_PATH": str(ROOT.parent / "ps5upload/client/node_modules"), "PATH": f"{os.environ['PATH']}:/opt/ps3dev/bin:/opt/ps3dev/ppu/bin"}
             with log.open("w") as f:
                 code = subprocess.run(command, shell=True, cwd=ROOT, env=env, stdout=f, stderr=subprocess.STDOUT).returncode
             told(f"{'ok    ' if code == 0 else 'FAILED'} {name}: {what} ({time.monotonic() - began:.0f} s)")

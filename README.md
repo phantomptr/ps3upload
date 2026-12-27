@@ -151,7 +151,8 @@ make check  # what CI checks
 ```
 
 The name in the logo is set in Titan One (SIL Open Font License, `branding/fonts`). The picture of the PS3 is made larger with
-Anime4K's upscaler (MIT) and AMD FidelityFX Super Resolution 1 (MIT): `LICENSES`.
+Anime4K's upscaler (MIT) and AMD FidelityFX Super Resolution 1 (MIT), and many controllers are known from
+SDL_GameControllerDB (zlib): `LICENSES`.
 
 How it is made: `ps3/` is what runs on the PS3 ([how it starts](docs/LOADERS.md)), `engine/` does the work on your
 computer, and `client/` is the app's window. The siblings are [PS4Upload](https://github.com/phantomptr/ps4upload) and

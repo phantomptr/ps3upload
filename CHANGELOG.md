@@ -50,6 +50,14 @@ and updating the app from inside itself on Windows and Linux. Please report what
 - Play records clips with sound, shows its numbers (pictures, network, sound), fills or stretches the picture, and its settings
   are in one place beside it. A connection that breaks is made again by itself.
 - The sound no longer crackles when the page is busy, and does not stay behind the picture.
+- Play your way: choose the keys yourself, also for both sticks; swap buttons; let buttons fire rapidly; use the mouse as the
+  right stick; and set dead zones for a stick that moves by itself. Controllers that the browser does not know are
+  recognized, or you set them up by pressing one button after the other. Tried with made-up controllers only so far.
+- The controller on the screen can be small, medium or large, fainter, always there or never, and you can move its buttons.
+  A thumb rolls over the D-pad, and the left stick can be wherever your thumb lands.
+- △ is on the C key now, because W, A, S and D are the left stick. No key stays pressed any more after Ctrl, Alt or Cmd,
+  and what you type into the search no longer goes to the PS3. Shift and Tab reach Stop and the other buttons over
+  the picture.
 - The short pause of Remote Play comes less often, when nobody presses anything, and goes over softly.
 - A clear picture on a large screen: PS3Upload draws letters, icons and edges anew in a higher resolution, on your device.
   **Picture** on top of it has Smart, Sharp and Original, sharpness, brightness, contrast and colour.
