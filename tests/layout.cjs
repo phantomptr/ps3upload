@@ -1,7 +1,7 @@
 // The browser's half of layout.py: node layout.cjs <engine> <folder for pictures, or ""> <languages>
 const { chromium } = require("playwright");
 const [base, out, langs] = process.argv.slice(2);
-const SCREENS = ["home", "play", "bug-report", "games", "games?game=/dev_hdd0/game/BLES90008", "send", "saves", "photos", "files", "storage", "console", "payloads", "connection", "health", "activity", "settings", "mcp", "help", "more"];
+const SCREENS = ["home", "play", "bug-report", "games", "games?game=/dev_hdd0/game/BLES90008", "send", "saves", "photos", "files", "storage", "console", "payloads", "connection", "health", "activity", "settings", "mcp", "mcp?tab=tools", "mcp?tab=api", "mcp?tab=recent", "help", "more"];
 // A small phone, one on its side, a tablet upright, a small and a usual window. The last word: with fingers.
 const SIZES = [[360, 740, true], [844, 390, true], [768, 1024, true], [1024, 700, false], [1280, 800, false]];
 /** In the page: words that are cut off, shortened where nothing tells the rest, or outside of the window. */
@@ -49,7 +49,7 @@ const look = () => {
       for (const screen of SCREENS) {
         await page.evaluate((s) => (location.hash = `#/${s}`), screen);
         await page.waitForTimeout(700);
-        const name = screen.includes("?") ? "game-page" : screen;
+        const name = screen.startsWith("games?") ? "game-page" : screen.replace("?tab=", "-");
         for (const bad of await page.evaluate(look)) say(`${name}: ${bad}`);
         if (out) await page.screenshot({ path: `${out}/${lang}-${width}-${name}.png` });
       }

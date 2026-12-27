@@ -1,3 +1,4 @@
+import type { Access, Agent, Agents, Calls, routes, tools } from "./mcp";
 import { inWords, said } from "./said";
 
 export interface Console {
@@ -459,6 +460,27 @@ export const api = {
   act: (id: string, action: "pause" | "resume" | "cancel") =>
     call<Transfer>("POST", `/transfers/${id}/${action}`),
   forget: (id: string) => call<object>("DELETE", `/transfers/${id}`),
+  /** The MCP & API screen (engine: mcp/, agents.rs). */
+  assistants: {
+    access: () => call<Access>("GET", "/mcp/access"),
+    allow: (change: boolean) => call<Access>("PUT", "/mcp/access", { read_only: !change }),
+    calls: () => call<Calls>("GET", "/mcp/calls"),
+    /** Starts their programs to ask them: takes some seconds. */
+    all: () => call<Agents>("GET", "/mcp/agents"),
+    add: (agent: string) => call<Agent>("POST", `/mcp/agents/${agent}`),
+    remove: (agent: string) => call<Agent>("DELETE", `/mcp/agents/${agent}`),
+    api: () => call<Parameters<typeof routes>[0]>("GET", "/openapi.json"),
+    /** As an assistant gets them. */
+    tools: async () => {
+      const ask = { jsonrpc: "2.0", id: 1, method: "tools/list" };
+      const headers = { "content-type": "application/json" };
+      const response = await fetch("/mcp", { method: "POST", headers, body: JSON.stringify(ask) }).catch(() => {
+        throw new EngineGone();
+      });
+      if (!response.ok) throw new Refused(response.status, `${response.status}`);
+      return (await response.json()) as Parameters<typeof tools>[0];
+    },
+  },
 };
 
 export function errorText(error: unknown): string {

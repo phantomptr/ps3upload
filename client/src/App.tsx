@@ -16,12 +16,13 @@ import { Files } from "./screens/Files";
 import { Games } from "./screens/Games";
 import { Health } from "./screens/Health";
 import { Home } from "./screens/Home";
+import { Mcp } from "./screens/Mcp";
 import { Photos } from "./screens/Photos";
 import { Payloads } from "./screens/Payloads";
 import { Play } from "./screens/Play";
 import { Saves } from "./screens/Saves";
 import { PACKAGES, Send } from "./screens/Send";
-import { BugReport, Help, Mcp, More, Settings } from "./screens/Small";
+import { BugReport, Help, More, Settings } from "./screens/Small";
 import { Transfers } from "./screens/Transfers";
 import { Storage } from "./screens/Storage";
 import { SendDialog } from "./SendDialog";
@@ -143,7 +144,7 @@ export function App() {
       case "settings":
         return <Settings theme={theme} onTheme={setTheme} />;
       case "mcp":
-        return <Mcp />;
+        return <Mcp console={console} />;
       case "help":
         return <Help key={newer} version={version} newer={newer} />;
       case "more":
