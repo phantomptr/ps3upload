@@ -19,8 +19,13 @@ import { android, apple, keepScreenOn } from "../device";
 import { place } from "../format";
 import { notify } from "../notices";
 import { DrawnController, TouchController, useTouchScreen, useUpright } from "../Controller";
-import { KEYS, noTouch, padState, REST } from "../pad";
+import { REST } from "../pad";
 import { isWide, type Look, PLAIN, savedLook, saveLook, type Size } from "../picture";
+import { ControlsSettings } from "../play/ControlsSettings";
+import { input } from "../play/input";
+import { KeyList } from "../play/KeySettings";
+import { PsButton } from "../play/PsButton";
+import { usePads } from "../play/usePads";
 import { Player, readMenu, readPacket } from "../stream";
 import { t } from "../strings";
 import { Button, Card, Confirm, Notice, Page, Spinner } from "../ui";
@@ -28,20 +33,6 @@ import { Button, Card, Confirm, Notice, Page, Spinner } from "../ui";
 type State = "off" | "connecting" | "on";
 /** Nothing, the menu read out of its memory, or the PS3's own Remote Play. */
 export type Want = "control" | "menu" | "remote";
-
-/** Shown under the picture, in this order. */
-const KEY_NAMES: [string, string][] = [
-  ["Arrows", "↑ ↓ ← →"],
-  ["Enter / X", "✕"],
-  ["Esc / Backspace", "○"],
-  ["Z", "□"],
-  ["S", "△"],
-  ["Q / E", "L1 / R1"],
-  ["1 / 3", "L2 / R2"],
-  ["Space", "START"],
-  ["Tab", "SELECT"],
-  ["P", "PS"],
-];
 
 export function Play({ console }: { console: Console }) {
   const [state, setState] = useState<State>("off");
@@ -52,7 +43,7 @@ export function Play({ console }: { console: Console }) {
   const shown = !!size;
   const [inGame, setInGame] = useState(false);
   const [note, setNote] = useState<string | null>(null);
-  const [padName, setPadName] = useState<string | null>(null);
+  const padName = usePads()[0]?.name ?? null;
   const [pairing, setPairing] = useState<RemotePairing | null>(null);
   const [pairProblem, setPairProblem] = useState<string | null>(null);
   const [pairNote, setPairNote] = useState<string | null>(null);
@@ -60,9 +51,7 @@ export function Play({ console }: { console: Console }) {
   const socket = useRef<WebSocket | null>(null);
   const player = useRef<Player | null>(null);
   const screen = useRef<HTMLDivElement>(null);
-  const touch = useRef(noTouch());
   const [sent, setSent] = useState<Uint8Array>(REST);
-  const tell = useRef(() => {});
 
   const stop = useCallback(() => {
     const s = socket.current;
@@ -70,7 +59,6 @@ export function Play({ console }: { console: Console }) {
     s?.close();
     player.current?.stop();
     player.current = null;
-    Object.assign(touch.current, noTouch());
     setState("off");
     setSent(REST);
     setPicture(false);
@@ -137,60 +125,16 @@ export function Play({ console }: { console: Console }) {
 
   useEffect(() => void refreshPairing(), [refreshPairing]);
 
-  // One look per frame at the controller, and one at every key and button: a short press can begin and end
-  // between two frames. Sent only when something changed.
   useEffect(() => {
     if (state !== "on") return;
-    let last = "";
-    let frame = 0;
-    const look = () => {
-      const pads = navigator.getGamepads?.() ?? [];
-      const pad = pads.find((p) => p?.connected && p.mapping === "standard") ?? null;
-      setPadName(pad?.id ?? null);
-      send(padState(touch.current.held, pad, touch.current.sticks));
-    };
-    const everyFrame = () => {
-      frame = requestAnimationFrame(everyFrame);
-      look();
-    };
     const send = (now: Uint8Array<ArrayBuffer>) => {
-      if (now.join() !== last && socket.current?.readyState === WebSocket.OPEN) {
-        last = now.join();
-        setSent(now);
-        socket.current.send(now);
-      }
+      setSent(now);
+      if (socket.current?.readyState === WebSocket.OPEN) socket.current.send(now);
     };
-    tell.current = look;
-    everyFrame();
-    const key = (e: KeyboardEvent) => {
-      const button = KEYS[e.code];
-      if (!button || e.metaKey || e.ctrlKey || e.altKey) return;
-      e.preventDefault();
-      if (e.type === "keydown") touch.current.held.add(button);
-      else touch.current.held.delete(button);
-      look();
-    };
-    // A key let go in another window is never heard of, and frames stop in a hidden one.
-    const away = () => {
-      Object.assign(touch.current, noTouch());
-      send(padState([], null));
-    };
-    const hidden = () => document.hidden && away();
-    window.addEventListener("keydown", key);
-    window.addEventListener("keyup", key);
-    window.addEventListener("blur", away);
-    document.addEventListener("visibilitychange", hidden);
-    return () => {
-      cancelAnimationFrame(frame);
-      tell.current = () => {};
-      window.removeEventListener("keydown", key);
-      window.removeEventListener("keyup", key);
-      window.removeEventListener("blur", away);
-      document.removeEventListener("visibilitychange", hidden);
-    };
+    return input.play(send, screen.current?.parentElement);
   }, [state]);
 
-  const pad = { state: sent, touch: touch.current, tell: () => tell.current(), off: state !== "on" };
+  const pad = { state: sent, touch: input.touch, tell: input.look, off: state !== "on" };
   const fingers = useTouchScreen(!!padName);
   const ways = [
     { want: "remote", icon: MonitorPlay, label: t("play_picture") },
@@ -313,19 +257,13 @@ export function Play({ console }: { console: Console }) {
                 )}
               </Card>
             )}
+            {state === "off" && (
+              <Card icon={Gamepad2} title={t("ctl_title")}>
+                <ControlsSettings />
+              </Card>
+            )}
             <Card icon={Keyboard} title={t("play_keys")}>
-              <dl className="grid grid-cols-[auto_1fr_auto_1fr] items-center gap-x-3 gap-y-2">
-                {KEY_NAMES.map(([key, button]) => (
-                  <div key={key} className="contents">
-                    <dt>
-                      <kbd dir="ltr" className="rounded-md border border-(--color-border-strong) bg-(--color-surface-3) px-1.5 py-0.5 font-mono text-[0.6875rem]">
-                        {key}
-                      </kbd>
-                    </dt>
-                    <dd className="whitespace-nowrap">{button}</dd>
-                  </div>
-                ))}
-              </dl>
+              <KeyList />
             </Card>
             <Card icon={Info} title={t("play_ways")}>
               <div className="space-y-2 text-xs leading-relaxed text-(--muted)">
@@ -627,6 +565,7 @@ function Stage({
               />
             </span>
           )}
+          {state === "on" && !byTouch && <PsButton className={round} />}
           {(playing || byTouch) && (
             <>
               <button type="button" tabIndex={-1} disabled={!playing} className={`${round} disabled:hidden`} aria-label={t("look_title")} aria-expanded={tuning} title={t("look_title")} onClick={() => setTuning(!tuning)}>

@@ -26,6 +26,10 @@ want PS3Upload to rely on them.
   Remote Play (MPEG-4, 720x480) are decoded by `mpeg4.ts` in a worker, and `film.ts` draws one more between every two. Never
   write to the PS3's settings (`xRegistry`, pairing: `scripts/pair_ps3.py --pair`) without the owner at the PS3.
   `tests/pretend_play.py`: the real engine, helper and plugin against console-testbed's pretend Remote Play, 50 s.
+- What plays (keys, controllers, fingers, mouse) is in `client/src/play/`: `input.ts` makes the seven bytes of all of them, `settings.ts` keeps
+  what the player chose, `ControlsSettings.tsx` shows it; `pauseInput(owner, on)` while a sheet is open over the game.
+  `padTable.ts` is made by `scripts/gen-pad-mappings.mjs`. `tests/controls.cjs`: the real page in Chrome with made-up controllers and
+  fingers, 20 s. Run it after changing any of these or `Controller.tsx`.
 - Same systems as the siblings (owner, 2026-12-24): Windows, macOS, Linux (x64 and ARM), Android, iPhone, Docker.
   Phones run the whole engine (`client/src-tauri/src/lib.rs`, `scripts/release/android*`); who may use an engine
   on a server: `access.rs`. `gh workflow run publish.yml` builds all and publishes nothing; only a tag releases.

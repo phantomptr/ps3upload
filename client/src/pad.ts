@@ -13,35 +13,22 @@ const BITS: Record<Button, [number, number]> = {
   ps: [2, 0x01],
 };
 
-/** By place on the keyboard, so it is the same on every layout. */
-export const KEYS: Record<string, Button> = {
-  ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right",
-  Enter: "cross", KeyX: "cross", Escape: "circle", Backspace: "circle",
-  KeyZ: "square", KeyS: "triangle", KeyQ: "l1", KeyE: "r1", Digit1: "l2", Digit3: "r2",
-  Space: "start", Tab: "select", KeyP: "ps",
-};
-
-/** The order of a browser's standard controller. */
-const STANDARD: Button[] = [
-  "cross", "circle", "square", "triangle", "l1", "r1", "l2", "r2", "select", "start", "l3", "r3",
-  "up", "down", "left", "right", "ps",
+/** Every button, in the order that lists show them. */
+export const BUTTONS: readonly Button[] = [
+  "cross", "circle", "square", "triangle", "up", "down", "left", "right",
+  "l1", "r1", "l2", "r2", "l3", "r3", "select", "start", "ps",
 ];
+export const isButton = (v: unknown): v is Button => typeof v === "string" && Object.hasOwn(BITS, v);
 
-export interface Gamepadish {
-  buttons: readonly { pressed: boolean }[];
-  axes: readonly number[];
-}
+/** From -1 to 1, right and down being more. */
+export type Sticks = [lx: number, ly: number, rx: number, ry: number];
 
-const DEAD = 0.12;
-const stick = (v: number | undefined) =>
-  !v || Math.abs(v) < DEAD ? 128 : Math.max(0, Math.min(255, Math.round(128 + v * 128)));
-
-/** What fingers or the mouse do on the drawn controller. The sticks go from -1 to 1. */
-export interface Touch {
+/** What one or all of the keyboard, controllers, fingers and the mouse hold now. */
+export interface Pad {
   held: Set<Button>;
-  sticks: [lx: number, ly: number, rx: number, ry: number];
+  sticks: Sticks;
 }
-export const noTouch = (): Touch => ({ held: new Set(), sticks: [0, 0, 0, 0] });
+export const noPad = (): Pad => ({ held: new Set(), sticks: [0, 0, 0, 0] });
 
 /** Nothing pressed, sticks in the middle. */
 export const REST = Uint8Array.of(0, 0, 0, 128, 128, 128, 128);
@@ -58,26 +45,38 @@ export function stickAt(dx: number, dy: number, reach: number): [number, number]
   return [dx * k, dy * k];
 }
 
+/** The keys of the D-pad under a finger that is this far off its middle: one, or two in a corner. Nearer than
+ *  `still` it is none. So a thumb can roll from one to the next. */
+export function dpadAt(dx: number, dy: number, still: number): Button[] {
+  if (Math.hypot(dx, dy) < still) return [];
+  // Eight equal parts, the first one round "right".
+  const part = (Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) + 8) % 8;
+  return ([["right"], ["right", "down"], ["down"], ["down", "left"], ["left"], ["left", "up"], ["up"], ["up", "right"]] as Button[][])[part]!;
+}
+
 /** A quick tap and a touch right after it: that touch presses the stick in (L3, R3) while it lasts. */
 export function isDoubleTap(down: number, up: number, now: number): boolean {
   return up >= down && up - down <= 250 && now - up <= 300;
 }
 
-export function padState(
-  pressed: Iterable<Button>,
-  pad: Gamepadish | null,
-  sticks: readonly number[] = [],
-): Uint8Array<ArrayBuffer> {
+/** All of them as one: a button is down when any holds it, and a stick goes as far as the furthest push. */
+export function merge(pads: readonly Pad[]): Pad {
+  const all = noPad();
+  for (const { held, sticks } of pads) {
+    for (const b of held) all.held.add(b);
+    sticks.forEach((v, i) => {
+      if (Math.abs(v) > Math.abs(all.sticks[i]!)) all.sticks[i] = v;
+    });
+  }
+  return all;
+}
+
+export function padState({ held, sticks }: Pad): Uint8Array<ArrayBuffer> {
   const s = new Uint8Array(7);
-  const press = (b: Button) => {
+  for (const b of held) {
     const [byte, bit] = BITS[b];
     s[byte]! |= bit;
-  };
-  for (const b of pressed) press(b);
-  pad?.buttons.forEach((b, i) => {
-    const button = STANDARD[i];
-    if (b.pressed && button) press(button);
-  });
-  for (let i = 0; i < 4; i++) s[3 + i] = stick(sticks[i] || pad?.axes[i]);
+  }
+  sticks.forEach((v, i) => (s[3 + i] = Math.max(0, Math.min(255, Math.round(128 + v * 128)))));
   return s;
 }
