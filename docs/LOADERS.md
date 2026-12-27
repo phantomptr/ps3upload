@@ -272,6 +272,12 @@ signing it on the computer first.
 - **Pairing** has functions of its own in the PS3's menu (`savePremoPSPInformation`, xsetting 0xCE27E884). They would
   not clash with its own writes; the layout of what they take is not known.
 
+## A USB drive in the PS3 (seen 2026-12-27, helper 0.0.15, an old FAT32 stick of 16 GB)
+
+It is `/dev_usb000`. Every byte compared: from the computer to it 1.5 MB/s with the full check, back 1.4 (Wi-Fi is the limit). On the PS3: to the
+stick 4.8 MB/s, moved there 3.8, from it 7.3 (internal drive to itself: 8.2). Renaming, and a made-up disc image in its `PS3ISO` folder: found, in
+the drive after 1.4 s, and out again. Not tried: files over 4 GB, which go there in parts.
+
 ## Fan and clock (helper 0.0.15, loader 0.0.7; sources of 2026-12-27)
 
 **Seen on that PS3 (2026-12-27, helper 0.0.15, in its menu)**: Balanced took the fan within 3 s, 28 to 40 %, and it went from 66 to 63 °C in 45 s;

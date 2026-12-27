@@ -43,11 +43,11 @@
 <p align="center"><sub>The games in these pictures are made up.</sub></p>
 
 > **Early version, not released yet.** So far it was tried on one real PS3, a Slim (CECH-2501A) with custom firmware 4.93: opening
-> PS3Upload, sending files and copying them back, copying and moving on the PS3, installing a package, the games list,
+> PS3Upload, sending files and copying them back, copying and moving on the PS3 and to and from a USB drive in it, installing a package, the games list,
 > temperatures, the fan target, starting PS3Upload with the PS3, seeing and controlling the menu, and Remote Play in the menu;
 > with made-up ones also backing up a save and putting it back, and a disc image. **Not tried yet:** PS3HEN, games in Remote
 > Play, starting and closing games, a real game's save or disc image, copying a disc game's folder,
-> copying from one drive of the PS3 to another, updates of games, the phone apps
+> updates of games, Smart cooling for longer than a minute, setting the clock, files over 4 GB on a USB drive, the phone apps
 > with a real PS3 (they ran in simulators), and updating the app from inside itself on Windows and Linux. Please report what
 > does not work there. Copy your saves somewhere safe first.
 
