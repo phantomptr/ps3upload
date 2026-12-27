@@ -88,6 +88,30 @@ test("something that moves is not taken for still", () => {
   expect(share(p)).toBeLessThan(0.05);
 });
 
+test("a text that goes by is not two texts, one through the other, and the ones beside it stay fine", () => {
+  const p = new MenuPicture(W, H, STEP);
+  const inLine = (y: number) => y >= 48 && y < 72;
+  const scene = (n: number): Scene => (x, y) => letters(inLine(y) ? x + 8 * n : x, y);
+  let [far, places, odd] = [0, 0, 0];
+  for (let n = 0; n < 120; n++) {
+    p.add(...sent(scene(n), n));
+    if (n < 90) continue;
+    for (let y = 16; y < 24; y++) {
+      for (let x = 0; x < W; x++, places++) {
+        let now = 0;
+        for (let i = 0; i < 9; i++) now += scene(n)(x * STEP + (i % 3), y * STEP + Math.floor(i / 3)) / 9;
+        far += (p.coarse[(y * W + x) * 4]! - now) ** 2;
+        // Each line in between is made of its neighbours.
+        if (y % 2 !== n % 2 && y > 16 && y < 23) odd = Math.max(odd, Math.abs(p.coarse[(y * W + x) * 4]! - (p.coarse[((y - 1) * W + x) * 4]! + p.coarse[((y + 1) * W + x) * 4]!) / 2));
+      }
+    }
+  }
+  expect(odd).toBeLessThanOrEqual(1);
+  expect(Math.sqrt(far / places)).toBeLessThan(45); // 56 with lines of two times
+  const beside = p.still.filter((_, i) => i < 14 * W || i >= 26 * W);
+  expect(beside.filter((v) => v > 127).length / beside.length).toBeGreaterThan(0.98);
+});
+
 test("after a step in the menu nothing of the old picture is left", () => {
   const p = new MenuPicture(W, H, STEP);
   for (let n = 0; n < 40; n++) p.add(...sent(letters, n));

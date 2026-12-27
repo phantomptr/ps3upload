@@ -79,10 +79,6 @@ const nowhere = () => (nowhere_ ??= document.createElement("div"));
 
 export function start(console: Console, want: Want) {
   stop();
-  if (want === "remote" && !Player.works()) {
-    ended = t(isSecureContext ? "play_no_picture" : "play_not_secure");
-    return tell();
-  }
   now = { console: { id: console.id, name: console.name }, want, state: "connecting", picture: false, size: null, inGame: false, note: null, silent: false };
   if (want !== "control") {
     const mine = new Player(
@@ -90,6 +86,7 @@ export function start(console: Console, want: Want) {
       (size) => player === mine && set({ size }),
       () => socket?.readyState === WebSocket.OPEN && socket.send("again"),
       (silent) => player === mine && now?.silent !== silent && set({ silent }),
+      () => player === mine && stop(t(isSecureContext ? "play_no_picture" : "play_not_secure")),
     );
     player = mine;
   }

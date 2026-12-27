@@ -1,5 +1,5 @@
 // Plays a small film through the real Play page, in Chrome and in Safari's engine: the settings beside the picture, the small window
-// on other screens, a connection that breaks, a picture and a clip. No engine and no PS3: this file answers for them. About 15 seconds.
+// on other screens, a connection that breaks, a picture and a clip. No engine and no PS3: this file answers for them. About 20 seconds.
 //
 //     (cd client && npm run build) && NODE_PATH=<node_modules with playwright> node tests/stage.cjs [FOLDER for pictures]
 const { chromium, webkit } = require("playwright");
@@ -7,6 +7,17 @@ const fs = require("fs");
 const path = require("path");
 const DIST = path.join(__dirname, "../client/dist");
 const FILM = fs.readFileSync(path.join(__dirname, "../client/src/fixtures/moving.m4v"));
+/** A tone as the PS3 sends sound: AAC, 48 kHz, two channels. */
+const TONE = (() => {
+  const raw = fs.readFileSync(path.join(__dirname, "tone.aac"));
+  const all = [];
+  for (let i = 0; i + 7 < raw.length; ) {
+    const n = ((raw[i + 3] & 3) << 11) | (raw[i + 4] << 3) | (raw[i + 5] >> 5);
+    all.push(raw.subarray(i, i + n));
+    i += n;
+  }
+  return all;
+})();
 const [out] = process.argv.slice(2);
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2" };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -158,6 +169,71 @@ async function run(browser, name, server) {
   await context.close();
 }
 
+/** At a plain http address the browser lends no decoder: the picture and the sound come all the same. */
+async function plain(browser, name, server) {
+  const context = await browser.newContext({ viewport: { width: 1400, height: 950 } });
+  context.setDefaultTimeout(6000);
+  await context.addInitScript(() => {
+    localStorage.setItem("ps3upload.language", "en");
+    for (const gone of ["VideoDecoder", "AudioDecoder", "EncodedVideoChunk", "EncodedAudioChunk", "AudioWorkletNode"]) delete window[gone];
+    Object.defineProperty(BaseAudioContext.prototype, "audioWorklet", { value: undefined });
+    // What is played, and when.
+    window.played = [];
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (at) {
+      window.played.push({ at, for: this.buffer.duration, loud: Math.max(...this.buffer.getChannelData(0)) });
+      return start.call(this, at);
+    };
+  });
+  const page = await context.newPage();
+  const is = (what, got, want) => {
+    const ok = JSON.stringify(got) === JSON.stringify(want);
+    if (!ok) bad++;
+    console.log(`${ok ? "ok " : "BAD"} ${name}, without its decoders: ${what}${ok ? "" : `: ${JSON.stringify(got)}, not ${JSON.stringify(want)}`}`);
+  };
+  page.on("pageerror", (e) => is("no error on the page", e.message, ""));
+  let old = false;
+  await page.route((u) => u.origin !== server, (route) => (route.request().url().startsWith("blob:") ? route.continue() : route.fulfill({ json: { tag_name: "v0.0.1" } })));
+  await page.route("**/api/**", (route) => {
+    const what = new URL(route.request().url()).pathname.slice(5);
+    if (what === "version") return route.fulfill({ json: { version: "0.0.1", private: false } });
+    if (what === "transfers") return route.fulfill({ json: [] });
+    if (what === "consoles") return route.fulfill({ json: [{ id: "a", name: "Living room", host: "ps3.test", ftp_port: 21, http_port: 80, has_password: false }] });
+    if (what.endsWith("/pairing")) return route.fulfill({ json: { slots: [], paired: 1, free: 5, missing: 0 } });
+    return route.fulfill({ json: { volumes: [], running: null, helper: "9.9.9", sensors: {} } });
+  });
+  await page.routeWebSocket(/\/play\?/, (ws) => {
+    ws.send(JSON.stringify({ type: "ready", picture: true, why: null }));
+    const began = Date.now();
+    let [n, m] = [0, 0];
+    const packet = (kind, data, time) => {
+      const head = Buffer.alloc(5);
+      head[0] = kind;
+      head.writeUInt32BE(time, 1);
+      ws.send(Buffer.concat([head, data]));
+    };
+    const timer = setInterval(() => {
+      if (old) return packet(2, Buffer.from("0000000167", "hex"), 0);
+      for (; n * 33.37 < Date.now() - began; n++) packet(PICTURES[n % PICTURES.length].whole ? 6 : 5, PICTURES[n % PICTURES.length].data, n * 3003);
+      for (; m * 21.33 < Date.now() - began; m++) packet(3, TONE[m % TONE.length], m * 1920);
+    }, 5);
+    ws.onClose(() => clearInterval(timer));
+  });
+  await page.goto(`${server}/#/play`);
+  await page.locator("button.min-h-11").first().click();
+  await page.locator("canvas").first().waitFor();
+  await wait(2500);
+  is("a picture", await page.locator("canvas").count(), 1);
+  // Those that follow on one another without a gap, and are not silent.
+  const sound = await page.evaluate(() => window.played);
+  const joined = sound.filter((s, i) => i > 0 && Math.abs(sound[i - 1].at + sound[i - 1].for - s.at) < 0.0001 && s.loud > 0.05).length;
+  is("and sound, part after part", joined >= 15 || sound.slice(0, 6), true);
+  old = true;
+  await wait(300);
+  is("and says so when the PS3 sends what it cannot show", [await page.locator("canvas").count(), await page.getByText(/shows Remote Play only at a secure|cannot show the Remote Play picture/).count()], [0, 1]);
+  await context.close();
+}
+
 (async () => {
   if (out) fs.mkdirSync(out, { recursive: true });
   // The worker and the sound's program do not come through what a test answers for a page: a small server has the files.
@@ -179,7 +255,7 @@ async function run(browser, name, server) {
   const browsers = await Promise.all([chromium.launch({ channel: "chrome", args: ["--use-angle=metal", "--autoplay-policy=no-user-gesture-required"] }), webkit.launch()]);
   const only = process.env.ONLY;
   await Promise.all(
-    browsers.map((b, i) => (!only || only === (i ? "Safari" : "Chrome")) && run(b, i ? "Safari" : "Chrome", at).catch((e) => (bad++, console.log(`BAD ${i ? "Safari" : "Chrome"}: ${e.message.split("\n").slice(0, 4).join(" ")}`)))),
+    browsers.map((b, i) => (!only || only === (i ? "Safari" : "Chrome")) && run(b, i ? "Safari" : "Chrome", at).then(() => plain(b, i ? "Safari" : "Chrome", at)).catch((e) => (bad++, console.log(`BAD ${i ? "Safari" : "Chrome"}: ${e.message.split("\n").slice(0, 4).join(" ")}`)))),
   );
   await Promise.all(browsers.map((b) => b.close()));
   console.log(bad ? `${bad} BAD` : "all right");

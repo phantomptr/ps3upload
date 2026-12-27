@@ -49,16 +49,16 @@ and updating the app from inside itself on Windows and Linux. Please report what
 - The game goes on while you look at another page of PS3Upload, in a small window in the corner; a tap brings you back.
 - Play records clips with sound, shows its numbers (pictures, network, sound), fills or stretches the picture, and its settings
   are in one place beside it. A connection that breaks is made again by itself.
-- The sound no longer crackles when the page is busy, and does not stay behind the picture.
+- The sound does not crackle when the page is busy, and does not stay behind the picture.
+- Remote Play also works in a browser that opens PS3Upload from a server in your home (Docker), at a plain http address.
 - Play your way: choose the keys yourself, also for both sticks; swap buttons; let buttons fire rapidly; use the mouse as the
   right stick; and set dead zones for a stick that moves by itself. Controllers that the browser does not know are
   recognized, or you set them up by pressing one button after the other. Tried with made-up controllers only so far.
 - The controller on the screen can be small, medium or large, fainter, always there or never, and you can move its buttons.
   A thumb rolls over the D-pad, and the left stick can be wherever your thumb lands.
-- △ is on the C key now, because W, A, S and D are the left stick. No key stays pressed any more after Ctrl, Alt or Cmd,
-  and what you type into the search no longer goes to the PS3. Shift and Tab reach Stop and the other buttons over
-  the picture.
-- The short pause of Remote Play comes less often, when nobody presses anything, and goes over softly.
+- On the keyboard W, A, S and D are the left stick, and Shift and Tab reach Stop and the other buttons over the picture. What you
+  type into the search does not go to the PS3.
+- Remote Play has a short pause about every half a minute. It comes when nobody presses anything, if it can, and goes over softly.
 - A clear picture on a large screen: PS3Upload draws letters, icons and edges anew in a higher resolution, on your device.
   **Picture** on top of it has Smart, Sharp and Original, sharpness, brightness, contrast and colour.
 - The menu's picture shows the whole screen, and gets as sharp as on the TV when the menu stands still for some seconds.

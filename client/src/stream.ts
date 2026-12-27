@@ -115,10 +115,6 @@ export class Player {
     return this.screen.drawn;
   }
 
-  static works(): boolean {
-    return typeof VideoDecoder !== "undefined";
-  }
-
   constructor(
     host: HTMLElement,
     /** The first picture, and every one of another size. */
@@ -127,9 +123,11 @@ export class Player {
     private readonly onDamaged: () => void = () => {},
     /** The browser keeps the sound back until somebody touches the page. */
     onBlocked: (blocked: boolean) => void = () => {},
+    /** The PS3 sends the small pictures only, and this browser does not decode those (at a plain http address). */
+    private readonly onUnable: () => void = () => {},
   ) {
     this.screen = new Screen(host);
-    if (typeof AudioDecoder !== "undefined") this.sound = new Sound(onBlocked);
+    this.sound = new Sound(onBlocked);
   }
 
   /** Into another place on the page. */
@@ -262,6 +260,7 @@ export class Player {
   }
 
   private takePicture({ kind, time, data }: Packet) {
+    if (typeof VideoDecoder === "undefined") return this.onUnable();
     if (!this.video) {
       const config = kind === "whole" ? avcConfig(data) : null;
       if (!config) return;
@@ -286,6 +285,7 @@ export class Player {
 
   private takeSound({ time, data }: Packet) {
     if (!this.sound) return;
+    if (typeof AudioDecoder === "undefined") return this.sound.decode(data);
     if (!this.audio) {
       const decoder = new AudioDecoder({
         output: (sound) => (this.sound ? this.sound.play(sound) : sound.close()),
