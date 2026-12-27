@@ -39,6 +39,9 @@ const TILE_W = 8;
 const TILE_H = 8;
 const FEW = 20;
 const IS_OTHER = 4;
+/** A text that goes by becomes something else again and again. A new screen does so only until each of its points came once
+ *  (18 times), so what still does it after so many times goes by, and is taken for that until it did not for as long. */
+const GOES_BY = 20;
 
 export class MenuPicture {
   readonly width: number;
@@ -62,6 +65,10 @@ export class MenuPicture {
   private readonly restless: Float32Array;
   private readonly edges: Float32Array;
   private readonly tiles: Uint16Array;
+  /** For each tile: when something in it became something else first and last, without a rest in between. */
+  private readonly since: Int32Array;
+  private readonly until: Int32Array;
+  private time = 0;
   /** For the lines of one field: sums of what is to the left. */
   private readonly sums: Float64Array;
   private readonly across: number;
@@ -82,6 +89,8 @@ export class MenuPicture {
     this.across = Math.ceil(width / TILE_W);
     this.sums = new Float64Array((width + 1) * (height / 2) * 3);
     this.tiles = new Uint16Array(this.across * Math.ceil(height / TILE_H));
+    this.since = new Int32Array(this.tiles.length).fill(-1000);
+    this.until = new Int32Array(this.tiles.length).fill(-1000);
   }
 
   fits(f: Field) {
@@ -109,7 +118,37 @@ export class MenuPicture {
     }
     const middle = (step - 1) / 2;
     this.shift = [f.right - middle, f.down - middle];
-    if (step > 1) this.refine(f, lines);
+    if (step > 1) {
+      this.refine(f, lines);
+      this.smoothWhatGoesBy(f);
+    }
+  }
+
+  private goesBy(tile: number) {
+    return this.time - this.until[tile]! <= GOES_BY && this.until[tile]! - this.since[tile]! > GOES_BY;
+  }
+
+  /** Every other line of the coarse picture is from the time before. Of a text that goes by, that would be two texts, one
+   *  through the other. So there the lines in between are made of the new ones. The fine points are not touched: a text
+   *  that stands still beside it stays as it is. */
+  private smoothWhatGoesBy(f: Field) {
+    const { width, height, across, tiles, since, until, coarse } = this;
+    this.time++;
+    for (let tile = 0; tile < tiles.length; tile++) {
+      if (tiles[tile]! < IS_OTHER) continue;
+      if (this.time - until[tile]! > GOES_BY) since[tile] = this.time;
+      until[tile] = this.time;
+    }
+    for (let y = 1 - f.first; y < height; y += 2) {
+      const row = Math.floor(y / TILE_H) * across;
+      const up = (y > 0 ? y - 1 : y + 1) * width * 4;
+      const down = (y < height - 1 ? y + 1 : y - 1) * width * 4;
+      for (let n = 0; n < across; n++) {
+        // The letters of a line reach into the tiles beside.
+        if (!this.goesBy(row + n) && !(n > 0 && this.goesBy(row + n - 1)) && !(n < across - 1 && this.goesBy(row + n + 1))) continue;
+        for (let x = n * TILE_W * 4; x < Math.min(width, (n + 1) * TILE_W) * 4; x++) coarse[y * width * 4 + x] = (coarse[up + x]! + coarse[down + x]!) / 2;
+      }
+    }
   }
 
   private refine(f: Field, lines: Uint8ClampedArray) {

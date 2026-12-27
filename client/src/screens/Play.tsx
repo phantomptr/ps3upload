@@ -10,7 +10,6 @@ import { PadNote } from "../play/PadNote";
 import { forget, playing, send, start, stateText, useSession, type Want } from "../play/session";
 import { Stage } from "../play/Stage";
 import { usePads } from "../play/usePads";
-import { Player } from "../stream";
 import { t } from "../strings";
 import { Button, Card, Confirm, Notice, Page, Spinner } from "../ui";
 
@@ -66,7 +65,7 @@ export function Play({ console }: { console: Console }) {
     { want: "control", icon: Gamepad2, label: t("play_control") },
   ] as const satisfies { want: Want; icon: unknown; label: string }[];
   // The best that works here comes first.
-  const best = pairing?.paired && Player.works() ? "remote" : "menu";
+  const best = pairing?.paired ? "remote" : "menu";
 
   return (
     <Page icon={MonitorPlay} title={t("nav_play")} about={t("play_body")}>

@@ -53,14 +53,17 @@ LINES = {
 }
 # With the engine, the page and the PS3's programs as they are now.
 AFTER = {
-    "pretend": [("menu", "python3 tests/pretend_menu.py"), ("play", "python3 tests/pretend_play.py"), ("transfers", "python3 tests/pretend_ps3.py"), ("first test", "python3 tests/pretend_first_test.py")],
+    "pretend": [("menu", "python3 tests/pretend_menu.py"), ("transfers", "python3 tests/pretend_ps3.py"), ("first test", "python3 tests/pretend_first_test.py")],
     "loader": [("tests", "python3 ps3/test/test_loader.py")],
     "helper": [("tests", "python3 ps3/test/test_helper.py Helper")],
     "installs": [("tests", "python3 ps3/test/test_helper.py Installs")],
     "play": [("tests", "python3 ps3/test/test_play.py")],
-    "layout": [("every screen", "python3 tests/layout.py")],
+    "layout": [("German, Russian, Arabic", "python3 tests/layout.py de,ru,ar")],
+    "layout 2": [("French, Japanese", "python3 tests/layout.py fr,ja")],
     "browser": [("pages", "node tests/pages.cjs"), ("controls", "node tests/controls.cjs"), ("the picture", "node tests/stage.cjs")],
 }
+# These measure how fast something is: nothing beside them.
+ALONE = {"pretend": [("play", "python3 tests/pretend_play.py")]}
 
 
 def run_lines(lines):
@@ -79,7 +82,14 @@ def run_lines(lines):
                 return
 
     LOGS.mkdir(parents=True, exist_ok=True)
-    threads = [threading.Thread(target=line, args=one) for one in lines.items()]
+    # So many at once: more only makes each of them slower, and tests that wait for something fail.
+    few = threading.Semaphore(6)
+
+    def in_turn(name, steps):
+        with few:
+            line(name, steps)
+
+    threads = [threading.Thread(target=in_turn, args=one) for one in lines.items()]
     [t.start() for t in threads]
     [t.join() for t in threads]
     for name, what, log in failed:
@@ -92,7 +102,7 @@ def check(_):
     bed = ROOT.parent / "console-testbed"
     if bed.is_dir():
         subprocess.run(["git", "pull", "-q", "--ff-only"], cwd=bed, stderr=subprocess.DEVNULL)
-    return run_lines(LINES) and run_lines(AFTER)
+    return run_lines(LINES) and run_lines(AFTER) and run_lines(ALONE)
 
 
 def runs():

@@ -104,7 +104,7 @@ export function GameFolderDialog({
         return;
       }
       onSent();
-      onClose();
+      close(); // a package that is still being made is told about later
     });
 
   const toggle = (path: string) => {

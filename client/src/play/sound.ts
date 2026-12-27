@@ -1,5 +1,6 @@
 /** The PS3's sound: a small buffer on the browser's own sound thread (ring.worklet.js), so that a busy page does not crackle, and
  *  what came in a burst does not stay late for ever. */
+import { PlainAac } from "./aac";
 import worklet from "./ring.worklet.js?url";
 
 export const BUFFERS = [40, 60, 120] as const;
@@ -37,6 +38,7 @@ export class Sound {
   private ring: AudioWorkletNode | null = null;
   private wish: SoundWish = savedSound();
   private at = 0;
+  private readonly plain = new PlainAac((file) => this.context.decodeAudioData(file), (planes) => this.give(planes, this.context.sampleRate));
   /** What waits to be heard, in ms, and how often there was nothing. */
   stats = { ms: 0, under: 0 };
 
@@ -81,6 +83,11 @@ export class Sound {
     this.ring?.port.postMessage({ target: (wish.buffer / 1000) * this.context.sampleRate });
   }
 
+  /** Sound that is not decoded yet, where the browser does not lend its decoder. */
+  decode(data: Uint8Array) {
+    if (this.context.state !== "closed") this.plain.take(data);
+  }
+
   /** Decoded sound; it is closed after. */
   play(sound: AudioData) {
     const { numberOfChannels, numberOfFrames, sampleRate } = sound;
@@ -90,9 +97,13 @@ export class Sound {
       return plane;
     });
     sound.close();
-    if (this.context.state === "closed") return;
+    this.give(planes, sampleRate);
+  }
+
+  private give(planes: Float32Array<ArrayBuffer>[], sampleRate: number) {
+    if (this.context.state === "closed" || !planes[0]?.length) return;
     if (this.ring) return this.ring.port.postMessage({ planes }, planes.map((p) => p.buffer));
-    const buffer = this.context.createBuffer(planes.length, numberOfFrames, sampleRate);
+    const buffer = this.context.createBuffer(planes.length, planes[0].length, sampleRate);
     planes.forEach((plane, c) => buffer.copyToChannel(plane, c));
     const source = this.context.createBufferSource();
     source.buffer = buffer;

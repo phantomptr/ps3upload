@@ -168,10 +168,11 @@ class Play(unittest.TestCase):
         for _ in range(3):  # each time in the middle of a picture
             self.assertEqual(ask(), 640)
             s.sendall(b"SCREEN\n")
+            # The game comes when the picture is on its way, not before: then there would be none.
+            self.assertTrue(f.readline().startswith(b"SCREEN 640"))
             (root / "game_plugin").touch()
             time.sleep(0.05)
             (root / "taken").touch()
-            f.readline()
             while n := struct.unpack(">H", f.read(2))[0]:
                 f.read(n)
             self.assertEqual([ask() for _ in range(5)], [0] * 5)
