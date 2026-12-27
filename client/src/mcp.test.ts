@@ -18,7 +18,7 @@ import {
 } from "./mcp";
 
 const URL = "http://127.0.0.1:19510/mcp";
-const agent = (over: Partial<Agent>): Agent => ({ agent: "codex", found: true, added: false, url: null, can_remove: true, unclear: false, ...over });
+const agent = (over: Partial<Agent>): Agent => ({ agent: "codex", found: true, added: false, url: null, can_remove: true, unclear: false, global: false, ...over });
 
 test("tells how an assistant stands", () => {
   expect(stateOf(agent({ found: false }), URL)).toBe("missing");
@@ -33,6 +33,8 @@ test("tells how an assistant stands", () => {
 test("commands and settings to copy", () => {
   expect(addCommand("claude-code", URL)).toBe(`claude mcp add --scope user --transport http ps3upload ${URL}`);
   expect(addCommand("codex", URL)).toBe(`codex mcp add ps3upload --url ${URL}`);
+  expect(addCommand("opencode", URL)).toBe(`opencode mcp add ps3upload --url ${URL} --global`);
+  expect(addCommand("opencode", URL, false)).toBe(`opencode mcp add ps3upload --url ${URL}`);
   expect(addCommand("opencode", "http://[::1]:19510/mcp")).toContain('"http://[::1]:19510/mcp"');
   expect(checkCommand("claude-code")).toBe("claude mcp list");
   expect(byHand(URL)).toContain('"method":"tools/list"');

@@ -663,6 +663,7 @@
   "said_comparing": "Die Kopie wird mit dem Original verglichen...",
   "said_file_changed": "Diese Datei wurde seit Beginn der Übertragung geändert. Starte sie noch einmal",
   "said_not_correct": "{name} ist {count} Mal nicht richtig angekommen",
+  "said_settings_mistake": "In der Einstellungsdatei {file} von OpenCode ist ein Fehler. Korrigiere sie, oder entferne sie, wenn du sie nicht brauchst, und versuche es noch einmal",
   "said_password": "Die Datei hat ein Passwort. Entpacke sie zuerst mit einem anderen Programm",
   "said_web_page": "Dieser Link führt zu einer Webseite, nicht zu einer Datei. Kopiere den Link des Downloads selbst",
   "ctl_title": "Steuerung",

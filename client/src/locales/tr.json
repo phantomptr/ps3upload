@@ -663,6 +663,7 @@
   "said_comparing": "Kopya aslıyla karşılaştırılıyor...",
   "said_file_changed": "Bu dosya aktarım başladıktan sonra değişti. Aktarımı yeniden başlat",
   "said_not_correct": "{name} {count} kez doğru ulaşmadı",
+  "said_settings_mistake": "OpenCode'un ayar dosyasında bir hata var: {file}. Dosyayı düzelt ya da gerekmiyorsa kaldır ve tekrar dene",
   "said_password": "Parolası var. Önce başka bir programla aç",
   "said_web_page": "Bu bağlantı bir dosyaya değil, bir web sayfasına gidiyor. İndirmenin kendi bağlantısını kopyala",
   "ctl_title": "Kumanda",

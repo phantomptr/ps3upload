@@ -663,6 +663,7 @@
   "said_comparing": "Porównywanie kopii z oryginałem...",
   "said_file_changed": "Ten plik zmienił się po rozpoczęciu transferu. Zacznij go od nowa",
   "said_not_correct": "Plik {name} nie dotarł poprawnie, liczba prób: {count}",
+  "said_settings_mistake": "W pliku ustawień OpenCode {file} jest błąd. Popraw go albo usuń, jeśli go nie potrzebujesz, i spróbuj ponownie",
   "said_password": "Ten plik ma hasło. Najpierw rozpakuj go innym programem",
   "said_web_page": "Ten link prowadzi do strony internetowej, a nie do pliku. Skopiuj link samego pobierania",
   "ctl_title": "Sterowanie",

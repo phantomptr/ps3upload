@@ -663,6 +663,7 @@
   "said_comparing": "Comparando la copia con el original...",
   "said_file_changed": "Este archivo cambió después de empezar la transferencia. Iníciala otra vez",
   "said_not_correct": "{name} no llegó bien {count} veces",
+  "said_settings_mistake": "Hay un error en el archivo de ajustes de OpenCode {file}. Corrígelo, o quítalo si no lo necesitas, y vuelve a intentarlo",
   "said_password": "Tiene contraseña. Descomprímelo primero con otro programa",
   "said_web_page": "Este enlace lleva a una página web, no a un archivo. Copia el enlace de la descarga misma",
   "ctl_title": "Controles",

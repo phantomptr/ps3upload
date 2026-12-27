@@ -368,7 +368,7 @@ function AgentCard({
       {state === "added" && !agent?.can_remove && <p className={NOTE}>{t("mcp_opencode_remove")}</p>}
       <ActionError text={error} />
       <div className="mt-auto space-y-2">
-        <CopyBlock label={t("mcp_by_hand")} text={addCommand(id, url)} />
+        <CopyBlock label={t("mcp_by_hand")} text={addCommand(id, url, agent?.found ? agent.global : undefined)} />
         <CopyBlock label={t("mcp_check")} text={checkCommand(id)} />
       </div>
     </section>

@@ -663,6 +663,7 @@
   "said_comparing": "Membandingkan salinan dengan aslinya...",
   "said_file_changed": "File ini berubah sejak transfer dimulai. Mulai lagi transfernya",
   "said_not_correct": "{name} tidak sampai dengan benar, {count} kali",
+  "said_settings_mistake": "Ada kesalahan di file pengaturan OpenCode {file}. Perbaiki, atau hapus jika tidak diperlukan, lalu coba lagi",
   "said_password": "File ini berkata sandi. Ekstrak dulu dengan program lain",
   "said_web_page": "Tautan ini menuju halaman web, bukan file. Salin tautan unduhannya sendiri",
   "ctl_title": "Kendali",

@@ -117,6 +117,61 @@ fn wants_global(version: &str) -> bool {
     number.is_some_and(|n| n >= 2)
 }
 
+fn needs_global(agent: Agent, path: &OsString) -> bool {
+    let program = find(agent.program(), path).filter(|_| agent == OpenCode);
+    let version = program.and_then(|p| run(&p, &words(&["--version"]), path, READS).ok());
+    version.is_some_and(|v| wants_global(&v.out))
+}
+
+/// JSON as OpenCode takes it: with comments, and a comma after the last one.
+fn is_settings(text: &str) -> bool {
+    let mut plain = String::new();
+    let mut rest = text.trim_start_matches('\u{feff}');
+    while let Some(c) = rest.chars().next() {
+        let skipped = if rest.starts_with("//") {
+            rest.find('\n').unwrap_or(rest.len())
+        } else if rest.starts_with("/*") {
+            rest.find("*/").map_or(rest.len(), |end| end + 2)
+        } else if c == '"' {
+            let mut escaped = false;
+            let end = rest[1..].find(|c| {
+                let ends = c == '"' && !escaped;
+                escaped = c == '\\' && !escaped;
+                ends
+            });
+            let end = end.map_or(rest.len(), |end| end + 2);
+            plain.push_str(&rest[..end]);
+            end
+        } else {
+            if matches!(c, '}' | ']') && plain.trim_end().ends_with(',') {
+                plain.truncate(plain.trim_end().len() - 1);
+            }
+            plain.push(c);
+            c.len_utf8()
+        };
+        rest = &rest[skipped..];
+    }
+    serde_json::from_str::<Value>(&plain).is_ok_and(|all| all.is_object())
+}
+
+fn broken_words(file: &Path) -> String {
+    let file = file.display();
+    format!("There is a mistake in OpenCode's settings file {file}. Repair it, or remove it if you do not need it, and try again")
+}
+
+/// Where OpenCode has its settings.
+fn opencode_dir() -> Option<PathBuf> {
+    let own = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).filter(|d| d.is_absolute());
+    own.or_else(|| home().map(|h| h.join(".config"))).map(|d| d.join("opencode"))
+}
+
+/// OpenCode passes over a file of its settings that has a mistake, and breaks off when it has to add to it, with
+/// words that help nobody.
+fn broken_settings(dir: &Path) -> Option<PathBuf> {
+    let all = ["opencode.json", "opencode.jsonc", "config.json"].map(|name| dir.join(name));
+    all.into_iter().find(|file| std::fs::read_to_string(file).is_ok_and(|text| !is_settings(&text)))
+}
+
 // ---- running them ----------------------------------------------------------------------------------
 
 struct Ran {
@@ -180,7 +235,15 @@ fn run(program: &Path, args: &[String], path: &OsString, most: Duration) -> Resu
     Ok(Ran { worked: status.success(), out: text(out), err: text(err) })
 }
 
-/// The last lines of what a program said, without colours.
+/// Where in its own code a program broke off: `at add (/app/chunk.js:7:24446)`.
+fn is_trace(line: &str) -> bool {
+    let place = line.trim_end_matches(')');
+    line.starts_with("at ")
+        && (place.ends_with("native")
+            || place.contains(':') && place.ends_with(|c: char| c.is_ascii_digit()))
+}
+
+/// The last lines of what a program said, without colours and without its insides.
 fn last_words(ran: &Ran) -> String {
     let text = if ran.err.trim().is_empty() { &ran.out } else { &ran.err };
     let mut plain = String::new();
@@ -192,7 +255,8 @@ fn last_words(ran: &Ran) -> String {
             plain.push(c);
         }
     }
-    let lines: Vec<_> = plain.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let lines: Vec<_> =
+        plain.lines().map(str::trim).filter(|l| !l.is_empty() && !is_trace(l)).collect();
     lines[lines.len().saturating_sub(3)..].join("\n")
 }
 
@@ -251,6 +315,8 @@ pub struct View {
     can_remove: bool,
     /// It is there, but what it answered cannot be read.
     unclear: bool,
+    /// Its command by hand needs `--global`.
+    global: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -276,9 +342,11 @@ fn look(agent: Agent, path: &OsString) -> View {
         url: None,
         can_remove,
         unclear: false,
+        global: false,
     };
     let Some(program) = find(agent.program(), path) else { return view };
     view.found = true;
+    view.global = needs_global(agent, path);
     let answer = run(&program, &agent.asks(), path, READS);
     match answer.map_err(drop).and_then(|ran| saved(agent, ran.worked, &ran.out)) {
         Ok(Some(ours)) => (view.added, view.url) = (true, ours.url),
@@ -338,14 +406,16 @@ fn add(
     entry: impl FnOnce() -> Option<String>,
 ) -> Result<(), String> {
     let mut args = agent.adds(url);
-    if agent == OpenCode {
-        let program = find(agent.program(), path);
-        let version = program.and_then(|p| run(&p, &words(&["--version"]), path, READS).ok());
-        if version.is_some_and(|v| wants_global(&v.out)) {
-            args.push("--global".into());
-        }
-    }
     let before = look(agent, path);
+    if before.global {
+        args.push("--global".into());
+    }
+    if agent == OpenCode {
+        return tell(agent, &args, path).map_err(|why| {
+            let broken = opencode_dir().and_then(|dir| broken_settings(&dir));
+            broken.map_or(why, |file| broken_words(&file))
+        });
+    }
     if agent != ClaudeCode || !before.added {
         return tell(agent, &args, path);
     }
@@ -410,6 +480,51 @@ mod tests {
     fn keeps_the_last_words_without_colours() {
         let err = "one\ntwo\n\u{1b}[31mthree\u{1b}[0m\nfour\n\n".into();
         assert_eq!(last_words(&Ran { worked: false, out: "x".into(), err }), "two\nthree\nfour");
+        let err = "Error: Can not add\n    at Z (/$bunfs/root/a.js:16:7240)\n    at cli.mcp.add (definition) \
+            (/$bunfs/root/b.js:2:352)\n    at map (native)\n";
+        let ran = Ran { worked: false, out: String::new(), err: err.into() };
+        assert_eq!(last_words(&ran), "Error: Can not add");
+        assert!(!is_trace("at least one name is missing"));
+    }
+
+    #[test]
+    fn finds_the_settings_file_with_a_mistake() {
+        let good = "{\n  // a \"note\"\n  \"url\": \"http://x/*y\\\"\", /* , } */\n  \"all\": [1, 2,],\n}\n";
+        assert!(is_settings(good) && is_settings("{}"));
+        let bad = "\"plugin\": [\n    \"one\"\n]";
+        assert!(
+            !is_settings(bad)
+                && !is_settings("")
+                && !is_settings("{\"a\": \"")
+                && !is_settings("/*")
+        );
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(broken_settings(dir.path()), None);
+        std::fs::write(dir.path().join("opencode.jsonc"), good).unwrap();
+        assert_eq!(broken_settings(dir.path()), None);
+        let file = dir.path().join("opencode.json");
+        std::fs::write(&file, bad).unwrap();
+        assert_eq!(broken_settings(dir.path()), Some(file));
+    }
+
+    /// Version 2 adds to the folder it runs in without `--global`; version 1 does not know the word.
+    #[cfg(unix)]
+    #[test]
+    fn opencode_gets_the_word_it_needs() {
+        for (version, global) in [("v2.6.7", true), ("1.19.6", false)] {
+            let body = format!(
+                r#"case "$1 $2" in
+"--version ") echo "opencode {version}" ;;
+"debug config") echo "{{}}" ;;
+"mcp add") echo "$*" > told ;;
+esac"#
+            );
+            let (dir, path) = pretend("opencode", &body);
+            assert_eq!(look(OpenCode, &path).global, global);
+            add(OpenCode, URL, &path, || None).unwrap();
+            let told = std::fs::read_to_string(dir.path().join("told")).unwrap();
+            assert_eq!(told.trim().ends_with(" --global"), global);
+        }
     }
 
     /// A pretend assistant that keeps what it is given in files.

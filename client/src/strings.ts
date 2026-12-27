@@ -692,6 +692,7 @@ export const en = {
   said_comparing: "Comparing the copy with the original...",
   said_file_changed: "This file was changed since the transfer started. Start it again",
   said_not_correct: "{name} did not arrive correctly, {count} times",
+  said_settings_mistake: "There is a mistake in OpenCode's settings file {file}. Repair it, or remove it if you do not need it, and try again",
   said_password: "It has a password. Unpack it with another program first",
   said_web_page: "This link leads to a web page, not to a file. Copy the link of the download itself",
   ctl_title: "Controls",

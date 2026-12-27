@@ -663,6 +663,7 @@
   "said_comparing": "Đang so sánh bản sao với bản gốc...",
   "said_file_changed": "Tệp này đã thay đổi sau khi bắt đầu truyền. Hãy bắt đầu lại",
   "said_not_correct": "{name} đến nơi không đúng, {count} lần",
+  "said_settings_mistake": "Tệp cài đặt {file} của OpenCode có lỗi. Hãy sửa tệp, hoặc xóa đi nếu không cần, rồi thử lại",
   "said_password": "Tệp có mật khẩu. Hãy giải nén bằng chương trình khác trước",
   "said_web_page": "Liên kết này dẫn đến một trang web, không phải tệp. Hãy sao chép liên kết của chính lượt tải xuống",
   "ctl_title": "Điều khiển",

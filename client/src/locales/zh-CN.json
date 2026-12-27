@@ -663,6 +663,7 @@
   "said_comparing": "正在将副本与原件比较...",
   "said_file_changed": "传输开始后这个文件被修改了。请重新开始",
   "said_not_correct": "{name} 有 {count} 次未能正确送达",
+  "said_settings_mistake": "OpenCode 的设置文件 {file} 有错误。请修正它，不需要的话就删除它，然后重试",
   "said_password": "文件有密码。请先用其他程序解压",
   "said_web_page": "这个链接指向网页，而不是文件。请复制下载本身的链接",
   "ctl_title": "操控",

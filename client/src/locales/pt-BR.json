@@ -663,6 +663,7 @@
   "said_comparing": "Comparando a cópia com o original...",
   "said_file_changed": "Este arquivo mudou depois que a transferência começou. Inicie-a de novo",
   "said_not_correct": "{name} não chegou corretamente {count} vezes",
+  "said_settings_mistake": "Há um erro no arquivo de configurações do OpenCode {file}. Corrija-o, ou remova-o se não precisar dele, e tente de novo",
   "said_password": "Ele tem senha. Descompacte-o primeiro com outro programa",
   "said_web_page": "Este link leva a uma página da web, não a um arquivo. Copie o link do próprio download",
   "ctl_title": "Controles do jogo",

@@ -20,7 +20,7 @@ for others, with the right address in them. By hand:
 |---|---|
 | Claude Code | `claude mcp add --scope user --transport http ps3upload http://127.0.0.1:19510/mcp` |
 | Codex | `codex mcp add ps3upload --url http://127.0.0.1:19510/mcp` |
-| OpenCode | `opencode mcp add ps3upload --url http://127.0.0.1:19510/mcp`; version 2 also needs `--global` |
+| OpenCode | `opencode mcp add ps3upload --url http://127.0.0.1:19510/mcp --global`; version 1 without `--global` |
 | Gemini CLI | `gemini mcp add --scope user --transport http ps3upload http://127.0.0.1:19510/mcp` |
 | Cursor | `{ "mcpServers": { "ps3upload": { "url": "http://127.0.0.1:19510/mcp" } } }` in `~/.cursor/mcp.json` |
 | Claude Desktop | `{ "mcpServers": { "ps3upload": { "command": "<program>", "args": ["mcp"] } } }` under Settings → Developer → Edit Config |

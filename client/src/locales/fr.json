@@ -663,6 +663,7 @@
   "said_comparing": "Comparaison de la copie avec l'original...",
   "said_file_changed": "Ce fichier a changé depuis le début du transfert. Recommencez le transfert",
   "said_not_correct": "{name} n'est pas arrivé correctement, {count} fois",
+  "said_settings_mistake": "Il y a une erreur dans le fichier de réglages d'OpenCode {file}. Corrigez-le, ou supprimez-le si vous n'en avez pas besoin, puis réessayez",
   "said_password": "Il a un mot de passe. Décompressez-le d'abord avec un autre programme",
   "said_web_page": "Ce lien mène à une page web, pas à un fichier. Copiez le lien du téléchargement lui-même",
   "ctl_title": "Commandes",

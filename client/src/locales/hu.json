@@ -663,6 +663,7 @@
   "said_comparing": "A másolat összehasonlítása az eredetivel...",
   "said_file_changed": "Ez a fájl megváltozott az átvitel kezdete óta. Indítsd újra az átvitelt",
   "said_not_correct": "{name} {count} alkalommal sem érkezett meg hibátlanul",
+  "said_settings_mistake": "Hiba van az OpenCode beállításfájljában: {file}. Javítsd ki, vagy töröld, ha nincs rá szükséged, és próbáld újra",
   "said_password": "Jelszó védi. Előbb csomagold ki egy másik programmal",
   "said_web_page": "Ez a link egy weboldalra vezet, nem fájlra. Magának a letöltésnek a linkjét másold ki",
   "ctl_title": "Irányítás",

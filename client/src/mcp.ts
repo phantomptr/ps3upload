@@ -11,6 +11,8 @@ export interface Agent {
   url: string | null;
   can_remove: boolean;
   unclear: boolean;
+  /** Its command by hand needs `--global` (OpenCode 2). */
+  global: boolean;
 }
 
 export interface Agents {
@@ -66,9 +68,10 @@ export function stateOf(agent: Agent, url: string): State {
 /** The address as a terminal takes it. */
 const plain = (url: string) => (/^[\w:/.[\]-]+$/.test(url) && !url.includes("[") ? url : `"${url}"`);
 
-export function addCommand(agent: AgentId, url: string): string {
+/** `global`: OpenCode 2 adds to the folder it runs in without that word; version 1 does not know it. */
+export function addCommand(agent: AgentId, url: string, global = agent === "opencode"): string {
   if (agent === "claude-code") return `claude mcp add --scope user --transport http ps3upload ${plain(url)}`;
-  return `${agent} mcp add ps3upload --url ${plain(url)}`;
+  return `${agent} mcp add ps3upload --url ${plain(url)}${global ? " --global" : ""}`;
 }
 
 export const checkCommand = (agent: AgentId) => `${agent === "claude-code" ? "claude" : agent} mcp list`;
