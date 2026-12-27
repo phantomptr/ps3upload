@@ -691,6 +691,10 @@ fn is_modern(headers: &HeaderMap, message: &Value) -> Result<bool, Wrong> {
     Ok(true)
 }
 
+/// A call is some lines of text; what is sent to the PS3 is only named in it.
+const LONGEST_MESSAGE: usize = 512 * 1024;
+const MOST_AT_ONCE: usize = 32;
+
 /// `api` is the engine's API without its `/api` and without [`owner`]'s part; `from` is who asks.
 pub async fn serve(
     mcp: &Mcp,
@@ -699,6 +703,10 @@ pub async fn serve(
     headers: &HeaderMap,
     body: Bytes,
 ) -> Response {
+    if body.len() > LONGEST_MESSAGE {
+        let why = Wrong(rpc::NOT_JSON, "This message is too long".into());
+        return (StatusCode::PAYLOAD_TOO_LARGE, Json(why.answer(&Value::Null))).into_response();
+    }
     let Ok(message) = serde_json::from_slice::<Value>(&body) else {
         let why = Wrong(rpc::NOT_JSON, "This is not JSON".into());
         return (StatusCode::BAD_REQUEST, Json(why.answer(&Value::Null))).into_response();
@@ -706,6 +714,10 @@ pub async fn serve(
     let mut asker = Asker { mcp, api, from, modern: false };
     // Several at once: only 2025-03-26 has that.
     if let Some(all) = message.as_array().filter(|all| !all.is_empty()) {
+        if all.len() > MOST_AT_ONCE {
+            let why = Wrong(rpc::BAD_REQUEST, format!("At most {MOST_AT_ONCE} at once"));
+            return (StatusCode::BAD_REQUEST, Json(why.answer(&Value::Null))).into_response();
+        }
         let mut answers = Vec::new();
         for one in all {
             answers.extend(asker.message(one).await);

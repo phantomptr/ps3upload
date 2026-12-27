@@ -437,6 +437,12 @@ async fn assistants() {
     assert!(answer.1.contains("-32600"), "{answer:?}");
     let two = json!([{ "jsonrpc": "2.0", "id": 1, "method": "ping" }, { "jsonrpc": "2.0", "method": "x" }, { "jsonrpc": "2.0", "id": 2, "method": "ping" }]);
     assert_eq!(json(at, "POST /mcp", Some(two)).await.as_array().unwrap().len(), 2);
+    // Neither thousands of them, nor one without an end.
+    let ping = json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" });
+    let many = ask(at, "POST /mcp", "", Some(json!(vec![ping; 33]))).await;
+    assert_eq!(many.0, 400, "{}", many.1);
+    let long = json!({ "jsonrpc": "2.0", "id": 1, "method": "ping", "params": { "x": "y".repeat(600 << 10) } });
+    assert_eq!(ask(at, "POST /mcp", "", Some(long)).await.0, 413);
 }
 
 /// A console that is on the engine's list, with the pretend PS3 behind it.
