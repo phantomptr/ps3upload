@@ -319,9 +319,15 @@ impl Updates {
                 "Updates of another game are being fetched. Wait for them, or stop them".into()
             );
         }
-        let total = list.iter().map(|u| u.size).sum();
+        let total: u64 = list.iter().map(|u| u.size).sum();
         std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
-        if fs4::available_space(&folder).is_ok_and(|free| free < total) {
+        // Those from last time are there already.
+        let there: u64 = list
+            .iter()
+            .filter_map(|u| std::fs::metadata(folder.join(file_name(&u.url)?)).ok())
+            .map(|m| m.len())
+            .sum();
+        if fs4::available_space(&folder).is_ok_and(|free| free < total.saturating_sub(there)) {
             return Err(format!("Not enough space in {}", folder.display()));
         }
         let fetch = Arc::new(Fetch {
@@ -402,16 +408,17 @@ async fn is_right(path: &Path, update: &Update) -> bool {
     read.await.unwrap_or(false)
 }
 
+/// What an update is called here.
+fn file_name(url: &str) -> Option<String> {
+    let (_, path) = place(url).ok()?;
+    let name = path.rsplit('/').next()?.chars();
+    let name: String = name.filter(|c| c.is_ascii_alphanumeric() || "-_.".contains(*c)).collect();
+    Some(name.trim_start_matches('.').to_string())
+}
+
 async fn fetch_one(update: &Update, folder: &Path, fetch: &Fetch) -> Result<PathBuf, String> {
     let (host, path) = place(&update.url)?;
-    let name: String = path
-        .rsplit('/')
-        .next()
-        .unwrap_or_default()
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || "-_.".contains(*c))
-        .collect();
-    let to = folder.join(name.trim_start_matches('.'));
+    let to = folder.join(file_name(&update.url).unwrap_or_default());
     if is_right(&to, update).await {
         fetch.done.fetch_add(update.size, Ordering::Relaxed);
         return Ok(to); // from last time
@@ -420,6 +427,8 @@ async fn fetch_one(update: &Update, folder: &Path, fetch: &Fetch) -> Result<Path
     let io = |e: std::io::Error| format!("{}: {e}", part.display());
     let mut file = tokio::fs::File::create(&part).await.map_err(io)?;
     let (mut sum, mut have, mut tries) = (Sum::new(update.size), 0u64, 0);
+    // The drive here, not the network: trying again would leave a hole.
+    let mut full = None;
     let result = loop {
         let before = have;
         let get = async {
@@ -438,7 +447,10 @@ async fn fetch_one(update: &Update, folder: &Path, fetch: &Fetch) -> Result<Path
                     return Err(std::io::Error::other(STOPPED));
                 }
                 let n = bytes.len().min(usize::try_from(update.size - have).unwrap_or(usize::MAX));
-                file.write_all(&bytes[..n]).await?;
+                if let Err(e) = file.write_all(&bytes[..n]).await {
+                    full = Some(e.to_string());
+                    return Err(e);
+                }
                 sum.add(&bytes[..n]);
                 have += n as u64;
                 fetch.done.fetch_add(n as u64, Ordering::Relaxed);
@@ -451,6 +463,9 @@ async fn fetch_one(update: &Update, folder: &Path, fetch: &Fetch) -> Result<Path
         let ended = get.await;
         if fetch.stop.load(Ordering::Relaxed) {
             break Err(STOPPED.to_string());
+        }
+        if let Some(why) = full {
+            break Err(format!("{}: {why}", part.display()));
         }
         if have == update.size {
             break Ok(());

@@ -9,7 +9,7 @@ use ps3upload_core::{discover, loader};
 
 use crate::log;
 use crate::store::Console;
-use crate::transfer::address;
+use crate::transfer::{address, connect};
 
 #[derive(rust_embed::RustEmbed)]
 #[folder = "../../../ps3/dist"]
@@ -57,6 +57,16 @@ pub async fn renew_loader(console: &Console, ftp: &mut Ftp) -> Result<(), FtpErr
     if console.loader_port == 0 || state == Some(true) {
         return Ok(());
     }
+    // A connection that broke, or a page that was closed, between the two steps below: the PS3 has only the new one,
+    // under the wrong name, and would not start any loader.
+    if state.is_none() {
+        let new = format!("{LOADER_ON_PS3}.new");
+        let whole = ftp.size(&new).await? == Some(file.data.len() as u64);
+        if whole && ftp.size(LOADER_ON_PS3).await?.is_none() {
+            ftp.rename(&new, LOADER_ON_PS3).await?;
+            log::note("The loader's file on the PS3 has its name again");
+        }
+    }
     if state == Some(false) {
         is(take_its_place(ftp).await?);
         return Ok(());
@@ -74,8 +84,15 @@ pub async fn renew_loader(console: &Console, ftp: &mut Ftp) -> Result<(), FtpErr
         if ftp.size(&new).await? != Some(file.data.len() as u64) {
             return Err(FtpError::Protocol("the new loader did not arrive whole".into()));
         }
-        ftp.delete_file(LOADER_ON_PS3).await?;
-        ftp.rename(&new, LOADER_ON_PS3).await?;
+        // To its end, also when the page that asked goes away.
+        let mut own = connect(console).await?;
+        let swap = tokio::spawn(async move {
+            own.delete_file(LOADER_ON_PS3).await?;
+            own.rename(&new, LOADER_ON_PS3).await?;
+            own.quit().await;
+            Ok::<_, FtpError>(())
+        });
+        swap.await.map_err(|e| FtpError::Protocol(e.to_string()))??;
         log::note(&format!("Loader {ours} was put on the PS3 in place of {running}"));
     }
     is(false);

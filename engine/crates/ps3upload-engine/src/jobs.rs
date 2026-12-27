@@ -199,6 +199,8 @@ pub struct Live {
     pub current: Option<String>,
     /// The PS3 answered at least once since the job was started.
     pub connected: bool,
+    /// When a piece of what is there already was compared last.
+    pub compared: Option<Instant>,
     /// (when, bytes moved since the job started): the last few seconds.
     samples: std::collections::VecDeque<(Instant, u64)>,
     moved: u64,
@@ -259,12 +261,15 @@ pub struct Handle {
     pub live: Mutex<Live>,
     pub signal: watch::Sender<Signal>,
     path: PathBuf,
+    saving: Mutex<()>,
     /// What an upload that waits comes to, once that is added up. Its list is made when it starts.
     expected: OnceLock<u64>,
 }
 
 impl Handle {
     pub fn save(&self) {
+        // One after the other, or an older state could be written over a newer one.
+        let _alone = self.saving.lock().unwrap();
         let job = self.job.lock().unwrap().clone();
         if let Err(e) = store::save(&self.path, &job, false) {
             eprintln!("Could not save the transfer {}: {e}", job.id);
@@ -357,7 +362,8 @@ impl Queue {
             }
             let Some(mut job) = store::load::<Job>(&path) else { continue };
             job.plan = store::load(&plan_path(&path)).map(Arc::new);
-            if job.plan.is_none() {
+            // A crash between the two files: this list may be another one, and shorter.
+            if job.plan.as_ref().is_none_or(|p| p.files.len() < job.next) {
                 // Without its list it starts from the beginning.
                 (job.next, job.bytes_done, job.skipped) = (0, 0, 0);
             }
@@ -420,15 +426,18 @@ impl Queue {
     }
 
     /// Its source is not needed any more.
-    fn let_go(&self, job: &Job) {
-        if job.kind == Kind::Upload {
-            inbox::forget(&self.inbox(), &job.source);
+    fn let_go(&self, handle: &Handle) {
+        let (kind, source) = handle.edit(|j| (j.kind, j.source.clone()));
+        // Another transfer may still want the same one.
+        if kind == Kind::Upload && !self.sources().contains(&source) {
+            inbox::forget(&self.inbox(), &source);
         }
     }
 
     fn handle(dir: &Path, job: Job) -> Arc<Handle> {
         Arc::new(Handle {
             path: dir.join(format!("{}.json", job.id)),
+            saving: Mutex::new(()),
             job: Mutex::new(job),
             live: Mutex::default(),
             signal: watch::channel(Signal::Go).0,
@@ -550,7 +559,7 @@ impl Queue {
         }
         handle.save();
         if handle.edit(|job| job.status == Status::Cancelled) {
-            self.let_go(&handle.job.lock().unwrap());
+            self.let_go(&handle);
         }
         self.wake.notify_one();
         Ok(handle.view())
@@ -568,7 +577,14 @@ impl Queue {
                 job.status = Status::Paused;
                 true
             }
-            Status::Running => h.signal.send_replace(Signal::Pause) != Signal::Cancel,
+            // Cancelled is cancelled.
+            Status::Running => h.signal.send_if_modified(|s| {
+                let may = *s != Signal::Cancel;
+                if may {
+                    *s = Signal::Pause;
+                }
+                may
+            }),
             _ => false,
         })
     }
@@ -674,7 +690,7 @@ impl Queue {
     /// Takes a transfer that is over off the list.
     pub fn remove(&self, id: &str) -> Result<(), Refused> {
         let mut jobs = self.jobs.lock().unwrap();
-        let handle = jobs.get(id).ok_or(Refused::NoSuchJob)?;
+        let handle = jobs.get(id).cloned().ok_or(Refused::NoSuchJob)?;
         let (over, unfinished) = handle.edit(|j| {
             let nothing = j.part.is_none() && j.leftovers.is_empty() && j.own_folder().is_none();
             (j.status.is_over(), j.status == Status::Failed && !nothing)
@@ -683,10 +699,11 @@ impl Queue {
         if !over || unfinished {
             return Err(Refused::NotNow);
         }
-        self.let_go(&handle.job.lock().unwrap());
         let _ = std::fs::remove_file(&handle.path);
         let _ = std::fs::remove_file(plan_path(&handle.path));
         jobs.remove(id);
+        drop(jobs);
+        self.let_go(&handle);
         Ok(())
     }
 
@@ -723,7 +740,17 @@ impl Queue {
             });
             *handle.live.lock().unwrap() = Live { base, best: base, ..Live::default() };
             handle.save();
-            let (status, message) = transfer::run(&handle, &self.consoles).await;
+            // On its own: a mistake of ours in one transfer must not end all the others.
+            let (one, consoles) = (handle.clone(), self.consoles.clone());
+            // It ends with this one, when that is dropped.
+            let mut alone = tokio::task::JoinSet::new();
+            alone.spawn(async move { transfer::run(&one, &consoles).await });
+            let run = alone.join_next().await.expect("one was started");
+            let (status, message) = run.unwrap_or_else(|e| {
+                log::note(&format!("A transfer ended by a mistake in PS3Upload: {e}"));
+                let why = "Something went wrong in PS3Upload. Save a bug report, then try again";
+                (Status::Failed, Some(why.into()))
+            });
             self.learn_speed(&handle);
             *handle.live.lock().unwrap() = Live::default();
             let why = message.as_deref().map(|m| format!(": {m}")).unwrap_or_default();
@@ -738,7 +765,7 @@ impl Queue {
                 self.with_waiting(&handle.edit(|j| j.id.clone()), Self::pause_one);
             }
             if !needs_source(status) {
-                self.let_go(&handle.job.lock().unwrap());
+                self.let_go(&handle);
                 self.unpacked.tidy(&self.sources());
             }
         }

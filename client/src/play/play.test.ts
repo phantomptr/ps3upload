@@ -27,7 +27,7 @@ test("sound that comes too fast does not stay late", () => {
   ring.setTarget(2880);
   const out = [new Float32Array(128), new Float32Array(128)];
   for (let n = 0; n < 40; n++) ring.push([new Float32Array(1024).fill(0.5)], 1);
-  for (let n = 0; n < 50; n++) ring.pull(out, 128);
+  for (let n = 0; n < 10; n++) ring.pull(out, 128);
   expect(ring.stats().ms).toBeLessThan(180);
   expect(out[0]![0]).toBeCloseTo(0.5, 2);
 });

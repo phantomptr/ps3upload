@@ -76,7 +76,8 @@ export const forget = () => {
 };
 
 /** `nowhere`: a place on the page for the picture until a screen takes it. */
-const nowhere = document.createElement("div");
+let nowhere_: HTMLElement | undefined;
+const nowhere = () => (nowhere_ ??= document.createElement("div"));
 
 export function start(console: Console, want: Want) {
   stop();
@@ -87,7 +88,7 @@ export function start(console: Console, want: Want) {
   now = { console: { id: console.id, name: console.name }, want, state: "connecting", picture: false, size: null, inGame: false, note: null, silent: false };
   if (want !== "control") {
     const mine = new Player(
-      nowhere,
+      nowhere(),
       (size) => player === mine && set({ size }),
       () => socket?.readyState === WebSocket.OPEN && socket.send("again"),
       (silent) => player === mine && now?.silent !== silent && set({ silent }),
@@ -176,7 +177,7 @@ export function showIn(host: HTMLElement): () => void {
   return () => {
     if (place !== host) return;
     place = null;
-    player?.into(nowhere);
+    player?.into(nowhere());
   };
 }
 /** So that a new session finds the place that waits for it. */

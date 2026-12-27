@@ -133,7 +133,9 @@ pub async fn run(handle: &Handle, consoles: &Consoles) -> (Status, Option<String
     let mut since = Instant::now();
     loop {
         let before = progress(handle);
-        let result = if consoles.is_left_alone(&id) {
+        let result = if let Err(stop) = check(handle) {
+            Err(stop)
+        } else if consoles.is_left_alone(&id) {
             Err(Stop::Lost("The PS3 is restarting or turning off".into()))
         } else {
             attempt(handle, &console).await
@@ -153,6 +155,10 @@ pub async fn run(handle: &Handle, consoles: &Consoles) -> (Status, Option<String
                 tries += 1;
                 if progress(handle) > before {
                     (tries, since) = (1, Instant::now());
+                }
+                // Comparing what is there already can take an hour, and is no progress, but the connection held.
+                if let Some(held) = handle.live.lock().unwrap().compared.take() {
+                    since = since.max(held);
                 }
                 let connected = handle.live.lock().unwrap().connected;
                 if since.elapsed() > PATIENCE || (!connected && tries >= FIRST_TRIES) {
@@ -212,15 +218,22 @@ async fn clean_up(handle: &Handle, console: &Console) -> Option<String> {
     if unfinished.is_empty() {
         return None;
     }
+    let (dest, restore) = handle.edit(|j| (j.dest.clone(), j.restore.clone()));
+    let aside = restore.and_then(|r| r.aside);
     let Ok(mut ftp) = connect(console).await else {
-        let names = unfinished.join(", ");
+        let names: Vec<String> = aside.into_iter().chain(unfinished).collect();
+        let names = names.join(", ");
         return Some(format!("The PS3 does not answer, so this may still be on it: {names}"));
     };
-    // Between the old save and the new one: the old one goes back.
-    let (dest, restore) = handle.edit(|j| (j.dest.clone(), j.restore.clone()));
-    if let Some(old) = restore.and_then(|r| r.aside) {
-        if ftp.is_dir(&dest).await.is_ok_and(|there| !there) {
-            let _ = ftp.rename(&old, &dest).await;
+    // Between the old save and the new one: the old one goes back. While that does not work, nothing else goes away either.
+    if let Some(old) = aside {
+        let back = match ftp.is_dir(&dest).await {
+            Ok(true) => true,
+            Ok(false) => ftp.rename(&old, &dest).await.is_ok(),
+            Err(_) => false,
+        };
+        if !back {
+            return Some(format!("The save from before is on the PS3 in {old}"));
         }
     }
     for path in unfinished {
@@ -658,6 +671,7 @@ async fn right_up_to(
     let mut at = first;
     while at < have {
         check(handle)?;
+        handle.live.lock().unwrap().compared = Some(Instant::now());
         let end = (at + SUM_PIECE).min(have);
         if !same_piece(ftp, path, at, end, from).await? {
             break;
@@ -668,6 +682,7 @@ async fn right_up_to(
         // None of them was right: look further back. `at` is where a right piece would end.
         for end in (1..=first / SUM_PIECE).rev().map(|n| n * SUM_PIECE) {
             check(handle)?;
+            handle.live.lock().unwrap().compared = Some(Instant::now());
             if same_piece(ftp, path, end - SUM_PIECE, end, from).await? {
                 return Ok(end);
             }
@@ -695,6 +710,7 @@ async fn same_content(
     loop {
         if let Some(handle) = stop {
             check(handle)?;
+            handle.live.lock().unwrap().compared = Some(Instant::now());
         }
         let n = down.read(&mut theirs).await?;
         if n == 0 {
@@ -752,6 +768,11 @@ async fn send_file(
     }
     // Changed since the plan was made: what is on the PS3 already is of the old file.
     let changed = handle.edit(|j| {
+        // Looked at first: with 100,000 files a copy of the list for each takes minutes.
+        let file = j.plan.as_ref()?.files.get(index)?;
+        if (file.size, file.modified) == (size, modified) {
+            return None;
+        }
         let mut plan = Arc::unwrap_or_clone(j.plan.clone()?);
         let file = plan.files.get_mut(index)?;
         if (file.size, file.modified) == (size, modified) {
@@ -994,6 +1015,17 @@ fn follow(handle: &Handle, dest: &Path, now: Plan) -> Step<bool> {
     Ok(true)
 }
 
+/// Whether the drive here takes "a" and "A" for one name, as those of a Mac and of Windows do.
+fn ignores_case(folder: &Path) -> bool {
+    let (one, other) = (folder.join(".ps3upload-a"), folder.join(".PS3UPLOAD-A"));
+    if std::fs::File::create(&one).is_err() {
+        return cfg!(any(windows, target_os = "macos"));
+    }
+    let same = other.exists();
+    let _ = std::fs::remove_file(&one);
+    same
+}
+
 /// Fetches the files of the job's plan that are not here yet.
 async fn fetch_all(handle: &Handle, ftp: &mut Ftp, source: &str, dest: &Path) -> Step<()> {
     let (plan, first) = handle.edit(|j| (j.plan.clone().unwrap_or_default(), j.next));
@@ -1003,6 +1035,16 @@ async fn fetch_all(handle: &Handle, ftp: &mut Ftp, source: &str, dest: &Path) ->
         if is_file(&plan) { dest.parent().unwrap_or(&dest).to_path_buf() } else { dest.clone() };
     for dir in std::iter::once(base).chain(plan.dirs.iter().map(|d| local_path(&dest, d))) {
         tokio::fs::create_dir_all(&dir).await.map_err(|e| io(&dir, e))?;
+    }
+    let mut names = HashSet::new();
+    if let Some(twin) = plan.files.iter().find(|f| !names.insert(f.rel.to_lowercase())) {
+        // On the PS3's own drive "a" and "A" are two files. Here the second would replace the first.
+        if ignores_case(&dest) {
+            return Err(failed(format!(
+                "Two files differ only in upper and lower case, which this computer's drive cannot hold: {}",
+                twin.rel
+            )));
+        }
     }
     for index in order(handle, first, plan.files.len()) {
         let file = &plan.files[index];

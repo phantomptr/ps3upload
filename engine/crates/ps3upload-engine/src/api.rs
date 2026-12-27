@@ -859,7 +859,11 @@ async fn remote_pair(
         return Err(bad(NEEDS_HELPER));
     }
     let result =
-        play::pair_remote(&c).await.map_err(|why| ApiError(StatusCode::BAD_GATEWAY, why))?;
+        // To its end, also when the page goes away: without the restart the PS3 writes its old settings back.
+        tokio::spawn(async move { play::pair_remote(&c).await })
+            .await
+            .map_err(bad)?
+            .map_err(|why| ApiError(StatusCode::BAD_GATEWAY, why))?;
     Ok(Json(result))
 }
 
