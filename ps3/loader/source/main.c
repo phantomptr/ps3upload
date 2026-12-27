@@ -35,7 +35,7 @@ SYS_MODULE_INFO(ps3upload_loader, 0, 0, 1);
 SYS_MODULE_START(loader_start);
 SYS_MODULE_STOP(loader_stop);
 
-#define VERSION "0.0.5"
+#define VERSION "0.0.6"
 #define PORT 9021
 #define NAME_PORT 9141
 #define DIR "/dev_hdd0/tmp/ps3upload"
@@ -167,7 +167,7 @@ static const char *receive(vsh_plugin_thread *t, s32 client)
 	need = length_of(buffer, head, &why);
 	if (need == 0)
 		return why;
-	if (sysLv2FsOpen(PAYLOAD, SYS_O_WRONLY | SYS_O_CREAT | SYS_O_TRUNC, &fd, 0666, NULL, 0) != 0)
+	if (sysLv2FsOpen(PAYLOAD ".new", SYS_O_WRONLY | SYS_O_CREAT | SYS_O_TRUNC, &fd, 0666, NULL, 0) != 0)
 		return "the file could not be written to the internal drive";
 	for (;;) {
 		u32 part = head < need - got ? head : need - got;
@@ -205,22 +205,28 @@ static void serve(vsh_plugin_thread *t, s32 client)
 	u32 slot;
 	s32 r = 0;
 
-	/* The old one first: its file is about to be replaced. */
+	/* All of the file first. Whoever only knocks here, or whose connection breaks, stops nothing. */
+	why = receive(t, client);
+	if (why) {
+		sysLv2FsUnlink(PAYLOAD ".new");
+		snprintf(text, sizeof(text), "ERROR %s", why);
+		answer(client, text);
+		return;
+	}
 	slot = cobra_find_plugin(PAYLOAD);
 	if (slot) {
 		r = cobra_unload_plugin(slot);
 		if (r != 0) {
+			sysLv2FsUnlink(PAYLOAD ".new");
 			snprintf(text, sizeof(text), "ERROR the plugin sent before does not stop (0x%08x), restart the PS3", (u32)r);
 			answer(client, text);
 			return;
 		}
 		note("stopped the plugin sent before");
 	}
-	why = receive(t, client);
-	if (why) {
-		sysLv2FsUnlink(PAYLOAD);
-		snprintf(text, sizeof(text), "ERROR %s", why);
-		answer(client, text);
+	sysLv2FsUnlink(PAYLOAD);
+	if (sysLv2FsRename(PAYLOAD ".new", PAYLOAD) != 0) {
+		answer(client, "ERROR the file could not be written to the internal drive");
 		return;
 	}
 	note("starting a plugin");
@@ -290,12 +296,12 @@ static int xmb_is_up(void)
 	return vshmain_get_running_mode() == VSH_RUNNING_XMB && paf_view_find("explore_plugin") != 0;
 }
 
-/* This start turns out good when it lasted and the XMB is there. */
+/* This start turns out good when it lasted and the XMB is there, or a game that somebody started from it. */
 static void lasted(u32 ms)
 {
 	static u32 alive;
 
-	if (alive >= GOOD_AFTER_MS && xmb_is_up()) {
+	if (alive >= GOOD_AFTER_MS && (xmb_is_up() || vshmain_get_running_mode() == VSH_RUNNING_GAME)) {
 		if (alive != 0xFFFFFFFF)
 			sysLv2FsUnlink(STARTING);
 		alive = 0xFFFFFFFF;

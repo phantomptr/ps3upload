@@ -68,7 +68,7 @@ class Page:
             raise RuntimeError("the app does not open Play")
         while self.f.readline().strip():
             pass
-        self.pictures, self.resets, self.error, self.ready = [], 0, None, None
+        self.pictures, self.resets, self.error, self.ready, self.large = [], 0, None, None, False
         threading.Thread(target=self.read, daemon=True).start()
 
     def read(self):
@@ -87,8 +87,9 @@ class Page:
                         self.resets += 1
                     else:
                         self.error = said.get("text")
-                elif data and data[0] in (1, 2):
+                elif data and data[0] in (1, 2, 5, 6):  # 5 and 6: the large ones
                     self.pictures.append(time.monotonic())
+                    self.large = data[0] > 4
         except (OSError, ValueError):
             pass
 

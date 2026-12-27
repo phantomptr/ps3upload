@@ -67,6 +67,7 @@ static inline int boot_set(int on, char *list, u32 size)
 {
 	s32 length = boot_read(list, size), at, fd, r;
 	u64 wrote = 0;
+	sysFSStat st;
 
 	if (length < 0)
 		return -1;
@@ -93,10 +94,16 @@ static inline int boot_set(int on, char *list, u32 size)
 	r = length ? sysLv2FsWrite(fd, list, length, &wrote) : 0;
 	if (sysLv2FsFsync(fd) != 0)
 		r = -1;
-	if (sysLv2FsClose(fd) != 0 || r != 0 || wrote != (u64)length)
+	if (sysLv2FsClose(fd) != 0 || r != 0 || wrote != (u64)length) {
+		/* Half of a list must not be taken for a whole one later. */
+		sysLv2FsUnlink(BOOT_LIST ".new");
 		return -1;
-	sysLv2FsUnlink(BOOT_LIST ".old");
-	sysLv2FsRename(BOOT_LIST, BOOT_LIST ".old");
+	}
+	/* Without a list the one put aside is the only copy of other people's lines. */
+	if (sysLv2FsStat(BOOT_LIST, &st) == 0) {
+		sysLv2FsUnlink(BOOT_LIST ".old");
+		sysLv2FsRename(BOOT_LIST, BOOT_LIST ".old");
+	}
 	if (sysLv2FsRename(BOOT_LIST ".new", BOOT_LIST) != 0) {
 		sysLv2FsRename(BOOT_LIST ".old", BOOT_LIST);
 		return -1;

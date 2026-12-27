@@ -23,7 +23,7 @@ import urllib.request
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import pretend_disc  # noqa: E402
-VERSION = "0.0.13"
+VERSION = "0.0.14"
 
 
 def package(content_id, kind, files):
@@ -296,6 +296,19 @@ class Helper(unittest.TestCase):
                 f.sendcmd(f"XINSTALL {bad}")
         self.assertEqual(f.sendcmd("XINSTALL /dev_hdd0/packages/a b.PKG"), "200 OK")
         self.assertEqual(self.err, ["PAGE\n", "INSTALL /dev_hdd0/packages/a b.PKG\n"])
+
+    def test_other_peoples_plugins_are_never_lost(self):
+        """After a bad start on a full drive the whole list is put aside. Then somebody turns our start on again."""
+        hdd = self.root / "dev_hdd0"
+        (hdd / "game/PSUP00001/USRDIR").mkdir(parents=True, exist_ok=True)
+        (hdd / "game/PSUP00001/USRDIR/loader.sprx").write_bytes(b"x")
+        (hdd / "boot_plugins.txt").unlink(missing_ok=True)
+        theirs = "/dev_hdd0/plugins/webftp_server.sprx\n"
+        (hdd / "boot_plugins.txt.old").write_text(theirs)
+        f = self.ftp()
+        self.assertEqual(f.sendcmd("XBOOT on"), "200 on")
+        self.assertEqual((hdd / "boot_plugins.txt.old").read_text(), theirs)
+        self.assertIn("loader.sprx", (hdd / "boot_plugins.txt").read_text())
 
     def no(self, f, line, why):
         with self.assertRaises(ftplib.error_perm) as e:
@@ -685,7 +698,8 @@ class Helper(unittest.TestCase):
                 return json.load(a)
         t = tempfile.TemporaryDirectory()
         self.addCleanup(t.cleanup)
-        p = subprocess.Popen([engine], env={**os.environ, "PS3UPLOAD_PORT": str(ports[1]), "PS3UPLOAD_STATE_DIR": t.name}, stdout=subprocess.DEVNULL)
+        # The small packages wait in Package Manager here; test_the_menu_installs_a_package has the other way.
+        p = subprocess.Popen([engine], env={**os.environ, "PS3UPLOAD_PORT": str(ports[1]), "PS3UPLOAD_STATE_DIR": t.name, "PS3UPLOAD_INSTALL_BY_ITSELF": getattr(self, "BY_ITSELF", "1")}, stdout=subprocess.DEVNULL)
 
         def stop():
             p.kill()
@@ -734,6 +748,8 @@ class Helper(unittest.TestCase):
 
 class Installs(Helper):
     """Packages, with the real engine."""
+
+    BY_ITSELF = "0"
 
     def setUp(self):
         super().setUp()

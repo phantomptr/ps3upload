@@ -86,7 +86,11 @@ class Loader(unittest.TestCase):
         self.assertEqual(self.send(b, pieces=7000), "OK slot 5\n")  # the first one was stopped
         self.assertEqual(self.payload().read_bytes(), b)
         self.assertEqual(self.send(a[:600], pieces=100, cut=True), "ERROR the connection ended before the file did\n")
-        self.assertFalse(self.payload().exists())
+        self.assertEqual(self.send(b"", cut=True), "ERROR this is not a signed PS3 file (.sprx)\n")  # somebody only knocked
+        self.assertEqual(self.payload().read_bytes(), b)  # what runs goes on, and keeps its file
+        self.assertFalse(self.payload().with_name("payload.sprx.new").exists())
+        log = (self.hdd / "tmp/ps3upload/loader.log").read_text()
+        self.assertEqual(log.count("stopped the plugin"), 1)
         self.assertEqual(self.send(a, pieces=333), "OK slot 5\n")
 
     def test_more_than_the_file_is_not_written(self):
@@ -115,7 +119,7 @@ class Loader(unittest.TestCase):
     def test_says_who_it_is(self):
         self.start()
         with socket.create_connection(("127.0.0.1", self.name_port), timeout=10) as s:
-            self.assertEqual(s.recv(100), b"PS3Upload loader 0.0.5\n")
+            self.assertEqual(s.recv(100), b"PS3Upload loader 0.0.6\n")
         self.assertFalse(self.payload().exists())
 
     def test_one_that_hangs_up_turns_nobody_away(self):
@@ -124,7 +128,7 @@ class Loader(unittest.TestCase):
             cut_off(self.name_port)
             time.sleep(0.15)
             with socket.create_connection(("127.0.0.1", self.name_port), timeout=10) as s:
-                self.assertEqual(s.recv(100), b"PS3Upload loader 0.0.5\n")
+                self.assertEqual(s.recv(100), b"PS3Upload loader 0.0.6\n")
 
     OURS = "/dev_hdd0/game/PSUP00001/USRDIR/loader.sprx"
 
@@ -191,6 +195,12 @@ class Loader(unittest.TestCase):
     def test_when_a_start_is_good(self):
         self.start()
         self.assertTrue((self.hdd / self.MARK).exists())
+        time.sleep(2.5)
+        self.assertFalse((self.hdd / self.MARK).exists())
+
+    def test_a_game_started_soon(self):
+        """Somebody plays within the first two minutes, and turns the PS3 off from there: that start was good."""
+        self.start(env={"FAKE_GAME": "1"})
         time.sleep(2.5)
         self.assertFalse((self.hdd / self.MARK).exists())
 

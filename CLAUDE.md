@@ -44,6 +44,9 @@ want PS3Upload to rely on them.
 - Updates of games: `updates.rs` asks Sony's server, only when somebody presses the button, and checks its certificate against
   Sony's root. Archives and links: `unpack.rs`, `http.rs`. Backups of saves by themselves: `autosave.rs`. Tidying up: `games.rs`, `Storage.tsx`. Health: `Health.tsx`.
 - Game folders: `ps3upload-core/src/disc.rs`, `engine/.../builds.rs`, `docs/GAME_FOLDERS.md`.
+- `scripts/auto.py`: `check` runs every test side by side (say what failed from `output/auto/`), `mac` builds and installs the Mac app
+  while it is closed, `ps3` tries the real PS3 with nobody there (own files only, no game, no restart; refuses while it is busy or
+  warm, and when this build has newer PS3 programs, unless somebody near the PS3 says `--renew`). Speeds: `output/ps3-history.jsonl`.
 - After changing `ps3/`, raise the `VERSION` in that program: only a newer one replaces what runs.
 - `tests/pretend_ps3.py`: the real engine against console-testbed's pretend PS3 (another project's, made
   from webMAN's source on its own). Run it after changing transfers; about 45 s.

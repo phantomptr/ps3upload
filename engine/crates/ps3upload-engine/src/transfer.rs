@@ -91,6 +91,8 @@ pub async fn connect(console: &Console) -> Result<Ftp, FtpError> {
             Ok(ftp) if ftp.helper().is_some() => return Ok(ftp),
             // Nothing at all at this address: no need to try the other ports.
             Err(FtpError::Timeout) => return Err(FtpError::Timeout),
+            // It runs, but has no room for another one now. Sent again, it would end what the others do.
+            Err(e @ FtpError::Reply { code: 421, .. }) => return Err(e),
             _ => {}
         }
         if helper::start(console).await {
@@ -1149,4 +1151,32 @@ async fn tail_is_ours(ftp: &mut Ftp, from: &str, have: u64, file: &mut File) -> 
     // The PS3 finds the data connection closed and answers 451; that is expected.
     let _ = down.finish().await;
     Ok(got == ours.len() && ours == theirs)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::AsyncWriteExt;
+    use tokio::net::TcpListener;
+
+    #[tokio::test]
+    async fn a_busy_helper_is_not_replaced() {
+        let helper = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let loader = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let console: Console = serde_json::from_value(serde_json::json!({
+            "id": "a", "name": "PS3", "host": "127.0.0.1", "ftp_port": 1,
+            "helper_port": helper.local_addr().unwrap().port(),
+            "loader_port": loader.local_addr().unwrap().port(),
+        }))
+        .unwrap();
+        tokio::spawn(async move {
+            let (mut c, _) = helper.accept().await.unwrap();
+            c.write_all(b"421 Too many connections\r\n").await.unwrap();
+        });
+        let answer = connect(&console).await.err();
+        assert!(matches!(answer, Some(FtpError::Reply { code: 421, .. })), "{answer:?}");
+        // Another device's transfer would have ended with it.
+        let asked = tokio::time::timeout(Duration::from_millis(300), loader.accept()).await;
+        assert!(asked.is_err());
+    }
 }
