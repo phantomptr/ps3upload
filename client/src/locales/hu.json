@@ -582,7 +582,7 @@
   "look_slow": "Ez az eszköz túl lassú az „Okos” módhoz, ezért az „Éles” látszik.",
   "look_plain": "Itt nem használható a grafikus chip, ezért a kép úgy látszik, ahogy érkezik.",
   "look_motion": "Folyamatos mozgás",
-  "look_motion_about": "Saját képeket rajzol a PS3 képei közé: másodpercenként 60-at 30 helyett. Egy hatvanad másodperccel később érkeznek.",
+  "look_motion_about": "Saját képeket rajzol a PS3 képei közé: másodpercenként 60-at 30 helyett, vagy 120-at olyan képernyőn, amely meg tudja jeleníteni. A kép egy pillanattal később érkezik.",
   "look_sharpen": "Élesség",
   "look_brightness": "Fényerő",
   "look_contrast": "Kontraszt",

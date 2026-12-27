@@ -89,3 +89,29 @@ test("pictures of our own go before the sharp letters do", () => {
   for (let n = 0; n < 90; n++) pace.took(20, 2, false);
   expect(pace.doubles).toBe(2);
 });
+
+test("as many pictures as before once the device has time again, and rarer after each wrong try", () => {
+  const pace = new Pace(2);
+  // As the screen does it with every picture.
+  const took = (rounds: number, ms: number) => {
+    for (let n = 0; n < rounds * 45; n++) {
+      pace.steps = Math.min(pace.most, 4);
+      pace.took(ms, 2, false);
+    }
+  };
+  pace.steps = 4;
+  took(1, 9);
+  expect(pace.most).toBe(2);
+  took(9, 6); // fast enough for two, not for four
+  expect(pace.most).toBe(2);
+  took(2, 3);
+  expect(pace.most).toBe(2);
+  took(1, 3);
+  expect(pace.most).toBe(4);
+  took(1, 9);
+  took(11, 3);
+  expect(pace.most).toBe(2);
+  took(1, 3);
+  expect(pace.most).toBe(4);
+  expect(pace.doubles).toBe(2);
+});

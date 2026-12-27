@@ -181,6 +181,13 @@ as it was, or the saved original is written back over it (the file is never empt
   picture on an M1 Max. Up to 864x480 is allowed, but 720x480 is what the PS3 draws: anything else is less sharp (0.8 to 3 dB, measured on pictures of the menu). Not tried in a game: there it may give H.264 or
   a smaller size, which play too. While somebody plays, the TV's own picture in the video memory only says "Remote Play
   in Progress"; the menu is drawn in the same place for a seventh of the time, so it cannot be read from there.
+- **What limits the picture** (2026-12-27, recordings from that PS3): its size. The PS3 packs the menu almost without loss (quantiser 2 or 3 of
+  31 for nine blocks in ten) and sends 1.0 to 1.4 of the 2.5 Mbit/s it may, so neither Wi-Fi nor the packing costs anything to speak of. Against true 1080p
+  pictures made as small as the PS3's: the network of `picture.ts` wins 0.5 to 4.4 dB over plain enlarging. Larger ones of the same kind win 0.3 to 0.5 dB
+  on words, lose as much on photos and take six times as long; one of the same size, taught on made-up menus, won nothing.
+  A game was not measured.
+- 120 pictures a second: a Mac's web view stops at 60 on its own; `src-tauri/src/smooth.rs` takes that away (measured in the app: 60, then 120).
+  M1 Max, full screen, Smart, a recording: 113 a second.
 - The damage after 20 to 45 s: of the whole pictures, the only encrypted ones, single bytes are wrong from then on (measured:
   from 24, 26, 29 and 38 s on, in nearly every one). The page says so when it cannot decode one (`again`), and the engine starts
   another session, or before that in a quiet moment (`time_for_another`). Its price, measured: good-bye 20 ms, search 25 ms, the

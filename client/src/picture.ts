@@ -107,6 +107,9 @@ export class Pace {
   /** How many pictures are drawn for each that comes, and how many at most. */
   steps = 1;
   most = 4;
+  /** How often in a row there was time for twice as many, and how often it takes: longer after each time it was wrong. */
+  private easy = 0;
+  private needed = 3;
   constructor(public doubles: number) {}
 
   /** One picture that was drawn with `doubles` took so long. `hidden`: nobody saw it. Browsers let a page that is not
@@ -118,7 +121,16 @@ export class Pace {
     if (this.times.length < LOOKED_AT) return;
     const middle = this.times.toSorted((a, b) => a - b)[LOOKED_AT >> 1]!;
     this.times.length = 0;
-    if (middle <= TOO_SLOW / this.steps) return;
+    if (middle <= TOO_SLOW / this.steps) {
+      // The device was busy with something else, and is not any more.
+      const room = this.most < 4 && middle <= (TOO_SLOW / (this.most * 2)) * 0.7;
+      this.easy = room ? this.easy + 1 : 0;
+      if (this.easy < this.needed) return;
+      [this.easy, this.needed] = [0, this.needed * 4];
+      this.most *= 2;
+      return;
+    }
+    this.easy = 0;
     // Clear is worth more than smooth.
     if (this.steps > 1) this.most = this.steps = this.steps / 2;
     else if (this.doubles > 0) this.doubles -= 1;

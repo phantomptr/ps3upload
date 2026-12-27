@@ -2,6 +2,8 @@
 //! computers and phones alike, so closing the app stops it; a transfer that was running can go on
 //! next time. The page gets no access to Tauri's commands, and needs none.
 
+#[cfg(target_os = "macos")]
+mod smooth;
 #[cfg(desktop)]
 mod update;
 
@@ -99,6 +101,8 @@ pub fn run() {
                 .min_inner_size(380.0, 520.0)
                 .center();
             let page = page.build()?;
+            #[cfg(target_os = "macos")]
+            page.with_webview(|view| smooth::as_fast_as_the_screen(view.inner().cast()))?;
             #[cfg(desktop)]
             page.clone().on_window_event(move |event| {
                 let tauri::WindowEvent::DragDrop(event) = event else {

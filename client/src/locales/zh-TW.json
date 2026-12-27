@@ -582,7 +582,7 @@
   "look_slow": "本裝置執行「智慧」太慢，因此顯示的是「銳利」。",
   "look_plain": "這裡無法使用圖形晶片，因此畫面按收到的原樣顯示。",
   "look_motion": "流暢動態",
-  "look_motion_about": "在 PS3 的畫面之間自行繪製畫面：每秒 60 張，而不是 30 張。畫面會晚六十分之一秒。",
+  "look_motion_about": "在 PS3 的畫面之間自行繪製畫面：每秒 60 張，而不是 30 張；在支援的螢幕上為 120 張。畫面會稍晚一點出現。",
   "look_sharpen": "銳利度",
   "look_brightness": "亮度",
   "look_contrast": "對比",

@@ -582,7 +582,7 @@
   "look_slow": "To urządzenie jest za wolne na „Inteligentny”, dlatego widzisz „Ostry”.",
   "look_plain": "Nie można tu użyć układu graficznego, dlatego obraz jest pokazywany tak, jak przychodzi.",
   "look_motion": "Płynny ruch",
-  "look_motion_about": "Rysuje własne obrazy między obrazami z PS3: 60 na sekundę zamiast 30. Przychodzą o jedną sześćdziesiątą sekundy później.",
+  "look_motion_about": "Rysuje własne obrazy między obrazami z PS3: 60 na sekundę zamiast 30 albo 120 na ekranie, który potrafi je pokazać. Obraz pojawia się chwilę później.",
   "look_sharpen": "Ostrość",
   "look_brightness": "Jasność",
   "look_contrast": "Kontrast",

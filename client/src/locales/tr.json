@@ -582,7 +582,7 @@
   "look_slow": "Bu cihaz “Akıllı” için çok yavaş, bu yüzden “Keskin” görüyorsun.",
   "look_plain": "Burada grafik çipi kullanılamıyor, bu yüzden görüntü geldiği gibi gösteriliyor.",
   "look_motion": "Akıcı hareket",
-  "look_motion_about": "PS3'ün görüntülerinin arasına kendi görüntülerini çizer: saniyede 30 yerine 60. Saniyenin altmışta biri kadar geç gelirler.",
+  "look_motion_about": "PS3'ün görüntülerinin arasına kendi görüntülerini çizer: saniyede 30 yerine 60, gösterebilen bir ekranda 120. Görüntü bir an geç gelir.",
   "look_sharpen": "Keskinlik",
   "look_brightness": "Parlaklık",
   "look_contrast": "Kontrast",

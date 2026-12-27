@@ -582,7 +582,7 @@
   "look_slow": "Cet appareil est trop lent pour « Intelligent » : vous voyez « Net ».",
   "look_plain": "La puce graphique n’est pas utilisable ici : l’image est affichée telle qu’elle arrive.",
   "look_motion": "Mouvement fluide",
-  "look_motion_about": "Dessine ses propres images entre celles de la PS3 : 60 par seconde au lieu de 30. Elles arrivent un soixantième de seconde plus tard.",
+  "look_motion_about": "Dessine ses propres images entre celles de la PS3 : 60 par seconde au lieu de 30, ou 120 sur un écran qui peut les afficher. L'image arrive un instant plus tard.",
   "look_sharpen": "Netteté",
   "look_brightness": "Luminosité",
   "look_contrast": "Contraste",

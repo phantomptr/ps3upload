@@ -582,7 +582,7 @@
   "look_slow": "Este dispositivo es demasiado lento para «Inteligente», así que ves «Nítida».",
   "look_plain": "Aquí no se puede usar el chip gráfico, así que la imagen se muestra tal como llega.",
   "look_motion": "Movimiento fluido",
-  "look_motion_about": "Dibuja imágenes propias entre las de la PS3: 60 por segundo en lugar de 30. Llegan una sexagésima de segundo más tarde.",
+  "look_motion_about": "Dibuja imágenes propias entre las de la PS3: 60 por segundo en lugar de 30, o 120 en una pantalla que pueda mostrarlas. La imagen llega un instante más tarde.",
   "look_sharpen": "Nitidez",
   "look_brightness": "Brillo",
   "look_contrast": "Contraste",

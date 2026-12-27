@@ -610,7 +610,7 @@ export const en = {
   look_slow: "This device is too slow for Smart, so you see Sharp.",
   look_plain: "The graphics chip cannot be used here, so the picture is shown as it comes.",
   look_motion: "Smooth motion",
-  look_motion_about: "Draws pictures of its own between those of the PS3: 60 a second instead of 30. They come a sixtieth of a second later.",
+  look_motion_about: "Draws pictures of its own between those of the PS3: 60 a second instead of 30, or 120 on a screen that can show them. The picture comes a moment later.",
   look_sharpen: "Sharpness",
   look_brightness: "Brightness",
   look_contrast: "Contrast",

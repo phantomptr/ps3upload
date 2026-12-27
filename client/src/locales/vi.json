@@ -582,7 +582,7 @@
   "look_slow": "Thiết bị này quá chậm cho “Thông minh”, nên bạn đang xem “Sắc nét”.",
   "look_plain": "Không dùng được chip đồ họa ở đây, nên hình được hiển thị đúng như khi nhận.",
   "look_motion": "Chuyển động mượt",
-  "look_motion_about": "Tự vẽ thêm hình giữa các hình của PS3: 60 hình mỗi giây thay vì 30. Hình đến muộn hơn một phần sáu mươi giây.",
+  "look_motion_about": "Tự vẽ thêm hình giữa các hình của PS3: 60 hình mỗi giây thay vì 30, hoặc 120 trên màn hình hiển thị được. Hình đến muộn hơn một chút.",
   "look_sharpen": "Độ nét",
   "look_brightness": "Độ sáng",
   "look_contrast": "Độ tương phản",

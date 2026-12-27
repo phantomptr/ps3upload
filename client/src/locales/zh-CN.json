@@ -582,7 +582,7 @@
   "look_slow": "本设备运行“智能”太慢，因此显示的是“锐利”。",
   "look_plain": "此处无法使用图形芯片，因此画面按收到的原样显示。",
   "look_motion": "流畅运动",
-  "look_motion_about": "在 PS3 的画面之间自行绘制画面：每秒 60 张，而不是 30 张。画面会晚六十分之一秒。",
+  "look_motion_about": "在 PS3 的画面之间自行绘制画面：每秒 60 张，而不是 30 张；在支持的屏幕上为 120 张。画面会稍晚一点出现。",
   "look_sharpen": "锐度",
   "look_brightness": "亮度",
   "look_contrast": "对比度",
