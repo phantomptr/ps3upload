@@ -1,9 +1,10 @@
 /** What the engine sends to the Play screen (engine: play.rs), and how to decode it. */
 import { type Field, MenuPicture } from "./menu";
+import type { FromWorker, ToWorker } from "./mpeg4.worker";
 import { type Look, Screen, type Size } from "./picture";
 
 export interface Packet {
-  kind: "part" | "whole" | "sound";
+  kind: "part" | "whole" | "sound" | "large";
   /** Microseconds; the PS3 counts in 1/90000 s. */
   time: number;
   data: Uint8Array<ArrayBuffer>;
@@ -12,7 +13,8 @@ export interface Packet {
 export function readPacket(raw: ArrayBuffer): Packet | null {
   if (raw.byteLength < 6) return null;
   const view = new DataView(raw);
-  const kind = ([null, "part", "whole", "sound"] as const)[view.getUint8(0)];
+  // 4 is the menu's picture, for readMenu. The large ones say by themselves which are whole.
+  const kind = ([null, "part", "whole", "sound", null, "large", "large"] as const)[view.getUint8(0)];
   if (!kind) return null;
   const time = Math.round((view.getUint32(1) * 100) / 9);
   return { kind, time, data: new Uint8Array(raw, 5) };
@@ -93,6 +95,8 @@ export function aacConfig(data: Uint8Array): AudioDecoderConfig {
 /** Shows the picture in `host` and plays the sound. */
 export class Player {
   private video: VideoDecoder | null = null;
+  /** For the large pictures, which no browser plays. */
+  private large: Worker | null = null;
   private audio: AudioDecoder | null = null;
   private sound: AudioContext | null = null;
   private volume: GainNode | null = null;
@@ -155,6 +159,7 @@ export class Player {
   take(p: Packet) {
     if (this.stopped) return;
     if (p.kind === "sound") this.takeSound(p);
+    else if (p.kind === "large") this.takeLarge(p);
     else this.takePicture(p);
   }
 
@@ -195,11 +200,27 @@ export class Player {
   stop() {
     this.stopped = true;
     this.reset();
+    this.large?.terminate();
+    this.large = null;
     this.screen.remove();
     if (this.audio?.state !== "closed") this.audio?.close();
     this.audio = null;
     void this.sound?.close();
     this.sound = null;
+  }
+
+  private takeLarge({ data }: Packet) {
+    if (!this.large) {
+      const worker = new Worker(new URL("./mpeg4.worker.ts", import.meta.url), { type: "module" });
+      worker.onmessage = ({ data: { width, height, pixels } }: MessageEvent<FromWorker>) => {
+        if (this.stopped) return;
+        this.paint(new ImageData(new Uint8ClampedArray(pixels), width, height), width, height);
+        worker.postMessage({ used: pixels } satisfies ToWorker, [pixels]);
+      };
+      this.large = worker;
+    }
+    // A packet is a view of a message that nobody else needs.
+    this.large.postMessage({ data } satisfies ToWorker, [data.buffer]);
   }
 
   private takePicture({ kind, time, data }: Packet) {

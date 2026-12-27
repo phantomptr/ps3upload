@@ -24,6 +24,8 @@ test("a controller", () => {
 test("packets", () => {
   const raw = (...b: number[]) => new Uint8Array(b).buffer;
   expect(readPacket(raw(2, 0, 1, 0x5f, 0x90, 7, 8))).toEqual({ kind: "whole", time: 1_000_000, data: new Uint8Array([7, 8]) });
+  expect([5, 6].map((kind) => readPacket(raw(kind, 0, 0, 0, 0, 1))!.kind)).toEqual(["large", "large"]);
+  expect(readPacket(raw(4, 0, 0, 0, 0, 1))).toBeNull();
   expect(readPacket(raw(9, 0, 0, 0, 0, 1))).toBeNull();
   expect(readPacket(raw(1))).toBeNull();
 });

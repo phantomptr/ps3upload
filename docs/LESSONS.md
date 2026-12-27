@@ -77,6 +77,9 @@ Asked on 2026-12-24: PS4Upload, PS5Upload, NS2Upload, AVA1 and Console-TestBed.
 - Measured against full pictures: the network (Anime4K, x2 twice) beats FSR 1 and the browser in the menu by 2 to 3 dB,
   below 2 ms for a picture on an M1 Max. A device that needs more than 28 ms gets less to do.
 
+- What a device offers is not all it can do: the PS3 names 480x272 as its largest picture, and its own program has a larger one,
+  uncut, for who asks for it. When a picture is cut off, look at what came from the PS3 before looking at our page.
+
 ## From the first look at the phone apps (2026-12-26, iPhone, iPad and Android in a simulator and an emulator)
 
 - Tell `VideoDecoder` the size of the picture: Android takes 1280 x 720 when it is not told, and a picture of 480 x 272 then

@@ -519,7 +519,7 @@
   "look_contrast": "コントラスト",
   "look_colour": "色",
   "look_reset": "リセット",
-  "play_edges": "リモートプレイでは、PS3は最大480 x 272で送り、テレビ映像の外側の端を省きます。メニューの映像にはすべて映ります。",
+  "play_edges": "メニューでは、Remote Play が画面全体を864 x 480で映します。ゲームでは、PS3がより小さい映像を送り、外側の端を省くことがあります。動きがないときは、メニューの映像が最も鮮明です。",
   "game_folder_building_hint": "このウィンドウは閉じてもかまいません。PS3Upload が動いている間は処理が続きます。",
   "game_folder_build_stopped": "停止しました。何も保存されていません。",
   "game_folder_replace": "置き換える",

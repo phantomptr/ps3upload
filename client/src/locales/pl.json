@@ -519,7 +519,7 @@
   "look_contrast": "Kontrast",
   "look_colour": "Kolor",
   "look_reset": "Przywróć",
-  "play_edges": "W grze zdalnej PS3 wysyła najwyżej 480 x 272 i pomija brzeg obrazu z telewizora. Obraz menu pokazuje wszystko.",
+  "play_edges": "W menu Remote Play pokazuje cały ekran w 864 x 480. W grze PS3 może wysyłać mniejszy obraz i pomijać jego zewnętrzny brzeg. Gdy nic się nie rusza, najostrzejszy jest obraz menu.",
   "game_folder_building_hint": "Możesz zamknąć to okno. Praca trwa, dopóki PS3Upload działa.",
   "game_folder_build_stopped": "Zatrzymano. Nic nie zapisano.",
   "game_folder_replace": "Zastąp",

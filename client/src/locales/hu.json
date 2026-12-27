@@ -519,7 +519,7 @@
   "look_contrast": "Kontraszt",
   "look_colour": "Szín",
   "look_reset": "Visszaállítás",
-  "play_edges": "Távoli játéknál a PS3 legfeljebb 480 x 272 képpontot küld, és elhagyja a tévékép szélét. A menü képén minden rajta van.",
+  "play_edges": "A menüben a Remote Play a teljes képernyőt mutatja 864 x 480-ban. Játék közben a PS3 kisebb képet küldhet, és elhagyhatja a külső szélét. Ha semmi sem mozog, a menü képe a legélesebb.",
   "game_folder_building_hint": "Ezt az ablakot bezárhatod. A munka folytatódik, amíg a PS3Upload fut.",
   "game_folder_build_stopped": "Leállítva. Semmi sem lett mentve.",
   "game_folder_replace": "Lecserélés",

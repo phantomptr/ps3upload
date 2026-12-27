@@ -1,4 +1,4 @@
-/** Makes the PS3's small picture (480 x 272, the menu's 640 x 360) fit for a large screen, on this device's graphics
+/** Makes the PS3's small picture (864 x 480, in some games 480 x 272, the menu's 640 x 360) fit for a large screen, on this device's graphics
  *  chip (WebGL 2), as each picture is drawn.
  *
  *  - `smart`: a small neural network doubles it, once or twice (Anime4K's upscaler, shaders/upscale.glsl; MIT, bloc97,
@@ -59,6 +59,9 @@ export function drawnSize(from: Size, box: Size, longest = Infinity): Size {
   const by = Math.max(1, Math.min(MOST, box.w / from.w, box.h / from.h, longest / Math.max(from.w, from.h)));
   return { w: Math.round(from.w * by), h: Math.round(from.h * by) };
 }
+
+/** Whether these are the points of a wide screen (16 to 9), whatever their number says: the PS3's 720 x 480 and 864 x 480. */
+export const isWide = ({ w, h }: Size) => h === 480 && (w === 720 || w === 864);
 
 /** The middle of `box` in the shape of a wide screen. */
 export function wideIn(box: Size) {
@@ -577,8 +580,7 @@ export class Screen {
   }
 
   show(picture: VideoFrame | ImageData, size: Size, menu?: MenuPicture) {
-    // The PS3's 720 x 480 are for a wide screen: its points are not square.
-    this.wide = size.w === 720;
+    this.wide = isWide(size);
     // The graphics chip was taken away (sleep, a new driver): once more from the start.
     if (this.painter?.lost) this.canvas = this.fresh(true);
     this.place();

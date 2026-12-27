@@ -264,6 +264,14 @@ const RATE_MARK: [u8; 4] = [b'c', b'h', b'a', 0x7F];
 /// Bits per second: the most that devices ask for.
 const BEST_RATE: u32 = 1_024_000;
 
+/// What we would like to have. The PS3 does not offer it (it names 480x272 as the largest), but a device that knows this
+/// kind of MPEG-4 gets up to 864x480 and 2.5 Mbit/s, and all of the TV's picture: of the others it cuts off a twentieth at
+/// each side. Seen on a PS3 (2026-12-27); in games it takes the kind and the size that it has for them.
+const WISHES: &str =
+    "PREMO-Video-Codec-Ability: M4HD,AVC/MP,AVC/CAVLC,M4V\r\nPREMO-Video-Resolution: 864x480\r\n\
+     PREMO-Video-Bitrate: 2500000\r\nPREMO-Video-Framerate: 30\r\n";
+const LARGE: &str = "M4HD";
+
 const AGENT: &str = "User-Agent: premo/1.0.0 libhttp/1.0.0\r\n";
 
 /// Looks for Remote Play as a device does. The PS3 lets nobody in that did not. Whether it answered does
@@ -288,11 +296,19 @@ async fn search(at: SocketAddr) -> io::Result<()> {
 
 impl Session {
     pub async fn open(at: SocketAddr, paired: &Paired, name: &str) -> Result<Self> {
+        match Self::ask(at, paired, name, WISHES).await {
+            // Another system software may not like them, and its reason does not say so.
+            Err(PremoError::NotPaired) => Self::ask(at, paired, name, "").await,
+            other => other,
+        }
+    }
+
+    async fn ask(at: SocketAddr, paired: &Paired, name: &str, wishes: &str) -> Result<Self> {
         let _ = search(at).await;
         let head = format!(
             "GET /sce/premo/session HTTP/1.1\r\nHost: {at}\r\n{AGENT}PREMO-PSPID: {}\r\n\
              PREMO-Version: 0.3\r\nPREMO-Mode: PREMO\r\nPREMO-Platform-Info: {}\r\nPREMO-Pad-Info: PSP-Pad\r\n\
-             PREMO-UserName: {}\r\nPREMO-Trans: capable\r\nConnection: close\r\n\r\n",
+             PREMO-UserName: {}\r\nPREMO-Trans: capable\r\n{wishes}Connection: close\r\n\r\n",
             base64(&paired.id),
             paired.platform().0,
             base64(name.as_bytes()),
@@ -371,9 +387,12 @@ impl Session {
         Ok(Pad { at: self.at, stream, head, sent: 0, events: 0, last: [0; 7], start })
     }
 
-    /// Asks for the best picture the PS3 makes: it offers 128 to 1024 kbit/s and starts with 512. Seen on a PS3
-    /// (2026-12-26): up to a quarter more for each picture of the menu. 480x272 is the largest size it offers.
+    /// Asks for the best small picture the PS3 makes: it offers 128 to 1024 kbit/s and starts with 512. Seen on a PS3
+    /// (2026-12-26): up to a quarter more for each picture of the menu. The large one has its rate already.
     pub async fn best_rate(&self) -> Result<()> {
+        if self.video_codec == LARGE {
+            return Ok(());
+        }
         let head = format!(
             "GET /sce/premo/session/ctrl HTTP/1.1\r\nHost: {}\r\n{AGENT}Mode: change-bitrate\r\n\
              Bitrate: {BEST_RATE}\r\nMax-Bitrate: {BEST_RATE}\r\nPREMO-Auth: {}\r\nSessionID: {}\r\n\
@@ -427,13 +446,15 @@ impl GoodBye {
 pub enum Packet {
     /// H.264 with start codes. `whole`: a picture that needs no other one before it.
     Video { clock: u32, whole: bool, data: Vec<u8> },
+    /// MPEG-4 part 2 (ISO/IEC 14496-2), one picture: the large ones, and from some old games.
+    Mpeg4 { clock: u32, whole: bool, data: Vec<u8> },
     /// AAC, one frame.
     Audio { clock: u32, data: Vec<u8> },
     /// Start decoding anew, with the next whole picture.
     Reset,
     /// The PS3 turns off.
     Off,
-    /// A kind this cannot play (MPEG-4 or ATRAC3 from some old games).
+    /// A kind this cannot play (ATRAC3 from some old games).
     Other(u8),
 }
 
@@ -497,15 +518,22 @@ fn is_whole(data: &[u8]) -> bool {
     data.windows(4).any(|w| w[..3] == [0, 0, 1] && matches!(w[3] & 31, 5 | 7))
 }
 
+/// The same for MPEG-4: a picture (0xB6) of the first kind.
+fn is_whole_mpeg4(data: &[u8]) -> bool {
+    data.windows(5).any(|w| w[..4] == [0, 0, 1, 0xB6] && w[4] >> 6 == 0)
+}
+
 fn open_packet(head: &[u8], mut data: Vec<u8>, keys: &Keys) -> Packet {
     let clock = u32::from_be_bytes(head[4..8].try_into().unwrap());
     match head[1] {
-        0xFF | 0xFE => {
+        kind @ (0xFF | 0xFE | 0xFA) => {
             // The notes disagree on the flag for encrypted ones; the data shows it by itself.
             if !has_start_code(&data) {
                 keys.decrypt(&mut data);
             }
-            if has_start_code(&data) {
+            if kind == 0xFA && has_start_code(&data) {
+                Packet::Mpeg4 { clock, whole: is_whole_mpeg4(&data), data }
+            } else if has_start_code(&data) {
                 Packet::Video { clock, whole: is_whole(&data), data }
             } else {
                 Packet::Reset
@@ -646,6 +674,10 @@ mod tests {
         searched: AtomicBool,
         videos: AtomicU32,
         rates: AtomicU32,
+        /// It has the large picture.
+        large: AtomicBool,
+        /// It wants nothing to do with a wish.
+        old: AtomicBool,
         ended: AtomicBool,
     }
 
@@ -710,9 +742,28 @@ mod tests {
                     // The first one is dropped.
                     "/sce/premo/session/video"
                         if proven && seen.videos.fetch_add(1, SeqCst) == 0 => {}
+                    "/sce/premo/session" if seen.old.load(SeqCst) && head.contains("M4HD") => {
+                        let no =
+                            "HTTP/1.1 403 Forbidden\r\nPREMO-Application-Reason: 80029820\r\n\r\n";
+                        s.write_all(no.as_bytes()).await.unwrap();
+                    }
                     "/sce/premo/session" if known => {
-                        let ok = format!("HTTP/1.1 200 OK\r\nSessionID: 0123\r\nPREMO-Nonce: {}\r\nPREMO-Exec-Mode: VSH\r\n\r\n", base64(&nonce));
+                        let wished = "PREMO-Video-Resolution: 864x480\r\n";
+                        assert!(seen.old.load(SeqCst) || head.contains(wished));
+                        let large = match seen.large.load(SeqCst) {
+                            true => format!("PREMO-Video-Codec: M4HD\r\n{wished}"),
+                            false => String::new(),
+                        };
+                        let ok = format!("HTTP/1.1 200 OK\r\nSessionID: 0123\r\nPREMO-Nonce: {}\r\nPREMO-Exec-Mode: VSH\r\n{large}\r\n", base64(&nonce));
                         s.write_all(ok.as_bytes()).await.unwrap();
+                    }
+                    "/sce/premo/session/video" if proven && seen.large.load(SeqCst) => {
+                        assert!(head.contains("PREMO-Video-Codec: M4HD\r\n"));
+                        let mut whole = [&[0, 0, 1, 0xB6, 0x10][..], &[9; 59]].concat();
+                        encrypt(&keys, &mut whole);
+                        s.write_all(b"HTTP/1.1 200 OK\r\n\r\n").await.unwrap();
+                        s.write_all(&packet(0xFA, 0, &whole)).await.unwrap();
+                        s.write_all(&packet(0xFA, 0, &[0, 0, 1, 0xB6, 0x50, 7])).await.unwrap();
                     }
                     "/sce/premo/session/video" if proven => {
                         let mut first = [&[0, 0, 0, 1, 0x67][..], &[9; 60]].concat();
@@ -799,6 +850,30 @@ mod tests {
         }
         s.end().await;
         assert!(seen.ended.load(SeqCst));
+    }
+
+    #[tokio::test]
+    async fn the_large_picture() {
+        let (at, seen) = start().await;
+        seen.large.store(true, SeqCst);
+        let s = Session::open(at, &PAIRED, "Mac").await.unwrap();
+        assert_eq!((s.video_codec.as_str(), s.resolution.as_str()), ("M4HD", "864x480"));
+        s.best_rate().await.unwrap();
+        assert_eq!(seen.rates.load(SeqCst), 0); // it would only make it worse
+        let mut video = s.video().await.unwrap();
+        let whole = [&[0, 0, 1, 0xB6, 0x10][..], &[9; 59]].concat();
+        let part = vec![0, 0, 1, 0xB6, 0x50, 7];
+        for (whole, data) in [(true, whole), (false, part)] {
+            assert_eq!(video.next().await.unwrap(), Packet::Mpeg4 { clock: 0x1000, whole, data });
+        }
+    }
+
+    #[tokio::test]
+    async fn without_wishes_when_they_are_refused() {
+        let (at, seen) = start().await;
+        seen.old.store(true, SeqCst);
+        let s = Session::open(at, &PAIRED, "Mac").await.unwrap();
+        assert_eq!((s.video_codec.as_str(), s.resolution.as_str()), ("AVC", "480x272"));
     }
 
     #[tokio::test]

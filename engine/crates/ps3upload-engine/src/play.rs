@@ -6,7 +6,8 @@
 //!
 //! The page sends seven bytes, a [`PadState`], whenever something changes. It gets text, `{"type": ...}`:
 //! `ready` once, then `reset` (the picture starts anew, also about every 20 s) or `error` (it is over); and binary: a kind (1
-//! picture, 2 a picture that needs no other before it, 3 sound), the PS3's clock (4 bytes), the data; or 4,
+//! picture, 2 a picture that needs no other before it, 3 sound; 5 and 6 are pictures as 1 and 2, but MPEG-4 instead of
+//! H.264: the large ones, for `mpeg4.ts`), the PS3's clock (4 bytes), the data; or 4,
 //! width and height of the menu's picture (2 bytes each; 0: a game has the screen), 0 or 1 (it has the even or
 //! the odd lines of it), how many points and lines of the screen there are for each of its own and which of them this one
 //! is (across, down), and these lines as a JPEG of half that height. `menu.ts` puts them together.
@@ -497,6 +498,9 @@ fn message(out: Out) -> Option<Message> {
     match out {
         Out::Packet(Packet::Video { clock, whole, data }) => {
             binary(1 + u8::from(whole), clock, data)
+        }
+        Out::Packet(Packet::Mpeg4 { clock, whole, data }) => {
+            binary(5 + u8::from(whole), clock, data)
         }
         Out::Packet(Packet::Audio { clock, data }) => binary(3, clock, data),
         Out::Menu(w, h, data) => binary(4, u32::from(w) << 16 | u32::from(h), data),

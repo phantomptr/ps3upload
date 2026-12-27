@@ -519,7 +519,7 @@
   "look_contrast": "Kontras",
   "look_colour": "Warna",
   "look_reset": "Atur ulang",
-  "play_edges": "Dalam Remote Play, PS3 mengirim paling besar 480 x 272 dan tidak menyertakan tepi luar gambar TV. Gambar menu menampilkan semuanya.",
+  "play_edges": "Di menu, Remote Play menampilkan seluruh layar pada 864 x 480. Dalam game, PS3 mungkin mengirim gambar yang lebih kecil dan memotong tepi luarnya. Saat tidak ada yang bergerak, gambar menu adalah yang paling tajam.",
   "game_folder_building_hint": "Anda bisa menutup jendela ini. Proses berlanjut selama PS3Upload berjalan.",
   "game_folder_build_stopped": "Dihentikan. Tidak ada yang disimpan.",
   "game_folder_replace": "Ganti",

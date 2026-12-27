@@ -519,7 +519,7 @@
   "look_contrast": "Độ tương phản",
   "look_colour": "Màu sắc",
   "look_reset": "Đặt lại",
-  "play_edges": "Khi chơi từ xa, PS3 gửi tối đa 480 x 272 và bỏ phần rìa ngoài của hình trên TV. Hình của menu có đầy đủ mọi thứ.",
+  "play_edges": "Trong menu, Remote Play hiện toàn bộ màn hình ở 864 x 480. Trong trò chơi, PS3 có thể gửi hình nhỏ hơn và bỏ phần rìa ngoài. Khi không có gì chuyển động, hình của menu là nét nhất.",
   "game_folder_building_hint": "Bạn có thể đóng cửa sổ này. Việc vẫn tiếp tục khi PS3Upload còn chạy.",
   "game_folder_build_stopped": "Đã dừng. Không có gì được lưu.",
   "game_folder_replace": "Thay thế",

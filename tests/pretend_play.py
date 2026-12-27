@@ -27,12 +27,39 @@ MASKS = {"key": bytes.fromhex("".join(re.findall(r"0x(..)", SOURCE.split("const 
 REST = [0, 0, 0, 128, 128, 128, 128]
 
 
+FILM = (ROOT / "client/src/fixtures/moving.m4v").read_bytes()
+
+
+class Large(RemotePlay):
+    """Gives the large picture to who asks for it, as a real PS3 did on 2026-12-27. The test bed does not know it yet."""
+
+    class Changed:
+        def __init__(self, s, change):
+            self.s, self.change = s, change
+
+        def sendall(self, data):
+            return self.s.sendall(self.change(bytes(data)))
+
+    def _session(self, s, head, who):
+        self.wish = (head.get("premo-video-codec-ability", "").split(",")[0], head.get("premo-video-resolution"))
+        if self.wish != ("M4HD", "864x480"):
+            return super()._session(s, head, who)
+        return super()._session(self.Changed(s, lambda b: b.replace(b"-Codec: AVC\r\nPREMO-Video-Resolution: 480x272", b"-Codec: M4HD\r\nPREMO-Video-Resolution: 864x480")), head, who)
+
+    def _stream(self, s, kind, now):
+        if kind == "video":  # another kind of packet; its number is after the length of the piece
+            s = self.Changed(s, lambda b: b.replace(b"\r\n\x80\xff", b"\r\n\x80\xfa", 1))
+        return super()._stream(s, kind, now)
+
+
 class Play(test_play.Whole):
     test_controller = test_picture = None  # those are in ps3/test
 
-    def play(self, devices=(ME,), **settings):
+    def play(self, devices=(ME,), console=RemotePlay, video=None, **settings):
         (self.root / "ps3/dev_flash2/etc/xRegistry.sys").write_bytes(settings_file(devices))
-        self.rp = RemotePlay(list(devices), self.helper + 3, masks=MASKS, **settings).start()
+        self.rp = console(list(devices), self.helper + 3, masks=MASKS, **settings)
+        self.rp.video = video or self.rp.video
+        self.rp.start()
         self.addCleanup(self.rp.stop)
         page = self.page(True)
         self.got, self.at = [], []
@@ -53,8 +80,22 @@ class Play(test_play.Whole):
             self.assertLess(time.monotonic(), end, (self.rp.log[-12:], [x for x in self.got if isinstance(x, dict)]))
             time.sleep(0.02)
 
-    def pictures(self):
-        return [x for x in self.got if isinstance(x, bytes) and x[0] in (1, 2)]
+    def pictures(self, kinds=(1, 2)):
+        return [x for x in self.got if isinstance(x, bytes) and x[0] in kinds]
+
+    def test_the_large_picture(self):
+        at = [m.start() for m in re.finditer(b"\0\0\1\xb6", FILM)]
+        film = [FILM[a:b] for a, b in zip([0, *at[1:]], [*at[1:], None])]
+        film = [p + bytes(-len(p) % 16) for p in film]  # as the PS3 fills them up
+        page = self.play(console=Large, video=film)
+        self.until(lambda: len(self.pictures((5, 6))) > 40)
+        got = self.pictures((5, 6))
+        self.assertEqual(self.rp.wish, ("M4HD", "864x480"))
+        self.assertEqual([x[5:] for x in got[:36]], film * 3)
+        self.assertEqual([x[0] for x in got[:12]], [6, *[5] * 8, 6, 5, 5])
+        self.assertEqual((self.pictures(), self.said("error")), ([], []))
+        self.assertFalse([x for x in self.rp.log if "bitrate" in x], self.rp.log)
+        page.close()
 
     def said(self, kind):
         return [x for x in self.got if isinstance(x, dict) and x["type"] == kind]

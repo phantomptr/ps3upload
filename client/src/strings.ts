@@ -547,7 +547,7 @@ export const en = {
   look_contrast: "Contrast",
   look_colour: "Colour",
   look_reset: "Reset",
-  play_edges: "In Remote Play the PS3 sends 480 x 272 at most, and leaves out the outer edge of the TV's picture. The menu's picture has all of it.",
+  play_edges: "In the menu, Remote Play shows the whole screen at 864 x 480. In a game the PS3 may send a smaller picture and leave out its outer edge. When nothing moves, the menu's picture is the sharpest.",
   game_folder_building_hint: "You can close this window. It goes on while PS3Upload runs.",
   game_folder_build_stopped: "Stopped. Nothing was saved.",
   game_folder_replace: "Replace it",

@@ -519,7 +519,7 @@
   "look_contrast": "對比",
   "look_colour": "色彩",
   "look_reset": "重設",
-  "play_edges": "使用遙控操作時，PS3 最多傳送 480 x 272，並且會去掉電視畫面的外緣。選單畫面則是完整的。",
+  "play_edges": "在選單中，Remote Play 以 864 x 480 顯示整個螢幕。在遊戲中，PS3 可能會傳送較小的畫面，並去掉最外側的邊緣。畫面靜止時，選單畫面最清晰。",
   "game_folder_building_hint": "可以關閉這個視窗。只要 PS3Upload 還在執行，製作就會繼續。",
   "game_folder_build_stopped": "已停止。沒有儲存任何東西。",
   "game_folder_replace": "取代它",

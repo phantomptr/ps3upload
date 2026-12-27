@@ -80,7 +80,7 @@
 **Play**
 
 - Controls the PS3 with a controller, the keyboard or the buttons on the screen
-- Opens the PS3's own Remote Play with one press, with picture and sound, and closes it again. For that you pair this
+- Opens the PS3's own Remote Play with one press, with picture (864 x 480, the whole screen) and sound, and closes it again. For that you pair this
   computer once on the Play page: it adds one device to the PS3's settings and restarts the PS3, after asking you. A PS3
   that never had a Remote Play device needs one PSP or PS Vita paired there first
 - Or shows the PS3's menu without Remote Play: slower, without sound, and not in games

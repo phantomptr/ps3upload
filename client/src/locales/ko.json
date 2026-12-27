@@ -519,7 +519,7 @@
   "look_contrast": "대비",
   "look_colour": "색상",
   "look_reset": "초기화",
-  "play_edges": "리모트 플레이에서 PS3는 최대 480 x 272로 보내고 TV 화면의 바깥 가장자리는 잘라 냅니다. 메뉴 화면에는 모두 나옵니다.",
+  "play_edges": "메뉴에서는 Remote Play가 화면 전체를 864 x 480으로 보여 줍니다. 게임에서는 PS3가 더 작은 화면을 보내고 바깥쪽 가장자리를 뺄 수 있습니다. 움직임이 없을 때는 메뉴 화면이 가장 선명합니다.",
   "game_folder_building_hint": "이 창은 닫아도 됩니다. PS3Upload가 실행 중이면 작업이 계속됩니다.",
   "game_folder_build_stopped": "중지했습니다. 저장된 것은 없습니다.",
   "game_folder_replace": "바꾸기",

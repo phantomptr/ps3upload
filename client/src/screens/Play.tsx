@@ -20,7 +20,7 @@ import { place } from "../format";
 import { notify } from "../notices";
 import { DrawnController, TouchController, useTouchScreen, useUpright } from "../Controller";
 import { KEYS, noTouch, padState, REST } from "../pad";
-import { type Look, PLAIN, savedLook, saveLook, type Size } from "../picture";
+import { isWide, type Look, PLAIN, savedLook, saveLook, type Size } from "../picture";
 import { Player, readMenu, readPacket } from "../stream";
 import { t } from "../strings";
 import { Button, Card, Confirm, Notice, Page, Spinner } from "../ui";
@@ -553,7 +553,7 @@ function Stage({
   const round =
     "grid size-10 shrink-0 place-items-center rounded-full bg-black/45 text-white backdrop-blur-md transition-colors hover:bg-black/70";
   // As wide as the page, unless it gets too high for the window. In the picture's own shape nothing is cut off.
-  const shape = playing && size.w !== 720 ? size.w / size.h : 16 / 9;
+  const shape = playing && !isWide(size) ? size.w / size.h : 16 / 9;
   return (
     <div
       ref={box}

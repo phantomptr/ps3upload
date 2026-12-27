@@ -174,10 +174,18 @@ as it was, or the saved original is written back over it (the file is never empt
   shows in the picture after about 0.1 s. Without a new session every 19 s its picture was damaged after about 30 s;
   the change takes up to 0.8 s. A connection to port 9293 that hangs up at once ends Remote Play there with error
   80010235: never only look whether that port is open. Games in Remote Play were not tried.
-- What the PS3 says about its Remote Play (2026-12-26, that PS3): sizes 320x240, 432x240, 480x272, so **480x272 is all there
-  is**; 128 to 1024 kbit/s, 512 to begin with; 30 pictures a second at most. `best_rate` asks for 1024 (`Mode:
+- **The large picture** (2026-12-27, that PS3): asked with `PREMO-Video-Codec-Ability: M4HD,...` and
+  `PREMO-Video-Resolution: 864x480` (`WISHES` in `premo.rs`), it sends MPEG-4 part 2 (packets of kind 0xFA) with 864x480, 30 a
+  second, a whole one every second, up to 2.5 Mbit/s (the menu takes about 1), and **all of the TV's picture**. It does not
+  offer that by itself. No browser plays this kind: `client/src/mpeg4.ts` decodes it, in a worker (`mpeg4.worker.ts`), 2 ms a
+  picture on an M1 Max. 720x480, which is what the PS3 draws, looks the same. Not tried in a game: there it may give H.264 or
+  a smaller size, which play too. While somebody plays, the TV's own picture in the video memory only says "Remote Play
+  in Progress"; the menu is drawn in the same place for a seventh of the time, so it cannot be read from there.
+- The damage after 20 to 45 s: of the whole pictures, the only encrypted ones, single bytes are wrong from then on (measured:
+  from 24 s on, in every one). A new session every 19 s stays necessary.
+- What the PS3 says about its small pictures (2026-12-26, that PS3): sizes 320x240, 432x240, 480x272; 128 to 1024 kbit/s, 512 to begin with; 30 pictures a second at most. `best_rate` asks for 1024 (`Mode:
   change-bitrate`, signed with a mark of its own; the first request is often dropped): up to a quarter more for each
-  picture of the menu. The picture is the middle 90 % of the TV's, in both directions: compare a picture of both.
+  picture of the menu. These are the middle 90 % of the TV's picture, in both directions.
 - PS3Upload opens **Network > Remote Play** itself (plugin: `REMOTE open|close|ask`): it tells the menu's
   explore_plugin to go to `seg_premo` and open it, only in a quiet menu, and closes it with Circle when it was the one
   that opened it. Seen on that PS3: open in 1.4 s, closed in 1.5 s, a picture 5 s after the press on **Remote
