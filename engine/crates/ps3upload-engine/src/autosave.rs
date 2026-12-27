@@ -32,7 +32,7 @@ pub struct Plan {
     /// Why the last look did not work.
     #[serde(default)]
     pub problem: Option<String>,
-    /// Per save on the PS3: when it was changed, as the PS3 says, and the name its backup got.
+    /// Per save on the PS3: its mark, and the name its backup got.
     #[serde(default)]
     pub known: HashMap<String, (String, String)>,
 }
@@ -67,7 +67,7 @@ impl AutoSave {
     /// Also when that state was not copied to its end: it goes on under the same name.
     fn remember(&self, console: &str, save: &Save, name: &str) {
         let mut plans = self.plans.lock().unwrap();
-        let now = (save.modified.clone(), name.to_string());
+        let now = (save.mark.clone(), name.to_string());
         if let Some(plan) = plans.get_mut(console).filter(|p| p.known.get(&save.path) != Some(&now))
         {
             plan.known.insert(save.path.clone(), now);
@@ -201,7 +201,10 @@ async fn back_up(
         let all = place(folder, console, &save);
         let name = plain(&save.name);
         let state = match plan.known.get(&save.path) {
-            Some((modified, state)) if *modified == save.modified => state.clone(),
+            // The same one, or it never came here: then it goes on under that name.
+            Some((mark, state)) if *mark == save.mark || !all.join(state).join(&name).exists() => {
+                state.clone()
+            }
             // Begun by an older PS3Upload, which named all of them by the PS3's time.
             None if all.join(state(&save)).is_dir() => state(&save),
             _ => new_state(&save, &states(&all), now_ms()),
@@ -294,6 +297,7 @@ mod tests {
             title: "A".into(),
             detail: None,
             modified: modified.into(),
+            mark: String::new(),
         };
         let now = 1_798_329_600_000; // 2026-12-27
         let there = |all: &[&str]| all.iter().map(|s| s.to_string()).collect::<Vec<_>>();

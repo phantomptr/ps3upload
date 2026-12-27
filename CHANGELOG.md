@@ -11,7 +11,7 @@ sending files and copying them back, copying and moving on the PS3, installing a
 fan target, starting with the PS3, seeing and controlling the menu, and Remote Play in the menu; with made-up ones also
 backing up a save and putting it back, and a disc image. **Not tried yet: PS3HEN, games in Remote Play, starting and
 closing games, a real game's save or disc image, copying a disc game's folder, copying from one drive of the PS3 to
-another, updates of games, the phone apps with a real PS3 (they ran in simulators),
+another, updates of games, Smart cooling, setting the clock, the phone apps with a real PS3 (they ran in simulators),
 and updating the app from inside itself on Windows and Linux. Please report what does not work there.**
 
 - Send files and folders to a jailbroken PS3 over the network, pause them and go on later, and copy files back.

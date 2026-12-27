@@ -1284,13 +1284,15 @@ class Installs(Helper):
 
         def back_up(content, when):
             (save / "PARAM.SFO").write_bytes(sfo(content))
-            os.utime(save, (when, when))
+            os.utime(save / "PARAM.SFO", (when, when))
+            os.utime(save, (1790000000, 1790000000))  # a game that writes into its save leaves the folder as it is
             self.ask("POST", at, {"folder": str(folder)})
             end = time.monotonic() + 20
             while (jobs := self.ask("GET", "/transfers")) and any(j["status"] not in ("done", "failed") for j in jobs):
                 self.assertLess(time.monotonic(), end, jobs)
                 time.sleep(0.05)
         back_up("first", 1790000000)
+        self.assertEqual([(j["status"], j["message"]) for j in self.ask("GET", "/transfers")], [("done", None)] * 2)
         back_up("second", 1104537600)  # 2005
         back_up("third", 1104537700)
         states = sorted(p.parent.parent for p in folder.rglob("PARAM.SFO"))

@@ -7,7 +7,7 @@
 #define TRYING "/dev_hdd0/tmp/ps3upload/trying"
 
 /* Seconds since the start, as this thread counts them. */
-static volatile u32 care_time;
+static volatile u32 care_time = 1;
 static u32 tried;
 /* The last start went wrong, and all of this was turned off. */
 static volatile s32 care_ended;
@@ -45,7 +45,7 @@ static void try_begin(void)
 	if (tried)
 		return;
 	write_small(TRYING, "1");
-	tried = care_time ? care_time : 1;
+	tried = care_time;
 }
 
 #include "helper_fan.h"
