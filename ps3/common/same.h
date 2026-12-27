@@ -12,6 +12,9 @@
 /* The app was opened again: the loader says once more that it is ready. */
 #define AGAIN "/dev_hdd0/tmp/ps3upload/again"
 
+/* Our helper, put here by PS3Upload when it has something to do without a computer: the loader starts it by itself. */
+#define KEPT "/dev_hdd0/tmp/ps3upload/helper.sprx"
+
 typedef struct { u64 size, time; } loader_file;
 
 static inline int loader_file_now(loader_file *f)

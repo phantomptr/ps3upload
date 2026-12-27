@@ -7,6 +7,7 @@ pub mod api;
 pub mod autosave;
 pub mod bridge;
 pub mod builds;
+pub mod care;
 pub mod copy;
 pub mod discs;
 pub mod games;
@@ -44,7 +45,8 @@ pub async fn serve(
     tokio::spawn(queue.clone().run());
     let autosave = autosave::AutoSave::open(state);
     tokio::spawn(autosave.clone().run(consoles.clone(), queue.clone()));
-    let router = api::router(consoles, queue, autosave, access, mcp::Mcp::open(state));
+    let care = care::Care::open(state);
+    let router = api::router(consoles, queue, autosave, care, access, mcp::Mcp::open(state));
     axum::serve(listener, router.into_make_service_with_connect_info::<std::net::SocketAddr>())
         .await
 }

@@ -19,6 +19,8 @@ Asked on 2026-12-24: PS4Upload, PS5Upload, NS2Upload, AVA1 and Console-TestBed.
 | A folder the PS3 could not read to its end must not count as all of it: `MLSD` answers `226 part` | `Listing::whole` |
 | A lost answer to the rename does not say whether it happened: look | `Part::complete` |
 | Treat a lost connection as normal; give up after a time without progress, at once only if the PS3 never answered | `PATIENCE`, `FIRST_TRIES` |
+| A PS3's clock may say 2005: what is newest is the order things came here, not the PS3's date | `new_state` in `autosave.rs` |
+| "How long ago" never comes from a clock that somebody may set | `ps3/common/steady.h` |
 | A refused install must not send the package again | test `a_refused_install_does_not_send_again` |
 | One missed answer does not make a console "off" | `Overview.tsx` |
 | Send nothing to a console that was told to restart or turn off | `Consoles::leave_alone` |

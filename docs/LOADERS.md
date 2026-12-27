@@ -252,8 +252,7 @@ signing it on the computer first.
   tested on the computer with a pretend XMB. **Seen on that PS3 (2026-12-27)**: PS3Upload.pkg over itself, in place after 2 s;
   the menu shows "Install completed." until somebody presses Circle. The engine does it always (not with
   `PS3UPLOAD_INSTALL_BY_ITSELF=0`), and falls back to the waiting task when the PS3 refuses. Not tried on PS3HEN.
-- **Fan** (`XFAN`): Cobra's PS3MAPI 0x2235 with 2 to 5 keeps 60, 65, 70 or 75 degrees, never under 33 % and at 97 %
-  from 80 degrees on; 1 gives the fan back to the PS3 (`fan_control.c`). HEN has nothing like it.
+- **Fan** (`XFAN`): see "Fan and clock".
 - **Picture of a running game**: webMAN's own screenshots stop at games too. What works there is the PS3's recorder
   (`rec_plugin`, up to 720p at 30, also as MJPEG). To try by hand: record to the drive and read the file while it
   grows. Reading video memory is slow by nature (about 16 MB/s is the published figure): the menu's picture can give 17
@@ -265,3 +264,66 @@ signing it on the computer first.
   (`/dev_hdd0/vsh/game_pkg`), not the loader.
 - **Pairing** has functions of its own in the PS3's menu (`savePremoPSPInformation`, xsetting 0xCE27E884). They would
   not clash with its own writes; the layout of what they take is not known.
+
+## Fan and clock (helper 0.0.15, loader 0.0.7; sources of 2026-12-27; only the fan targets were tried on a PS3)
+
+Sources: Cobra 8.5, `8.5/4.93/EVILNAT/PEX/SRC/stage2/fan_control.c` and `main.c` (github.com/xXEvilnatXx/Cobra-PS3 608ac4a),
+webMAN MOD `include/poll/fancontrol*.h`, `include/feat/clock.h`, `include/www/www_start.h`, RPCS3 `sys_time.cpp`, `sys_ss.cpp`,
+`cellRtc.cpp`, ps3-health `mod_clock.c` (github.com/lucasdaddiego/ps3-health).
+
+**What Cobra does with the fan** (8.4 and 8.5 are the same; 8.3 nearly):
+- PS3MAPI 0x2235 with 2, 3, 4, 5 starts a loop in the kernel for 60, 65, 70, 75 degrees. Every 3 s: warmer than that, 2 % faster;
+  3 degrees cooler, 1.5 % slower, never below 33 %; from 80 degrees on 97 % and three beeps. 1 gives the fan to the PS3. 0x33 to
+  0xFF sets a speed that stays, whatever happens: never offered.
+- The loop begins 5 s after the call and looks for the first time 5 s later. Until then the fan has 40 %, and it goes on from 50 %.
+  Another call within the 5 s is lost, or begins after "give it back": the helper waits 7 s between two (`FAN_SETTLES`).
+- No restart is needed between modes. System call 389 (who, 2, speed) ends the loop when it runs. Before it runs it only sets the
+  speed: so a hot PS3 gets 97 %, and one that needed more than 40 % keeps what it had, for those 10 seconds.
+- Turning the PS3 off gives the fan back. **Restarting does not**: whether the SYSCON then keeps the last speed is not known, so
+  the helper gives it back before its own restart. From the PS3's menu nobody does.
+- Cobra can also keep a mode in its own settings (`config.fan_speed`), and starts it with the PS3. We do not write those.
+- webMAN MOD's own fan control sets speeds with 389 from its thread, and leaves the last one when it stops. It touches nothing in
+  the first 15 s of a game; ours waits 20 s after a game began or ended.
+
+**Smart** (`ps3/common/fan.h`): the helper only chooses between the PS3 and Cobra's loop. It looks every 5 s at the warmest chip.
+
+| | Cobra has it from | keeps it below | back to the PS3 after 10 minutes at |
+|---|---|---|---|
+| Quiet | 72 | 70 | 64 |
+| Balanced | 68 | 65 | 60 |
+| Cool | 62 | 60 | 54 |
+
+"From" is two looks in a row, or 4 degrees less when it rose by 4 within 30 s. Needed again within half an hour: it stays with
+Cobra until the next choice or start. A minute too warm and not faster, or too cool and not slower: the loop does not run (another
+program set a speed); it is told again, three times at most, then the PS3 has the fan and the app says so. Nothing is looked at
+while nobody chose anything. `ps3/test/fan_sim.c` runs hours of it, also with the helper gone at any moment.
+
+**The clock**: it counts in UTC (145, 146); the PS3 shows it with its time zone and summer time added (144: two numbers of 32 bits,
+in minutes; `cellRtcGetCurrentClockLocalTime` does the same). The owner's was an hour behind, with a summer time that made up for
+it: his menu was right and our Health page was not. So what is compared, and set, is what the PS3 shows. Its time zone stays.
+- 146 was used on a real Super Slim with PS3HEN by ps3-health: it takes the time at once. **Not tried in the menu with ours.**
+- What else there is: the clock chip (119 reads it, nobody sets it), the difference between chip and clock, which the menu keeps in
+  its settings (`xsetting` 0x8B69F85A, `SaveDiffTime`), and a second clock for licences and trophies (866: 0x3002 reads, 0x3003 sets).
+  webMAN MOD and Evilnat's toolbox write the last two. We write neither: they are settings, or cannot be undone. So a PS3 that is
+  restarted probably goes by its old difference again: "Keep the PS3's clock right" is for that. Setting it once in the PS3's own
+  Settings also writes the difference.
+
+**A PS3 with an empty battery.** A CR2032 cell, in the CECH-2501A too, there under a metal shield (iFixit, guide 3237 and its
+comments). It feeds the clock chip while the PS3 has no power; in standby the PS3 does that itself (owners in forums). Games, saves,
+users and settings are on the drive and in the flash memory, how warm the fan lets it get is in the SYSCON's own EEPROM: none of that
+needs the battery. Wrong with a lost clock: dates of files, saves and trophies, and signing in to PSN.
+- After a power cut the PS3 asks for date and time **before its menu comes** (webMAN MOD presses a button there by itself until
+  `explore_plugin` is up, `www_start.h`). Our loader runs by then and waits for the menu; it presses nothing. Any date will do: one
+  before 2026-12-22 counts as lost. When the PS3 is turned off at that question, the loader takes it for a bad start and no longer
+  starts with the PS3.
+- With "Set the clock by itself after a power cut" (`XCLOCK auto on <minutes>`), a helper that finds a lost clock asks two time
+  servers (Google and Cloudflare, by their published numbers, UDP 123, one second each) and sets it when they agree: every 30 s,
+  later every 5 minutes, only in a quiet menu, on a thread of its own. The minutes are how far the PS3's time zone is off, so that
+  the menu shows the right time. A clock that is only a little wrong is left alone.
+- Off unless somebody chooses it: it was never tried on a PS3, it starts our helper together with the PS3, and it asks servers in
+  the internet.
+
+**Without a computer**: while the fan or the clock is to be looked after, the engine keeps the helper in
+`/dev_hdd0/tmp/ps3upload/helper.sprx`, and the loader starts it when the menu has been quiet for 8 s. For the first thing it does by
+itself after a start, the helper leaves `trying` there and takes it away 30 s later. Found at the next start, that one went wrong:
+everything of this is off, and the app says so. Choices: `fan.txt`, `clock.txt`.

@@ -11,7 +11,7 @@ sending files and copying them back, copying and moving on the PS3, installing a
 fan target, starting with the PS3, seeing and controlling the menu, and Remote Play in the menu; with made-up ones also
 backing up a save and putting it back, and a disc image. **Not tried yet: PS3HEN, games in Remote Play, starting and
 closing games, a real game's save or disc image, copying a disc game's folder, copying from one drive of the PS3 to
-another, updates of games, the phone apps with a real PS3 (they ran in simulators),
+another, updates of games, Smart cooling, setting the clock, the phone apps with a real PS3 (they ran in simulators),
 and updating the app from inside itself on Windows and Linux. Please report what does not work there.**
 
 - Send files and folders to a jailbroken PS3 over the network, pause them and go on later, and copy files back.
@@ -26,12 +26,13 @@ and updating the app from inside itself on Windows and Linux. Please report what
   title and picture, and says when one is still encrypted. Put one into the PS3's drive or take it out with one press.
 - Send `.zip` and `.7z` files: they are unpacked on your computer first, and what is in them is sent the right way.
 - Get a file from a link and send it on. Drives and network folders of your computer are one click away.
-- Health says whether the PS3 is too warm, too full, or has a wrong clock, and what to do.
+- Health says whether the PS3 is too warm, too full, has a wrong clock or an empty battery, with a button for what helps.
 - Look at the photos and videos on the PS3, and copy them to your computer.
 - Every game has a page of its own: pictures, version, size, saves and data. There you can also look for updates on Sony's
   server and install them.
 - See the games and saves on the PS3; back saves up and put them back. The save that was there is kept.
-- Backups of saves by themselves: PS3Upload looks now and then, copies the saves that changed, and keeps the newest 10 of each.
+- Backups of saves by themselves: PS3Upload looks now and then, copies the saves that changed, and keeps the newest 10 of
+  each, also when the PS3 lost its clock and says that it is 2005.
 - See what takes the room on the PS3, and clean up what is not needed any more.
 - Every file is checked as it arrives, and again on the PS3's drive if you ask. After a power cut or a broken connection
   a transfer goes on from the last part that is right.
@@ -39,7 +40,12 @@ and updating the app from inside itself on Windows and Linux. Please report what
   an original is deleted, the copy is compared with it. Select several files at once.
 - See how much room each game takes, and put the largest or newest first.
 - Browse the PS3's drives, see temperatures and free space, restart the PS3 or turn it off.
-- Let the fan keep the PS3 below 60, 65, 70 or 75 degrees (custom firmware with a recent Cobra).
+- Cooling: let the PS3 look after its fan itself, choose Smart (quiet while the PS3 is cool, faster as soon as it gets warm;
+  quiet, balanced or cool), or keep the PS3 below 60, 65, 70 or 75 degrees. Your choice stays after a restart. Needs custom
+  firmware with a recent Cobra. Smart was not tried on a real PS3 yet.
+- The PS3's clock: Health compares the time the PS3 shows with yours, also with another time zone. Set it with one press, or
+  let PS3Upload keep it right. A PS3 with an empty battery can ask the network for the time by itself after a power cut,
+  without a computer. Not tried on a real PS3 yet.
 - Control the PS3 from the computer and see its menu here.
 - Or play through the PS3's own Remote Play, with sound: pair this computer once on the Play page (the PS3 restarts),
   then one press opens Remote Play on the PS3, and Stop closes it. Volume, full screen and saving a picture are on the

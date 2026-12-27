@@ -35,7 +35,7 @@ SYS_MODULE_INFO(ps3upload_loader, 0, 0, 1);
 SYS_MODULE_START(loader_start);
 SYS_MODULE_STOP(loader_stop);
 
-#define VERSION "0.0.6"
+#define VERSION "0.0.7"
 #define PORT 9021
 #define NAME_PORT 9141
 #define DIR "/dev_hdd0/tmp/ps3upload"
@@ -45,6 +45,9 @@ SYS_MODULE_STOP(loader_stop);
 #define STARTING DIR "/starting"
 #ifndef GOOD_AFTER_MS /* the tests do not wait that long */
 #define GOOD_AFTER_MS 120000
+#endif
+#ifndef KEPT_AFTER_MS /* so long the menu has been quiet when the kept helper starts */
+#define KEPT_AFTER_MS 8000
 #endif
 /* There from the moment a bad start ended our starting with the PS3 until somebody was told. */
 #define TURNED_OFF DIR "/turned-off"
@@ -240,6 +243,42 @@ static void serve(vsh_plugin_thread *t, s32 client)
 	answer(client, text);
 }
 
+/* Starts the helper that is kept for a PS3 without a computer, as if it had just been sent. */
+static void start_kept(void)
+{
+	const char *why;
+	u64 got = 0, wrote = 0;
+	u32 need, have = 0;
+	s32 from, to, r;
+
+	if (cobra_find_plugin(PAYLOAD) || sysLv2FsOpen(KEPT, SYS_O_RDONLY, &from, 0, NULL, 0) != 0)
+		return; /* one runs already, or there is none */
+	r = sysLv2FsRead(from, buffer, sizeof(buffer), &got);
+	need = r == 0 ? length_of(buffer, got, &why) : 0;
+	if (!need || sysLv2FsOpen(PAYLOAD, SYS_O_WRONLY | SYS_O_CREAT | SYS_O_TRUNC, &to, 0666, NULL, 0) != 0) {
+		sysLv2FsClose(from);
+		return;
+	}
+	while (r == 0 && got > 0) {
+		r = sysLv2FsWrite(to, buffer, got, &wrote);
+		if (r != 0 || wrote != got) {
+			r = -1;
+			break;
+		}
+		have += got;
+		got = 0;
+		r = sysLv2FsRead(from, buffer, sizeof(buffer), &got);
+	}
+	sysLv2FsClose(from);
+	if (sysLv2FsClose(to) != 0 || r != 0 || have < need) {
+		sysLv2FsUnlink(PAYLOAD);
+		note("the kept helper is not whole");
+		return;
+	}
+	note("starting the kept helper");
+	note(cobra_load_into_free_slot(PAYLOAD, &r) ? "it runs" : "the PS3 did not start it");
+}
+
 /* Hangs up. What is still coming is read first: closing on it would reset the connection, and the
  * sender would lose the answer. */
 static void hang_up(vsh_plugin_thread *t, s32 client)
@@ -352,7 +391,8 @@ static void serve_all(vsh_plugin_thread *t)
 {
 	s32 ports[2] = { -1, -1 };
 	sysFSStat st;
-	int told = 0, i;
+	int told = 0, kept = 0, i;
+	u32 quiet = 0;
 
 	/* Started by our app, the XMB is not back yet; at boot it is still coming up. */
 	for (i = 0; i < 120 && !xmb_is_up(); i++)
@@ -390,6 +430,14 @@ static void serve_all(vsh_plugin_thread *t)
 				      : "PS3Upload is ready. Connect from your computer.");
 			sysLv2FsUnlink(TURNED_OFF);
 			told = 1;
+		}
+		/* Once, when the menu has been quiet for a while. */
+		if (told && !kept) {
+			quiet = menu_is_calm() ? quiet + STEP_MS : 0;
+			if (quiet >= KEPT_AFTER_MS) {
+				kept = 1;
+				start_kept();
+			}
 		}
 		which = next_client(t, ports, &client, &from);
 		lasted(STEP_MS);

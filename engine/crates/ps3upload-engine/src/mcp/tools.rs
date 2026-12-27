@@ -9,6 +9,7 @@ use super::routes::{
     Does::{self, *},
     Field,
     Kind::*,
+    CLOCK_FIELDS,
 };
 
 /// What a tool leads to.
@@ -370,9 +371,13 @@ pub const TOOLS: &[Tool] = &[
         takes: &[CONSOLE, need("text", Text, "At most 150 characters")],
         run: |a| post(a.at("/notify"), json!({ "message": a.text("text") })) },
     Tool { group: "console", name: "fan", title: "Set the fan", does: Changes,
-        about: "How warm the PS3's chips may get before the fan turns faster. Lower is cooler and louder. Needs custom firmware with a recent Cobra.",
-        takes: &[CONSOLE, may("degrees", Of(&[60, 65, 70, 75]), "The target. Left out: the PS3 decides by itself again")],
-        run: |a| post(a.at("/fan"), json!({ "target": a.any("degrees") })) },
+        about: "Who looks after the PS3's fan. auto: the PS3 itself, quiet but warmer. quiet, balanced or cool: smart, about 70, 65 or 60 °C, the usual choice when it gets too warm. 60, 65, 70 or 75: always kept below that many degrees. Lower is louder. Needs custom firmware with a recent Cobra. Holds after a restart; `fan` in console_status says how it is.",
+        takes: &[CONSOLE, need("choice", One(&crate::care::FAN_CHOICES), "Who or how warm")],
+        run: |a| post(a.at("/fan"), a.body(&["choice"])) },
+    Tool { group: "console", name: "clock", title: "Set the clock", does: Changes,
+        about: "Sets the PS3's clock to the user's time, and says who looks after it: `keep` while PS3Upload runs here, `itself` for a PS3 with an empty battery that loses the time at every power cut. `clock` in console_status says how it is.",
+        takes: &[CONSOLE, CLOCK_FIELDS[0], CLOCK_FIELDS[1], CLOCK_FIELDS[2], CLOCK_FIELDS[3]],
+        run: |a| post(a.at("/clock"), a.body(&["set", "keep", "itself", "zone"])) },
     Tool { group: "console", name: "power", title: "Restart or turn off", does: Loses,
         about: "Restarts the PS3 or turns it off. What is open on it is closed without saving: ask the user first. PS3Upload cannot turn a PS3 on. After a restart wait a minute, and the user may have to open PS3Upload there again.",
         takes: &[CONSOLE, need("action", One(&["restart", "shutdown"]), "What to do")],

@@ -88,11 +88,11 @@
 
 **The console**
 
-- Health: whether it is too warm, full, or its clock is wrong, and what to do about it
+- Health: whether it is too warm, full, or its clock is wrong, with a button for what helps
 - Shows the photos and videos on the PS3, and copies them to your computer
 - Shows what takes the room on the PS3, and cleans up: sent packages, unfinished files, installs nobody finished
-- Shows temperatures, fan and free space; can keep the PS3 below a temperature (custom firmware with a recent Cobra);
-  shows a message on the TV; restarts the PS3 or turns it off
+- Shows temperatures, fan and free space; can keep the PS3 cool, by itself or below a temperature (custom
+  firmware with a recent Cobra); sets its clock; shows a message on the TV; restarts the PS3 or turns it off
 - Can start with the PS3, and turns that off by itself when a start goes wrong
 - Runs a plugin (.sprx) of yours on the PS3
 

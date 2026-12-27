@@ -38,6 +38,9 @@ pub struct Save {
     pub title: String,
     pub detail: Option<String>,
     pub modified: String,
+    /// Another one whenever a file of it changed, also when the PS3's clock was reset and says that it is older.
+    #[serde(skip)]
+    pub mark: String,
 }
 
 /// A whole file that should be small; `None` when it is not there or not small.
@@ -171,6 +174,11 @@ pub async fn saves(ftp: &mut Ftp) -> Result<(Vec<String>, Vec<Save>), FtpError> 
             let sfo = small(ftp, &paths::join(&path, "PARAM.SFO"), SFO).await?.unwrap_or_default();
             // A game that writes into a file of its save does not change the folder's own date.
             let files = ftp.list(&path).await?.map(|l| l.entries).unwrap_or_default();
+            let mut all: Vec<_> =
+                files.iter().map(|e| format!("{} {} {}\n", e.name, e.size, e.modified)).collect();
+            all.push(entry.modified.clone());
+            all.sort();
+            let mark = twox_hash::XxHash64::oneshot(0, all.concat().as_bytes());
             let newest = files.into_iter().map(|e| e.modified).max().unwrap_or_default();
             saves.push(Save {
                 title: line(&sfo, "TITLE").unwrap_or_else(|| entry.name.clone()),
@@ -178,6 +186,7 @@ pub async fn saves(ftp: &mut Ftp) -> Result<(Vec<String>, Vec<Save>), FtpError> 
                 user: user.clone(),
                 name: entry.name,
                 modified: entry.modified.max(newest),
+                mark: format!("{mark:016x}"),
                 path,
             });
         }

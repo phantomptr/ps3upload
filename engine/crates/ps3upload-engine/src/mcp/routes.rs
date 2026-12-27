@@ -11,6 +11,8 @@ pub enum Kind {
     Text,
     Flag,
     Number(u64, u64),
+    /// Also below zero.
+    Whole(i64, i64),
     One(&'static [&'static str]),
     /// One of these numbers.
     Of(&'static [u64]),
@@ -26,6 +28,7 @@ impl Kind {
             Flag => json!({ "type": "boolean" }),
             Number(from, u64::MAX) => json!({ "type": "integer", "minimum": from }),
             Number(from, to) => json!({ "type": "integer", "minimum": from, "maximum": to }),
+            Whole(from, to) => json!({ "type": "integer", "minimum": from, "maximum": to }),
             One(words) => json!({ "type": "string", "enum": words }),
             Of(numbers) => json!({ "type": "integer", "enum": numbers }),
             Texts => json!({ "type": "array", "items": { "type": "string" } }),
@@ -40,6 +43,10 @@ impl Kind {
             Flag => (value.is_boolean(), "true or false".into()),
             Number(from, to) => (
                 value.as_u64().is_some_and(|n| (from..=to).contains(&n)),
+                format!("a number from {from} to {to}"),
+            ),
+            Whole(from, to) => (
+                value.as_i64().is_some_and(|n| (from..=to).contains(&n)),
                 format!("a number from {from} to {to}"),
             ),
             One(words) => (
@@ -150,6 +157,26 @@ impl Route {
     }
 }
 
+/// The engine cannot know it: it may run on a server.
+const ZONE: Field = may(
+    "zone",
+    Whole(-840, 840),
+    "How many minutes the time where the person is, is ahead of UTC. As told before when left out",
+);
+pub const CLOCK_FIELDS: &[Field] = &[
+    may("set", Flag, "Set it now. Only in the PS3's menu"),
+    may(
+        "keep",
+        Flag,
+        "Set it whenever it is more than a minute off while PS3Upload looks and no game runs",
+    ),
+    may(
+        "itself",
+        Flag,
+        "The PS3 asks public time servers by itself when it lost the time, also without a computer",
+    ),
+    ZONE,
+];
 const CONSOLE_FIELDS: &[Field] = &[
     may("host", Text, "Its address, like 192.168.1.50. Needed for a new one"),
     may("name", Text, "A name for it"),
@@ -180,7 +207,8 @@ pub const ROUTES: &[Route] = &[
     route("POST", "/consoles", Changes, "Puts a PS3 on the list.", "The PS3, with its id").takes(CONSOLE_FIELDS),
     route("PATCH", "/consoles/{id}", Changes, "Changes a PS3 on the list. What is left out stays.", "The PS3").takes(CONSOLE_FIELDS),
     route("DELETE", "/consoles/{id}", Loses, "Takes a PS3 off the list. Nothing changes on the PS3.", NONE),
-    route("GET", "/consoles/{id}/status", Reads, "Whether the PS3 answers, its temperatures, drives, and what runs.", "helper, webman, sensors (cpu_c, rsx_c, fan_percent, fan_taken), volumes (path, free), can_install, starts_with_ps3, running (state, id, title), disc, clock"),
+    route("GET", "/consoles/{id}/status", Reads, "Whether the PS3 answers, its temperatures, drives, and what runs.", "helper, webman, sensors (cpu_c, rsx_c, fan_percent, fan_taken), volumes (path, free), can_install, starts_with_ps3, running (state, id, title), disc, fan (choice, holder, keep, trouble), clock (state, minutes, shown, world, zone, itself, mended, keep, ended)")
+        .asks(&[ZONE]),
     // Files on the PS3
     route("GET", "/consoles/{id}/files", Reads, "What is in a folder on the PS3.", "path, entries (name, dir, size, modified, can_change), can_add")
         .asks(&[may("path", Text, "The folder, like /dev_hdd0/packages. The drives when left out")]),
@@ -228,8 +256,12 @@ pub const ROUTES: &[Route] = &[
     route("POST", "/consoles/{id}/notify", Changes, "Shows a message on the TV.", NONE).takes(&[need("message", Text, "At most 150 characters")]),
     route("POST", "/consoles/{id}/power", Loses, "Restarts the PS3 or turns it off. What is open is closed without saving.", NONE)
         .takes(&[need("action", One(&["restart", "shutdown"]), "What to do")]),
-    route("POST", "/consoles/{id}/fan", Changes, "How warm the chips may get before the fan turns faster.", "target")
-        .takes(&[may("target", Of(&[60, 65, 70, 75]), "Degrees. Left out: the PS3 decides by itself")]),
+    route("POST", "/consoles/{id}/fan", Changes, "Who looks after the fan: the PS3, a smart mode, or a number of degrees it is kept below. The PS3 remembers it. Takes up to 10 seconds.", "fan (choice, holder, keep, trouble), saved")
+        .takes(&[may("choice", One(&crate::care::FAN_CHOICES), "auto: the PS3 decides. quiet, balanced, cool: smart, about 70, 65 and 60 degrees. Or degrees. auto when left out"), may("target", Of(&[60, 65, 70, 75]), "Degrees, in place of choice")]),
+    route("GET", "/consoles/{id}/clock", Reads, "What the PS3's clock, its clock chip and its time zone say, word for word.", "clock, network, now")
+        .asks(&[may("network", Flag, "Also what two public time servers say, asked by the PS3")]),
+    route("POST", "/consoles/{id}/clock", Changes, "Sets the PS3's clock, so that it shows the time of a time zone, or says who looks after it.", NONE)
+        .takes(CLOCK_FIELDS),
     route("POST", "/consoles/{id}/boot", Changes, "Whether PS3Upload starts with the PS3.", "on").takes(&[need("on", Flag, "Yes or no")]),
     route("POST", "/consoles/{id}/install", Loses, "Installs a package that is on the PS3. Only through webMAN MOD, without PS3Upload on the PS3.", NONE)
         .takes(&[need("path", Text, "The .pkg on the PS3")]),

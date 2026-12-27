@@ -18,7 +18,9 @@ const status = (cpu_c = 60) => ({
   helper: "9.9.9", webman: null, firmware: "4.93", game: null, uptime: null, runtime: null,
   sensors: { cpu_c, rsx_c: cpu_c, fan_percent: 30, fan_taken: false },
   volumes: [{ path: "/dev_hdd0", free: 5e10 }, { path: "/dev_usb000", free: 1e10 }],
-  web_commands: true, can_install: true, starts_with_ps3: false, running: { state: "menu", id: null, title: null }, disc: null, clock: 0,
+  web_commands: true, can_install: true, starts_with_ps3: false, running: { state: "menu", id: null, title: null }, disc: null,
+  fan: { choice: "auto", holder: "ps3", keep: null, trouble: false },
+  clock: { state: "right", minutes: 0, shown: 0, world: 0, zone: 0, itself: false, mended: false, keep: false, ended: false },
 });
 const NO = (why = "The PS3 did not answer in time", code = 502) => ({ code, json: { error: why } });
 

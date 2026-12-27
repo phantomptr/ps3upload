@@ -36,7 +36,7 @@ class Loader(unittest.TestCase):
     def setUpClass(cls):
         cls.dir = tempfile.TemporaryDirectory()
         cls.exe = f"{cls.dir.name}/loader"
-        subprocess.run([os.environ.get("CC", "cc"), "-g", "-Wall", "-Wextra", "-Werror", "-DGOOD_AFTER_MS=1500", "-fsanitize=address,undefined", f"-I{HERE}/shim",
+        subprocess.run([os.environ.get("CC", "cc"), "-g", "-Wall", "-Wextra", "-Werror", "-DGOOD_AFTER_MS=1500", "-DKEPT_AFTER_MS=500", "-fsanitize=address,undefined", f"-I{HERE}/shim",
                         f"-I{HERE}/../common", str(HERE / "../loader/source/main.c"), str(HERE / "loader_host.c"), "-o", cls.exe, "-lpthread"], check=True)
 
     @classmethod
@@ -119,7 +119,7 @@ class Loader(unittest.TestCase):
     def test_says_who_it_is(self):
         self.start()
         with socket.create_connection(("127.0.0.1", self.name_port), timeout=10) as s:
-            self.assertEqual(s.recv(100), b"PS3Upload loader 0.0.6\n")
+            self.assertEqual(s.recv(100), b"PS3Upload loader 0.0.7\n")
         self.assertFalse(self.payload().exists())
 
     def test_one_that_hangs_up_turns_nobody_away(self):
@@ -128,7 +128,7 @@ class Loader(unittest.TestCase):
             cut_off(self.name_port)
             time.sleep(0.15)
             with socket.create_connection(("127.0.0.1", self.name_port), timeout=10) as s:
-                self.assertEqual(s.recv(100), b"PS3Upload loader 0.0.6\n")
+                self.assertEqual(s.recv(100), b"PS3Upload loader 0.0.7\n")
 
     OURS = "/dev_hdd0/game/PSUP00001/USRDIR/loader.sprx"
 
@@ -235,6 +235,36 @@ class Loader(unittest.TestCase):
         log = (self.hdd / "tmp/ps3upload/loader.log").read_text()
         for line in ("started", "waiting on port", "starting a plugin", "OK slot 6"):
             self.assertIn(line, log)
+
+
+    def kept(self, data, *taken):
+        self.start(*taken, prepare=lambda hdd: (hdd / "tmp/ps3upload/helper.sprx").write_bytes(data))
+        end = time.monotonic() + 3
+        log = self.hdd / "tmp/ps3upload/loader.log"
+        while "kept helper" not in log.read_text() and time.monotonic() < end:
+            time.sleep(0.05)
+        time.sleep(0.2)
+        return log.read_text().splitlines()
+
+    def test_starts_the_helper_that_is_kept(self):
+        data = sprx(50000)
+        self.assertEqual(self.kept(data)[-2:], ["starting the kept helper", "it runs"])
+        self.assertEqual((self.hdd / "tmp/ps3upload/payload.sprx").read_bytes(), data)
+        # A newer one from the computer takes its place, as always.
+        new = sprx(30000)
+        self.assertEqual(self.send(new), "OK slot 6\n")
+        self.assertIn("stopped the plugin sent before", (self.hdd / "tmp/ps3upload/loader.log").read_text())
+        self.assertEqual((self.hdd / "tmp/ps3upload/payload.sprx").read_bytes(), new)
+
+    def test_a_kept_helper_that_is_not_whole_is_not_started(self):
+        self.assertEqual(self.kept(sprx(50000)[:40000])[-1:], ["the kept helper is not whole"])
+        self.assertFalse((self.hdd / "tmp/ps3upload/payload.sprx").exists())
+
+    def test_one_that_was_sent_is_left_alone(self):
+        self.start(prepare=lambda hdd: (hdd / "tmp/ps3upload/helper.sprx").write_bytes(sprx(50000)))
+        self.assertEqual(self.send(sprx(20000)), "OK slot 6\n")
+        time.sleep(1.5)
+        self.assertNotIn("kept", (self.hdd / "tmp/ps3upload/loader.log").read_text())
 
 
 if __name__ == "__main__":

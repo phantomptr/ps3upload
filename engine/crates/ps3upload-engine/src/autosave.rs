@@ -32,6 +32,9 @@ pub struct Plan {
     /// Why the last look did not work.
     #[serde(default)]
     pub problem: Option<String>,
+    /// Per save on the PS3: its mark, and the name its backup got.
+    #[serde(default)]
+    pub known: HashMap<String, (String, String)>,
 }
 
 pub struct AutoSave {
@@ -54,10 +57,22 @@ impl AutoSave {
     pub fn set(&self, console: &str, folder: Option<PathBuf>) -> std::io::Result<()> {
         let mut plans = self.plans.lock().unwrap();
         match folder {
+            Some(folder) if plans.get(console).is_some_and(|p| p.folder == folder) => None,
             Some(folder) => plans.insert(console.into(), Plan { folder, ..Plan::default() }),
             None => plans.remove(console),
         };
         store::save(&self.path, &*plans, true)
+    }
+
+    /// Also when that state was not copied to its end: it goes on under the same name.
+    fn remember(&self, console: &str, save: &Save, name: &str) {
+        let mut plans = self.plans.lock().unwrap();
+        let now = (save.mark.clone(), name.to_string());
+        if let Some(plan) = plans.get_mut(console).filter(|p| p.known.get(&save.path) != Some(&now))
+        {
+            plan.known.insert(save.path.clone(), now);
+            let _ = store::save(&self.path, &*plans, false);
+        }
     }
 
     fn note(&self, console: &str, result: &Result<usize, String>) {
@@ -85,7 +100,7 @@ impl AutoSave {
     /// Copies the saves that changed. How many there are.
     pub async fn look(&self, console: &Console, queue: &Queue) -> Result<usize, String> {
         let Some(plan) = self.get(&console.id) else { return Ok(0) };
-        let result = back_up(console, queue, &plan.folder).await;
+        let result = back_up(self, console, queue, &plan).await;
         self.note(&console.id, &result);
         if let Ok(count @ 1..) = result {
             log::note(&format!("Backs up {count} saves that changed"));
@@ -122,7 +137,49 @@ fn state(save: &Save) -> String {
     }
 }
 
-async fn back_up(console: &Console, queue: &Queue, folder: &Path) -> Result<usize, String> {
+/// The states that are there, by name.
+fn states(all: &Path) -> Vec<String> {
+    let is_ours = |n: &str| {
+        n.len() == 15
+            && n.bytes()
+                .enumerate()
+                .all(|(i, b)| if i == 8 { b == b'-' } else { b.is_ascii_digit() })
+    };
+    let Ok(entries) = std::fs::read_dir(all) else { return Vec::new() };
+    let names = entries.flatten().filter_map(|e| e.file_name().into_string().ok());
+    let mut names: Vec<_> = names.filter(|n| is_ours(n)).collect();
+    names.sort();
+    names
+}
+
+/// The name of a new state. It must come after all others, because the first ones go away: the PS3's own time is taken
+/// only when it does. One whose clock was reset says 2005, and would lose what was saved today.
+fn new_state(save: &Save, there: &[String], now: u64) -> String {
+    let own = state(save);
+    // `2026-12-24 20:15:30.123`
+    let digits =
+        |ms| log::time(ms).chars().filter(char::is_ascii_digit).take(14).collect::<String>();
+    let name = |digits: &str| format!("{}-{}", &digits[..8], &digits[8..]);
+    let last = there.last().map_or("", String::as_str);
+    let day = 24 * 3600 * 1000;
+    if own.len() == 15 && own.as_str() > last && own < name(&digits(now + 2 * day)) {
+        return own;
+    }
+    let now = name(&digits(now));
+    if now.as_str() > last {
+        return now;
+    }
+    let last: u64 = last.replace('-', "").parse().unwrap_or(0);
+    name(&format!("{:014}", last + 1))
+}
+
+async fn back_up(
+    auto: &AutoSave,
+    console: &Console,
+    queue: &Queue,
+    plan: &Plan,
+) -> Result<usize, String> {
+    let folder = plan.folder.as_path();
     if !folder.is_dir() {
         return Err(format!("This folder is gone: {}", folder.display()));
     }
@@ -142,7 +199,18 @@ async fn back_up(console: &Console, queue: &Queue, folder: &Path) -> Result<usiz
     let known = queue.views();
     for save in saves {
         let all = place(folder, console, &save);
-        let dest = all.join(state(&save)).join(plain(&save.name));
+        let name = plain(&save.name);
+        let state = match plan.known.get(&save.path) {
+            // The same one, or it never came here: then it goes on under that name.
+            Some((mark, state)) if *mark == save.mark || !all.join(state).join(&name).exists() => {
+                state.clone()
+            }
+            // Begun by an older PS3Upload, which named all of them by the PS3's time.
+            None if all.join(state(&save)).is_dir() => state(&save),
+            _ => new_state(&save, &states(&all), now_ms()),
+        };
+        auto.remember(&console.id, &save, &state);
+        let dest = all.join(state).join(&name);
         let name = dest.to_string_lossy().into_owned();
         if dest.exists() {
             continue;
@@ -166,19 +234,8 @@ async fn back_up(console: &Console, queue: &Queue, folder: &Path) -> Result<usiz
 
 /// Keeps the newest states. Only folders that look exactly like ours go, and none that is not complete.
 fn forget_old(all: &Path, name: &str) {
-    let is_ours = |n: &str| {
-        n.len() == 15
-            && n.bytes()
-                .enumerate()
-                .all(|(i, b)| if i == 8 { b == b'-' } else { b.is_ascii_digit() })
-    };
-    let Ok(entries) = std::fs::read_dir(all) else { return };
-    let mut states: Vec<String> = entries
-        .flatten()
-        .filter_map(|e| e.file_name().into_string().ok())
-        .filter(|n| is_ours(n) && all.join(n).join(name).join("PARAM.SFO").is_file())
-        .collect();
-    states.sort();
+    let whole = |n: &String| all.join(n).join(name).join("PARAM.SFO").is_file();
+    let states: Vec<String> = states(all).into_iter().filter(whole).collect();
     // The one that is being copied now comes on top.
     let too_many = (states.len() + 1).saturating_sub(KEEP);
     for old in &states[..too_many] {
@@ -229,6 +286,31 @@ mod tests {
             !state("20261210-120000").exists()
                 && dir.path().join("20261210-120000/note.txt").exists()
         );
+    }
+
+    #[test]
+    fn a_clock_that_was_reset_loses_nothing() {
+        let save = |modified: &str| Save {
+            path: "/dev_hdd0/home/00000001/savedata/A".into(),
+            user: "00000001".into(),
+            name: "A".into(),
+            title: "A".into(),
+            detail: None,
+            modified: modified.into(),
+            mark: String::new(),
+        };
+        let now = 1_798_329_600_000; // 2026-12-27
+        let there = |all: &[&str]| all.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let name = |modified: &str, all: &[&str]| new_state(&save(modified), &there(all), now);
+        assert_eq!(name("20121105101500", &[]), "20121105-101500");
+        assert_eq!(name("20261226101500", &["20261226-101400"]), "20261226-101500");
+        // The PS3 says 2005: it is newer than what is there all the same.
+        assert_eq!(name("20050101000300", &["20261226-101500"]), "20261227-000000");
+        assert_eq!(name("20050101000300", &["20261227-000000"]), "20261227-000001");
+        // One from the future, and the ones after it.
+        assert_eq!(name("20380101000000", &["20261226-101500"]), "20261227-000000");
+        assert_eq!(name("20261226101500", &["20380101-000000"]), "20380101-000001");
+        assert_eq!(name("", &["20261226-101500"]), "20261227-000000");
     }
 
     #[test]

@@ -376,13 +376,22 @@ async fn health(api: &Router, console: &str) -> Result<Value, String> {
             _ => add("good", format!("{gb:.0} GB free on the internal drive")),
         }
     }
-    if let Some(ahead) = status["clock"].as_i64() {
-        let minutes = (ahead.abs() + 30) / 60;
-        if minutes > 5 {
-            add("warn", format!("The PS3's clock is {minutes} minutes off: saves get wrong times. The user sets it on the PS3 under Settings, Date and Time"));
-        } else {
-            add("good", "The PS3's clock is right".into());
-        }
+    let clock = &status["clock"];
+    let minutes = clock["minutes"].as_i64().unwrap_or_default();
+    let battery = "Its battery is probably empty: a CR2032 cell inside. The time stays while the PS3 is plugged in";
+    match clock["state"].as_str() {
+        Some("lost") => add("warn", format!("The PS3 lost the time. {battery}. `clock` with set and itself sets it and looks after it")),
+        Some("off") => add(if minutes > 5 { "warn" } else { "tip" }, format!("The PS3's clock is {minutes} minutes off: saves get wrong times. `clock` sets it")),
+        Some("zone") => add("tip", format!("The PS3 shows the right time, but its time zone or summer time is {minutes} minutes from the user's, so its files get wrong times. The user sets that on the PS3 under Settings, Date and Time; then `clock` sets the time")),
+        Some("elsewhere") => add("tip", format!("The PS3 shows the time of another time zone, {minutes} minutes from the user's. If it is not there, the user sets the time zone on the PS3 under Settings, Date and Time")),
+        Some("right") => add("good", "The PS3's clock is right".into()),
+        _ => {}
+    }
+    if clock["mended"] == true {
+        add("tip", format!("The PS3 had lost the time and set it again by itself. {battery}"));
+    }
+    if clock["ended"] == true {
+        add("warn", "The PS3 froze or lost power right after its fan or clock was set by itself, so that is off now".into());
     }
     if let Some(helper) = status["helper"].as_str() {
         add("good", format!("PS3Upload {helper} is open on the PS3"));

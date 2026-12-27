@@ -186,11 +186,6 @@ pub fn parse_helper_info(text: &str) -> Sensors {
     }
 }
 
-/// The PS3's clock, in seconds since 1970; its helper says it since 0.0.12.
-pub fn parse_helper_time(text: &str) -> Option<i64> {
-    text.split(' ').find_map(|f| f.strip_prefix("time=")?.trim().parse().ok()).filter(|t| *t > 0)
-}
-
 /// Reads `CPU: 52°C  RSX: 55°C  FAN: 40%`, and the shorter `CPU: 52C | RSX: 55C` that ends an FTP
 /// listing.
 pub fn parse_sensors(text: &str) -> Sensors {
@@ -228,8 +223,6 @@ mod tests {
         assert_eq!((s.cpu_c, s.rsx_c, s.fan_percent, s.fan_taken), (Some(61), None, None, None));
         assert_eq!(parse_helper_info("fan=38 mode=0 policy=2").fan_taken, Some(true));
         assert_eq!(parse_helper_info("fan=38 mode=0 policy=1").fan_taken, Some(false));
-        assert_eq!(parse_helper_time("cpu=61 policy=1 time=1798000000\r"), Some(1_798_000_000));
-        assert_eq!(parse_helper_time("cpu=61 policy=1"), None);
     }
 
     #[test]

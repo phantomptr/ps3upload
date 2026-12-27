@@ -51,6 +51,8 @@ want PS3Upload to rely on them.
   Sony's root. Archives and links: `unpack.rs`, `http.rs`. Backups of saves by themselves: `autosave.rs`. Tidying up: `games.rs`, `Storage.tsx`. Health: `Health.tsx`.
 - AI assistants and the API: `docs/MCP.md`. A new address in `api::router` also goes into `mcp/routes.rs` (a test compares them),
   and what the app can do gets a tool in `mcp/tools.rs`. The page: `client/src/mcp.ts`, `screens/Mcp.tsx`.
+- Fan and clock: `ps3/common/fan.h` (who should have it, tested by `ps3/test/fan_sim.c`), `ps3/helper/source/helper_*.h`, `care.rs`,
+  `Care.tsx`; read "Fan and clock" in `docs/LOADERS.md` first. Never set a fan speed that stays.
 - Game folders: `ps3upload-core/src/disc.rs`, `engine/.../builds.rs`, `docs/GAME_FOLDERS.md`.
 - `scripts/auto.py`: `check` runs every test side by side (say what failed from `output/auto/`), `mac` builds and installs the Mac app
   while it is closed, `ps3` tries the real PS3 with nobody there (own files only, no game, no restart; refuses while it is busy or

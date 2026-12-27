@@ -19,10 +19,7 @@ static struct { u64 since, seen; u32 asked, process; char id[16], title[64]; } r
 
 static u64 seconds(void)
 {
-	u64 s = 0, ns = 0;
-
-	sysGetCurrentTime(&s, &ns);
-	return s;
+	return steady_seconds() + 1; /* never 0: that is "not yet" */
 }
 
 /* Whether the same game has been running for some seconds. What is known of another one is forgotten. */

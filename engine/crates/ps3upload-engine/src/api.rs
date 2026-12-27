@@ -16,9 +16,7 @@ use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use ps3upload_core::ftp::{Entry, FtpError};
 use ps3upload_core::paths::{self, PathError};
-use ps3upload_core::webman::{
-    parse_helper_info, parse_helper_time, parse_sensors, Power, Sensors, WebError, WebMan,
-};
+use ps3upload_core::webman::{parse_helper_info, parse_sensors, Power, Sensors, WebError, WebMan};
 use ps3upload_core::{disc, discover, ftp::Ftp};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -27,6 +25,7 @@ use tokio::io::AsyncWriteExt;
 use crate::access::Access;
 use crate::autosave::AutoSave;
 use crate::builds::{self, Builds};
+use crate::care::{self, Care};
 use crate::helper;
 use crate::jobs::{
     now_ms, Existing, Kind, Options, Queue, Refused, Restore, Status as JobStatus, View,
@@ -46,6 +45,7 @@ struct App {
     pictures: Arc<tokio::sync::Semaphore>,
     builds: Arc<Builds>,
     autosave: Arc<AutoSave>,
+    care: Arc<Care>,
     updates: Arc<Updates>,
 }
 
@@ -104,6 +104,7 @@ pub fn router(
     consoles: Arc<Consoles>,
     queue: Arc<Queue>,
     autosave: Arc<AutoSave>,
+    care: Arc<Care>,
     access: Access,
     assistants: Arc<mcp::Mcp>,
 ) -> Router {
@@ -113,6 +114,7 @@ pub fn router(
         pictures: Arc::new(tokio::sync::Semaphore::new(1)),
         builds: Default::default(),
         autosave,
+        care,
         updates: Default::default(),
     };
     let private = access.is_private();
@@ -136,6 +138,7 @@ pub fn router(
         .route("/consoles/{id}/boot", post(boot))
         .route("/consoles/{id}/run", post(run_plugin))
         .route("/consoles/{id}/fan", post(fan))
+        .route("/consoles/{id}/clock", get(clock_look).post(clock_set))
         .route("/consoles/{id}/games", get(games))
         .route("/consoles/{id}/game", get(game_details))
         .route("/consoles/{id}/discs", get(discs_list))
@@ -455,11 +458,22 @@ struct StatusView {
     /// `None`: the helper is too old to say, or it is not there.
     running: Option<games::Running>,
     disc: Option<games::InDrive>,
-    /// How many seconds the PS3's clock is ahead of this computer's.
-    clock: Option<i64>,
+    /// What was chosen for the fan and who has it. `None`: this PS3 does not let anybody but itself have it.
+    fan: Option<care::Fan>,
+    clock: Option<care::Clock>,
 }
 
-async fn status(State(app): State<App>, Path(id): Path<String>) -> Api<StatusView> {
+#[derive(Deserialize)]
+struct StatusQuery {
+    /// How many minutes the time where the person is, is ahead of UTC.
+    zone: Option<i32>,
+}
+
+async fn status(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Query(q): Query<StatusQuery>,
+) -> Api<StatusView> {
     let c = reach(&app, &id)?;
     let mut ftp = connect(&c).await?;
     // A paused one does not use the helper: it goes on with the new one.
@@ -477,7 +491,7 @@ async fn status(State(app): State<App>, Path(id): Path<String>) -> Api<StatusVie
         let _ = helper::renew_loader(&c, &mut ftp).await;
         let info = ftp.ask("XINFO").await?;
         let sensors = parse_helper_info(&info);
-        let clock = parse_helper_time(&info).map(|t| t - (now_ms() / 1000) as i64);
+        let known = care::Info::read(&info);
         let boot = ftp.ask("XBOOT ask").await;
         let (mut running, mut disc) = (None, None);
         if games::Busy::is(&id) {
@@ -486,6 +500,9 @@ async fn status(State(app): State<App>, Path(id): Path<String>) -> Api<StatusVie
             running = games::running(&mut ftp).await.ok();
             disc = games::in_drive(&mut ftp).await.ok();
         }
+        let quiet = running.as_ref().is_some_and(|r| r.state == "menu");
+        let clock = app.care.look(&c, &mut ftp, &known, q.zone, quiet).await;
+        let _ = care::keep_helper(&c, &mut ftp, known.works_alone()).await;
         ftp.quit().await;
         return Ok(Json(StatusView {
             helper: Some(helper),
@@ -501,6 +518,7 @@ async fn status(State(app): State<App>, Path(id): Path<String>) -> Api<StatusVie
             starts_with_ps3: boot.ok().map(|answer| answer == "on"),
             running,
             disc,
+            fan: care::fan(&known),
             clock,
         }));
     }
@@ -536,6 +554,7 @@ async fn status(State(app): State<App>, Path(id): Path<String>) -> Api<StatusVie
         starts_with_ps3: None,
         running: None,
         disc: None,
+        fan: None,
         clock: None,
     }))
 }
@@ -754,7 +773,9 @@ async fn boot(
 
 #[derive(Deserialize)]
 struct FanInput {
-    /// The warmest the chips should get, in degrees; nothing: the PS3 decides by itself again.
+    /// `auto` (the PS3 decides), `quiet`, `balanced` or `cool` (the smart ones), or `60`, `65`, `70`, `75` degrees.
+    choice: Option<String>,
+    /// The same as a number of degrees; nothing at all: `auto`.
     target: Option<u8>,
 }
 
@@ -763,15 +784,79 @@ async fn fan(
     Path(id): Path<String>,
     Json(input): Json<FanInput>,
 ) -> Api<Value> {
-    let what = match input.target {
-        None => "auto".to_string(),
-        Some(t @ (60 | 65 | 70 | 75)) => t.to_string(),
-        Some(_) => return Err(bad("The PS3 knows 60, 65, 70 and 75 degrees")),
-    };
-    let mut ftp = our_helper(&reach(&app, &id)?).await?.ok_or_else(|| bad(NEEDS_HELPER))?;
-    ftp.ask(&format!("XFAN {what}")).await?;
+    let choice = input.choice.or(input.target.map(|t| t.to_string())).unwrap_or("auto".into());
+    if !care::FAN_CHOICES.contains(&choice.as_str()) {
+        return Err(bad("The fan can be auto, quiet, balanced, cool, 60, 65, 70 or 75"));
+    }
+    let c = reach(&app, &id)?;
+    let mut ftp = our_helper(&c).await?.ok_or_else(|| bad(NEEDS_HELPER))?;
+    let answer = ftp.ask(&format!("XFAN {choice}")).await?;
+    let info = ftp.ask("XINFO").await?;
+    let known = care::Info::read(&info);
+    let _ = care::keep_helper(&c, &mut ftp, known.works_alone()).await;
     ftp.quit().await;
-    Ok(Json(json!({ "target": input.target })))
+    let saved = !answer.ends_with("unsaved");
+    Ok(Json(json!({ "fan": care::fan(&known), "saved": saved })))
+}
+
+#[derive(Deserialize)]
+struct ClockQuery {
+    /// Also ask the time servers, through the PS3. Changes nothing.
+    #[serde(default)]
+    network: bool,
+}
+
+/// What the PS3's clock, its clock chip and its time zone say, as the helper says it.
+async fn clock_look(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Query(q): Query<ClockQuery>,
+) -> Api<Value> {
+    let mut ftp = our_helper(&reach(&app, &id)?).await?.ok_or_else(|| bad(NEEDS_HELPER))?;
+    let clock = ftp.ask("XCLOCK ask").await?;
+    let network = if q.network { Some(ftp.ask("XCLOCK net").await?) } else { None };
+    ftp.quit().await;
+    Ok(Json(json!({ "clock": clock, "network": network, "now": now_ms() / 1000 })))
+}
+
+#[derive(Deserialize)]
+struct ClockInput {
+    /// Set it now, so that the PS3 shows the time of this zone.
+    #[serde(default)]
+    set: bool,
+    /// Set it whenever PS3Upload finds it more than a minute off.
+    keep: Option<bool>,
+    /// The PS3 asks the network when it lost the time, also without a computer.
+    itself: Option<bool>,
+    /// How many minutes the time where the person is, is ahead of UTC. Without it: as told before.
+    zone: Option<i32>,
+}
+
+async fn clock_set(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Json(input): Json<ClockInput>,
+) -> Api<Value> {
+    if input.zone.is_some_and(|z| !(-840..=840).contains(&z)) {
+        return Err(bad("A time zone is at most 14 hours from UTC"));
+    }
+    let why = "Say how many minutes the time where you are is ahead of UTC (zone)";
+    let c = console(&app, &id)?;
+    let zone = app.care.zone(input.zone).ok_or_else(|| bad(why))?;
+    if input.set || input.itself.is_some() {
+        let mut ftp = our_helper(&reach(&app, &id)?).await?.ok_or_else(|| bad(NEEDS_HELPER))?;
+        care::clock_now(&mut ftp, zone, input.set, input.itself).await?;
+        let info = ftp.ask("XINFO").await?;
+        let _ = care::keep_helper(&c, &mut ftp, care::Info::read(&info).works_alone()).await;
+        ftp.quit().await;
+        if input.set {
+            log::note("The PS3's clock was set");
+        }
+    }
+    if let Some(keep) = input.keep {
+        app.care.set_keep(&id, keep, zone)?;
+    }
+    Ok(Json(json!({})))
 }
 
 #[derive(Deserialize)]
@@ -1293,7 +1378,12 @@ async fn leftovers_remove(
 
 async fn autosave_get(State(app): State<App>, Path(id): Path<String>) -> Api<Value> {
     console(&app, &id)?;
-    Ok(Json(json!(app.autosave.get(&id))))
+    Ok(Json(auto_view(&app, &id)))
+}
+
+fn auto_view(app: &App, id: &str) -> Value {
+    let view = |p: crate::autosave::Plan| json!({ "folder": p.folder, "looked": p.looked, "problem": p.problem });
+    json!(app.autosave.get(id).map(view))
 }
 
 #[derive(Deserialize)]
@@ -1319,7 +1409,7 @@ async fn autosave_set(
         }
         _ => 0,
     };
-    Ok(Json(json!({ "plan": app.autosave.get(&id), "started": count })))
+    Ok(Json(json!({ "plan": auto_view(&app, &id), "started": count })))
 }
 
 #[derive(Deserialize)]
