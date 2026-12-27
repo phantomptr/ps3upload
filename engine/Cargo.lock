@@ -721,6 +721,7 @@ name = "ps3upload-engine"
 version = "0.0.1"
 dependencies = [
  "axum",
+ "base64",
  "dirs",
  "fs4",
  "getrandom 0.4.4",

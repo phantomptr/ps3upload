@@ -9,7 +9,7 @@ use std::time::Duration;
 use axum::body::{Body, Bytes};
 use axum::extract::ws::WebSocketUpgrade;
 use axum::extract::{ConnectInfo, DefaultBodyLimit, Path, Query, Request, State};
-use axum::http::{header, HeaderValue, StatusCode, Uri};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode, Uri};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post};
@@ -104,6 +104,7 @@ pub fn router(
     queue: Arc<Queue>,
     autosave: Arc<AutoSave>,
     access: Access,
+    assistants: Arc<mcp::Mcp>,
 ) -> Router {
     let app = App {
         consoles,
@@ -116,6 +117,8 @@ pub fn router(
     let private = access.is_private();
     let api = Router::new()
         .route("/version", get(move || version(private)))
+        .route("/openapi.json", get(|| async { Json(mcp::routes::openapi()) }))
+        .route("/log", get(log_lines))
         .route("/discover", post(find))
         .route("/consoles", get(consoles_list).post(console_add))
         .route("/consoles/{id}", patch(console_edit).delete(console_remove))
@@ -169,23 +172,28 @@ pub fn router(
         .route("/transfers/{id}/{action}", post(transfer_action))
         .fallback(|| async { ApiError(StatusCode::NOT_FOUND, "No such address".into()) });
     Router::new()
-        .route("/mcp", post(for_assistants).fallback(only_post))
-        .nest("/api", api.clone())
+        .route(
+            "/mcp",
+            post(for_assistants).delete(|| async { StatusCode::NO_CONTENT }).fallback(only_post),
+        )
+        .nest("/api", api.clone().merge(mcp::owner(assistants.clone(), private)))
         .fallback(page)
         .layer(middleware::from_fn_with_state(Arc::new(access), guard))
-        .layer(axum::Extension(Tools(api.with_state(app.clone()))))
+        .layer(axum::Extension(Tools(api.with_state(app.clone()), assistants)))
         .with_state(app)
 }
 
 /// The API as the assistants' tools reach it, behind the same guard as `/mcp` itself.
 #[derive(Clone)]
-struct Tools(Router);
+struct Tools(Router, Arc<mcp::Mcp>);
 
 async fn for_assistants(
-    axum::Extension(Tools(api)): axum::Extension<Tools>,
-    body: axum::body::Bytes,
+    axum::Extension(Tools(api, assistants)): axum::Extension<Tools>,
+    ConnectInfo(from): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: Bytes,
 ) -> Response {
-    mcp::serve(api, body).await
+    mcp::serve(&assistants, &api, &from.ip().to_string(), &headers, body).await
 }
 
 /// Nothing is sent without being asked, so there is no stream to open.
@@ -800,6 +808,19 @@ async fn run_plugin(
     let answer = ftp.ask("XRUN start").await?;
     ftp.quit().await;
     Ok(Json(json!({ "answer": answer })))
+}
+
+#[derive(Deserialize)]
+struct LogQuery {
+    lines: Option<usize>,
+}
+
+/// What happened last, with the same things taken out as in the bug report.
+async fn log_lines(State(app): State<App>, Query(q): Query<LogQuery>) -> Json<Value> {
+    let text = log::mask(&log::tail(256 * 1024), &report::private_words(&app.consoles));
+    let all: Vec<_> = text.lines().collect();
+    let most = q.lines.unwrap_or(200).clamp(1, 1000);
+    Json(json!({ "lines": all[all.len().saturating_sub(most)..] }))
 }
 
 async fn bug_report(State(app): State<App>) -> Api<Value> {

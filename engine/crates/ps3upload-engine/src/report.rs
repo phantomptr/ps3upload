@@ -92,6 +92,21 @@ async fn console(out: &mut String, c: &Console) {
     ftp.quit().await;
 }
 
+/// The names, addresses and passwords of the PS3s, each with what stands for it.
+pub fn private_words(consoles: &Consoles) -> Vec<(String, String)> {
+    let mut words = Vec::new();
+    for (i, c) in consoles.all().into_iter().enumerate() {
+        let name = format!("PS3 {}", i + 1);
+        words.push((c.host, format!("[{name}'s address]")));
+        words.extend(c.password.map(|p| (p, "[password]".into())));
+        // "PS3" alone, or an address: the first says nothing, the second goes with the others.
+        if !name.starts_with(&c.name) {
+            words.push((c.name, name));
+        }
+    }
+    words
+}
+
 pub async fn text(consoles: &Consoles, queue: &Queue) -> String {
     let mut out = String::new();
     let part = |name: &str| helper::version(name).unwrap_or_else(|| "none".into());
@@ -106,18 +121,9 @@ pub async fn text(consoles: &Consoles, queue: &Queue) -> String {
         part("helper"),
         part("play")
     );
-    let all = consoles.all();
-    let mut words = Vec::new();
-    for (i, c) in all.iter().enumerate() {
+    for (i, c) in consoles.all().iter().enumerate() {
         let _ = writeln!(out, "\n=== PS3 {}", i + 1);
         console(&mut out, c).await;
-        let name = format!("PS3 {}", i + 1);
-        // "PS3" alone, or an address: the first says nothing, the second goes with the others.
-        if !name.starts_with(&c.name) {
-            words.push((c.name.clone(), name.clone()));
-        }
-        words.push((c.host.clone(), format!("[{name}'s address]")));
-        words.extend(c.password.clone().map(|p| (p, "[password]".into())));
     }
     let _ = writeln!(out, "\n=== Transfers");
     for j in queue.views() {
@@ -137,7 +143,7 @@ pub async fn text(consoles: &Consoles, queue: &Queue) -> String {
         );
     }
     let _ = writeln!(out, "\n=== Log\n{}", log::tail(LOG));
-    log::mask(&out, &words)
+    log::mask(&out, &private_words(consoles))
 }
 
 /// Into the Downloads folder: works the same in a browser and in the app's window.
