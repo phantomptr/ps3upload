@@ -1,3 +1,4 @@
+import { zoneHere } from "./care";
 import { inWords, said } from "./said";
 
 export interface Console {
@@ -36,8 +37,39 @@ export interface Status {
   /** `null`: only a newer helper can tell, and start games. */
   running: Running | null;
   disc: InDrive | null;
-  /** Seconds the PS3's clock is ahead of the engine's computer. */
-  clock: number | null;
+  /** `null`: nobody but the PS3 itself can have its fan. */
+  fan: Fan | null;
+  clock: Clock | null;
+}
+
+/** `auto`: the PS3 decides; then the smart ones; then degrees. */
+export type FanChoice = "auto" | "quiet" | "balanced" | "cool" | "60" | "65" | "70" | "75";
+
+export interface Fan {
+  choice: FanChoice;
+  /** `ours`: the PS3's firmware keeps it below `keep` degrees for us. */
+  holder: "ps3" | "ours" | "other";
+  keep: number | null;
+  /** It did not stay as chosen. */
+  trouble: boolean;
+}
+
+export interface Clock {
+  /** Seconds that what the PS3 shows is ahead of the time here; `null`: it does not say which time zone it has. */
+  shown: number | null;
+  /** The same without any time zones. */
+  world: number;
+  /** Minutes the PS3's time zone and summer time are ahead of the ones here. */
+  zone: number | null;
+  /** It was reset, as after a power cut with an empty battery. */
+  lost: boolean;
+  /** The PS3 sets a lost clock by itself; it did so since it was turned on. */
+  itself: boolean;
+  mended: boolean;
+  /** PS3Upload keeps it right. */
+  keep: boolean;
+  /** The PS3 may have frozen after something PS3Upload did there by itself: it does nothing by itself any more. */
+  ended: boolean;
 }
 
 export interface Running {
@@ -358,7 +390,7 @@ export const api = {
     call<Console>("PATCH", at(id), input),
   removeConsole: (id: string) => call<object>("DELETE", at(id)),
   discover: () => call<Found[]>("POST", "/discover"),
-  status: (id: string) => call<Status>("GET", `${at(id)}/status`),
+  status: (id: string) => call<Status>("GET", `${at(id)}/status?zone=${zoneHere()}`),
   files: (id: string, path: string) =>
     call<RemoteFolder>("GET", `${at(id)}/files?path=${encodeURIComponent(path)}`),
   makeDir: (id: string, path: string) => call<object>("POST", `${at(id)}/mkdir`, { path }),
@@ -368,8 +400,10 @@ export const api = {
   install: (id: string, path: string) => call<object>("POST", `${at(id)}/install`, { path }),
   notify: (id: string, message: string) => call<object>("POST", `${at(id)}/notify`, { message }),
   boot: (id: string, on: boolean) => call<object>("POST", `${at(id)}/boot`, { on }),
-  /** Degrees; `null`: the PS3 decides. */
-  fan: (id: string, target: number | null) => call<object>("POST", `${at(id)}/fan`, { target }),
+  fan: (id: string, choice: FanChoice) => call<{ fan: Fan | null; saved: boolean }>("POST", `${at(id)}/fan`, { choice }),
+  /** `set`: now, so that the PS3 shows the time of this device. */
+  setClock: (id: string, what: { set?: boolean; keep?: boolean; itself?: boolean }) =>
+    call<object>("POST", `${at(id)}/clock`, { ...what, zone: zoneHere() }),
   games: (id: string) => call<Game[]>("GET", `${at(id)}/games`),
   game: (id: string, path: string) =>
     call<GameDetails>("GET", `${at(id)}/game?path=${encodeURIComponent(path)}`),

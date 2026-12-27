@@ -1204,7 +1204,84 @@ class Installs(Helper):
         self.assertEqual([i["name"] for i in self.ask("GET", f"{at}/leftovers")], ["x.iso.ps3up1-1"])
         self.assertTrue(self.hdd("packages/keep.txt").exists() and self.hdd("vsh/game_pkg/7").exists())
 
-    def test_photos_the_clock_and_a_link(self):
+    def clock(self, zone=None):
+        c = self.ask("GET", f"/consoles/{self.c}/status" + ("" if zone is None else f"?zone={zone}"))["clock"]
+        near = lambda s: None if s is None else round(s / 60)  # noqa: E731
+        return near(c["shown"]), near(c["world"]), c["zone"]
+
+    def refused(self, method, path, body):
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            self.ask(method, path, body)
+        why = e.exception.read().decode()
+        e.exception.close()
+        return e.exception.code, why
+
+    def test_the_clock(self):
+        """The PS3 is eight hours behind UTC."""
+        at = f"/consoles/{self.c}/clock"
+        self.assertEqual(self.clock(), (None, 0, None))  # nobody said where they are
+        self.assertEqual(self.refused("POST", at, {"set": True})[0], 400)
+        self.assertEqual(self.refused("POST", at, {"set": True, "zone": 900})[0], 400)
+        self.assertEqual(self.clock(-480), (0, 0, 0))
+        self.assertEqual(self.clock(60), (-540, 0, -540))
+        self.assertEqual(self.clock(), (-540, 0, -540))  # as told before
+        # It then shows the time of this place, and its time zone stays as it is.
+        self.ask("POST", at, {"set": True, "zone": 60})
+        self.assertEqual(self.clock(60), (0, 540, -540))
+        self.assertIn("zone=-480 summer=0", self.ask("GET", at)["clock"])
+        # Kept right: when neither what it shows nor its own time is right.
+        self.ask("POST", at, {"keep": True, "zone": -480})
+        self.assertEqual(self.clock(-480), (0, 0, 0))
+        self.assertTrue(self.ask("GET", f"/consoles/{self.c}/status")["clock"]["keep"])
+        self.ask("POST", at, {"keep": False})
+        self.assertFalse(self.ask("GET", f"/consoles/{self.c}/status")["clock"]["keep"])
+
+    def test_what_works_without_a_computer(self):
+        at, kept = f"/consoles/{self.c}", self.hdd("tmp/ps3upload/helper.sprx")
+        fan = lambda: self.ask("GET", f"{at}/status")["fan"]  # noqa: E731
+        self.assertEqual(fan(), {"choice": "auto", "holder": "ps3", "keep": None, "trouble": False})
+        self.assertFalse(kept.exists())
+        answer = self.ask("POST", f"{at}/fan", {"choice": "quiet"})
+        self.assertEqual((answer["saved"], answer["fan"]["choice"], answer["fan"]["keep"], answer["fan"]["holder"]), (True, "quiet", 70, "ours"))
+        # The loader starts this one with the PS3.
+        self.assertEqual(kept.read_bytes(), (HERE / "../dist/helper.sprx").read_bytes())
+        self.assertEqual([f.name for f in kept.parent.glob("helper*")], ["helper.sprx"])
+        self.ask("POST", f"{at}/clock", {"itself": True, "zone": -420})
+        self.assertEqual(self.hdd("tmp/ps3upload/clock.txt").read_text(), "on -60")
+        self.assertEqual(self.ask("POST", f"{at}/fan", {"target": None})["fan"]["choice"], "auto")
+        self.assertTrue(kept.exists() and self.ask("GET", f"{at}/status")["clock"]["itself"])
+        # Summer time ended there: the PS3 hears of it.
+        self.ask("GET", f"{at}/status?zone=-480")
+        self.assertEqual(self.hdd("tmp/ps3upload/clock.txt").read_text(), "on 0")
+        self.ask("POST", f"{at}/clock", {"itself": False})
+        self.assertFalse(kept.exists() or self.hdd("tmp/ps3upload/clock.txt").exists())
+        self.assertEqual(self.ask("POST", f"{at}/fan", {"target": 65})["fan"]["keep"], 65)
+        for bad in ({"choice": "255"}, {"target": 40}, {"choice": "smart"}):
+            self.assertEqual(self.refused("POST", f"{at}/fan", bad)[0], 400)
+
+    def test_backups_with_a_clock_that_was_reset(self):
+        save = self.hdd("home/00000001/savedata/BLUS30000-S")
+        save.mkdir()
+        folder = self.t / "backups"
+        folder.mkdir()
+        at = f"/consoles/{self.c}/saves/auto"
+
+        def back_up(content, when):
+            (save / "PARAM.SFO").write_bytes(sfo(content))
+            os.utime(save, (when, when))
+            self.ask("POST", at, {"folder": str(folder)})
+            end = time.monotonic() + 20
+            while (jobs := self.ask("GET", "/transfers")) and any(j["status"] not in ("done", "failed") for j in jobs):
+                self.assertLess(time.monotonic(), end, jobs)
+                time.sleep(0.05)
+        back_up("first", 1790000000)
+        back_up("second", 1104537600)  # 2005
+        back_up("third", 1104537700)
+        states = sorted(p.parent.parent for p in folder.rglob("PARAM.SFO"))
+        self.assertEqual([s.name for s in states][0], "20260921-141320")
+        self.assertEqual([next(s.rglob("PARAM.SFO")).read_bytes() for s in states], [sfo(c) for c in ("first", "second", "third")])
+
+    def test_photos_and_a_link(self):
         at = f"/consoles/{self.c}"
         self.hdd("photo/2026/12").mkdir(parents=True)
         self.hdd("video").mkdir()
@@ -1219,7 +1296,6 @@ class Installs(Helper):
             with self.assertRaises(urllib.error.HTTPError) as e:
                 urllib.request.urlopen(f"{self.api}{at}/picture?path={urllib.parse.quote(no)}")
             e.exception.close()
-        self.assertLess(abs(self.ask("GET", f"{at}/status")["clock"]), 3)
         self.assertIn("home", [p["kind"] for p in self.ask("GET", "/places")])
 
         class Server(http.server.BaseHTTPRequestHandler):
