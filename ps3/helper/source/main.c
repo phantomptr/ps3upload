@@ -10,7 +10,8 @@
  *   - what the PS3 needs to start cannot be changed (may_change)
  * Commands of our own: XINFO, XNOTE <text>, XPOWER restart|off, XPLAY start|stop (the plugin for the
  * controller, sent as PLAY before), XRUN start|stop (somebody's own plugin, sent as RUN before),
- * XBOOT on|off|ask (start the loader with the PS3), XFAN auto|60|65|70|75 (degrees), XINSTALL <package on the PS3>,
+ * XBOOT on|off|ask (start the loader with the PS3), XFAN auto|60|65|70|75|quiet|balanced|cool (see common/fan.h), XCLOCK
+ * ask|net|set <seconds since 1970>|auto on <minutes>|auto off (see helper_clock.h), XINSTALL <package on the PS3>,
  * XLOADER (when the loader's file was renewed, the new one takes its place), XSUM <from> <length> <file> (what the drive
  * gives, added up: see sum.h), XSIZE <folder> (bytes, files and folders in it), XFROM <file> and then XCOPY <at> <length>
  * <new file> (a piece of it, from the PS3 to the PS3). The answer to STOR has the sum of what was written.
@@ -39,10 +40,11 @@
 #include "disc.h"
 #include "menu.h"
 #include "same.h"
+#include "steady.h"
 #include "sum.h"
 
 #ifndef VERSION /* the tests build an old one */
-#define VERSION "0.0.13"
+#define VERSION "0.0.14"
 #endif
 
 SYS_MODULE_INFO(ps3upload_helper, 0, 0, 1);
@@ -767,45 +769,24 @@ static s32 remove_tree(session *c)
 
 /* ---- the console -------------------------------------------------------------------------------- */
 
+#include "helper_care.h"
+
 static void do_info(session *c)
 {
-	u32 cpu = 0, rsx = 0;
-	u8 status = 0, mode = 0, speed = 0, more = 0;
-	u64 now = 0, part = 0;
-	int fan;
+	u8 mode = 0, speed = 0;
+	char clock[80], itself[80], more[240];
+	s32 zone, summer;
+	int there = fan_read(&mode, &speed) == 0;
 
-	{ lv2syscall2(383, 0, (u64)(unsigned long)&cpu); (void)p1; }
-	{ lv2syscall2(383, 1, (u64)(unsigned long)&rsx); (void)p1; }
-	{
-		lv2syscall5(409, 0, (u64)(unsigned long)&status, (u64)(unsigned long)&mode, (u64)(unsigned long)&speed, (u64)(unsigned long)&more);
-		fan = p1 == 0 ? speed * 100 / 255 : -1;
-	}
-	sysGetCurrentTime(&now, &part);
-	say(c, "211 cpu=%u rsx=%u fan=%d mode=%u policy=%u time=%u", cpu >> 24, rsx >> 24, fan, vshmain_get_running_mode(), fan < 0 ? 0 : mode, (u32)now);
-}
-
-/* Cobra's own fan control: it keeps the chips at most this warm, and at 80 degrees goes to full speed whatever
- * was asked for. "auto" gives the fan back to the PS3. A fixed speed is not offered: too low a one kills a PS3. */
-static void do_fan(session *c, const char *what)
-{
-	static const char *const targets[] = { "auto", "60", "65", "70", "75" };
-	u8 status = 0, mode = 0, speed = 0, more = 0;
-	u32 i;
-
-	for (i = 0; i < 5 && strcmp(what, targets[i]) != 0; i++)
-		;
-	if (i == 5) {
-		say(c, "501 auto, 60, 65, 70 or 75");
-		return;
-	}
-	{ lv2syscall3(8, 0x7777, 0x2235, i + 1); (void)p1; }
-	sysUsleep(200 * 1000);
-	/* What Cobra answers says nothing; the PS3 itself says who has the fan: 1 is the PS3, 2 a program. */
-	lv2syscall5(409, 0, (u64)(unsigned long)&status, (u64)(unsigned long)&mode, (u64)(unsigned long)&speed, (u64)(unsigned long)&more);
-	if (p1 == 0 && mode == (i ? 2 : 1))
-		say(c, "200 %s", targets[i]);
+	/* In steps: the XMB's snprintf takes only its first few values for sure. */
+	if (zone_read(&zone, &summer) == 0)
+		snprintf(clock, sizeof(clock), "time=%u zone=%d summer=%d", (u32)clock_now(), zone, summer);
 	else
-		say(c, "550 This PS3 does not let PS3Upload set its fan (Cobra 8.4 or newer can)");
+		snprintf(clock, sizeof(clock), "time=%u", (u32)clock_now());
+	snprintf(itself, sizeof(itself), "itself=%d lead=%d mended=%d ended=%d", clock_itself, clock_lead, clock_mended, care_ended);
+	snprintf(more, sizeof(more), "%s choice=%s keep=%u trouble=%u %s", clock, fan_choices[fan.choice].name, fan.keep, fan.trouble, itself);
+	say(c, "211 cpu=%u rsx=%u fan=%d mode=%u policy=%u %s", degrees(0), degrees(1), there ? speed * 100 / 255 : -1, vshmain_get_running_mode(),
+	    there ? mode : 0, more);
 }
 
 /* ---- installing a package ------------------------------------------------------------------------ */
@@ -894,6 +875,8 @@ static void do_power(session *c, const char *what)
 		return;
 	}
 	say(c, "221 Good bye");
+	fan_leave();
+	sysLv2FsUnlink(TRYING);
 	sysUsleep(500 * 1000);
 	/* Present after a power cut; the PS3 would check its drive for minutes at the next start. */
 	sysLv2FsUnlink("/dev_hdd0/tmp/turnoff");
@@ -1026,6 +1009,8 @@ static int command(session *c)
 		change_end();
 	} else if (IS("XFAN")) {
 		do_fan(c, rest);
+	} else if (IS("XCLOCK")) {
+		do_clock(c, rest);
 	} else if (IS("XLOADER")) {
 		change_begin();
 		do_loader(c);
@@ -1255,6 +1240,7 @@ int helper_start(size_t args, void *argp)
 	(void)args;
 	(void)argp;
 	vshPluginThreadStart(&listener, serve, 1000, 0x4000, "ps3upload_helper");
+	vshPluginThreadStart(&carer, take_care, 1000, 0x4000, "ps3upload_care");
 	return SYS_PRX_RESIDENT;
 }
 
@@ -1264,6 +1250,7 @@ int helper_stop(size_t args, void *argp)
 	(void)argp;
 	if (installing || (installs && paf_view_find("game_plugin")))
 		return SYS_PRX_STOP_FAIL; /* the menu still uses something of ours */
+	vshPluginThreadStop(&carer);
 	vshPluginThreadStop(&listener);
 	return SYS_PRX_STOP_OK;
 }

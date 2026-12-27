@@ -112,6 +112,16 @@ u32 shim_narrow(const void *p) { if (!p) return 0; if (!++narrowed) narrowed = 1
 const char *shim_wide(u32 n) { return n && n < 256 ? narrow[n] : NULL; }
 
 static u8 policy = 1; /* who has the fan: 1 the PS3, 2 a program */
+/* How warm it is, how fast the fan (0 to 255), and who takes it: $FAKE_PS3/heat, /fan, /policy */
+static int number_in(const char *file, int usual)
+{
+	FILE *f = fopen(on_ps3(file), "r");
+	if (f) {
+		usual = fscanf(f, "%d", &usual) == 1 ? usual : 0;
+		fclose(f);
+	}
+	return usual;
+}
 u64 fake_syscall(u64 number, u64 a, u64 b, u64 c, u64 d, u64 e)
 {
 	switch (number) {
@@ -202,8 +212,14 @@ u64 fake_syscall(u64 number, u64 a, u64 b, u64 c, u64 d, u64 e)
 			strcpy((char *)e, loaded[c]);
 		return 0;
 	}
-	case 383: *(u32 *)b = (a ? 57u : 61u) << 24; return 0;
-	case 409: *(u8 *)c = policy; *(u8 *)d = 97; return 0;
+	case 383: *(u32 *)b = (a ? 57u : (u32)number_in("/heat", 61)) << 24; return 0;
+	case 409: if (getenv("FAKE_NO_FAN")) return 0x80010003; *(u8 *)c = policy = number_in("/policy", policy); unlink(on_ps3("/policy")); *(u8 *)d = number_in("/fan", 97); return 0;
+	case 389: fprintf(stderr, "SPEED %llu %llu %llu\n", (unsigned long long)a, (unsigned long long)b, (unsigned long long)c); return 0;
+	case 119: *(u64 *)a = 1700000000; return 0;
+	case 144:
+		if (!getenv("FAKE_ZONE")) { *(s32 *)a = -480; *(s32 *)b = 0; return 0; }
+		if (sscanf(getenv("FAKE_ZONE"), "%d %d", (s32 *)a, (s32 *)b) != 2) return 0x80010003;
+		return 0;
 	case 840: *(u64 *)c = 120000000000ull; return 0;
 	case 379: fprintf(stderr, "POWER 0x%llx\n", (unsigned long long)a); return 0;
 	}

@@ -83,7 +83,28 @@ static inline s32 sysLv2FsClose(s32 fd) { return close(fd); }
 static inline s32 sysLv2FsFsync(s32 fd) { return fsync(fd); }
 static inline s32 sysLv2FsUnlink(const char *p) { return unlink(on_ps3(p)); }
 static inline s32 sysLv2FsMkdir(const char *p, s32 m) { return mkdir(on_ps3(p), m); }
-static inline s32 sysGetCurrentTime(u64 *s, u64 *ns) { struct timespec t; clock_gettime(CLOCK_REALTIME, &t); *s = t.tv_sec; *ns = t.tv_nsec; return 0; }
+/* This computer's clock is only read; what is set is kept here. */
+static int64_t shim_clock_off __attribute__((unused));
+static inline s32 sysGetCurrentTime(u64 *s, u64 *ns)
+{
+	static int first;
+	struct timespec t;
+	if (!first++ && getenv("FAKE_CLOCK"))
+		shim_clock_off += atoll(getenv("FAKE_CLOCK"));
+	clock_gettime(CLOCK_REALTIME, &t); *s = t.tv_sec + shim_clock_off; *ns = t.tv_nsec; return 0;
+}
+static inline s32 sysSetCurrentTime(u64 s, u64 ns)
+{
+	u64 now, part;
+	(void)ns;
+	fprintf(stderr, "CLOCK\n");
+	if (access(on_ps3("/no_clock"), F_OK) == 0)
+		return 0; /* says yes and does nothing */
+	sysGetCurrentTime(&now, &part);
+	shim_clock_off += (int64_t)(s - now);
+	return 0;
+}
+static inline u64 shim_steady_seconds(void) { struct timespec t; clock_gettime(CLOCK_REALTIME, &t); return t.tv_sec; }
 static inline void sysUsleep(u32 us) { usleep(us > 20000 ? 20000 : us); } /* no need to wait for an XMB */
 
 /* Opened relative to nothing the caller can see: a file, a folder, a stat, as the PS3 gives them. */
@@ -147,6 +168,27 @@ static inline ssize_t fake_recv(int s, void *p, size_t n, int flags)
 	return r;
 }
 #define netRecv fake_recv
+/* Time servers: all of them are 127.0.0.1:$FAKE_NTP here. Without it there is no network, and nothing leaves this computer. */
+static in_addr_t shim_asked __attribute__((unused));
+static inline ssize_t fake_sendto(int s, const void *p, size_t n, int flags, const struct sockaddr *to, socklen_t length)
+{
+	struct sockaddr_in a = *(const struct sockaddr_in *)to;
+	if (!getenv("FAKE_NTP"))
+		return -1;
+	shim_asked = a.sin_addr.s_addr;
+	a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	a.sin_port = htons(atoi(getenv("FAKE_NTP")));
+	return sendto(s, p, n, flags, (struct sockaddr *)&a, length);
+}
+static inline ssize_t fake_recvfrom(int s, void *p, size_t n, int flags, struct sockaddr *from, socklen_t *length)
+{
+	ssize_t r = recvfrom(s, p, n, flags, from, length);
+	((struct sockaddr_in *)from)->sin_addr.s_addr = shim_asked;
+	((struct sockaddr_in *)from)->sin_port = htons(123);
+	return r;
+}
+#define netSendTo fake_sendto
+#define netRecvFrom fake_recvfrom
 #define netSend send
 #define netPoll poll
 #define netShutdown shutdown

@@ -23,7 +23,7 @@ import urllib.request
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import pretend_disc  # noqa: E402
-VERSION = "0.0.13"
+VERSION = "0.0.14"
 
 
 def package(content_id, kind, files):
@@ -77,19 +77,18 @@ class Helper(unittest.TestCase):
         "test_one_that_hangs_up_turns_nobody_away": {"FAKE_SLOW_ACCEPT": "1"},
         "test_a_newer_loader_takes_its_place": {"FAKE_LOADER": "1"},
         "test_a_menu_that_takes_its_time": {"FAKE_SLOW_MENU": "1"},
+        "test_a_ps3_that_does_not_give_its_fan": {"FAKE_OLD_COBRA": "1"},
+        "test_the_clock_is_set": {"FAKE_CLOCK": "-3654", "FAKE_ZONE": "60 60"},
+        "test_a_zone_that_is_not_told": {"FAKE_ZONE": "none"},
     }
 
     def setUp(self):
         t = tempfile.TemporaryDirectory()
         self.addCleanup(t.cleanup)
         self.root = pathlib.Path(t.name)
-        for d in ("dev_hdd0/game", "dev_hdd0/packages", "dev_hdd0/mms/db", "dev_hdd0/vsh", "dev_hdd0/home/00000001/savedata/S", "dev_usb000", "dev_flash/vsh"):
+        for d in ("dev_hdd0/game", "dev_hdd0/tmp", "dev_hdd0/packages", "dev_hdd0/mms/db", "dev_hdd0/vsh", "dev_hdd0/home/00000001/savedata/S", "dev_usb000", "dev_flash/vsh"):
             (self.root / d).mkdir(parents=True)
-        self.p = subprocess.Popen([self.exe], env={**os.environ, "FAKE_PS3": t.name, **self.ENV.get(self._testMethodName, {})}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        self.port = int(self.p.stdout.readline().split()[1])
-        self.err = []
-        self.reader = threading.Thread(target=lambda: self.err.extend(self.p.stderr))
-        self.reader.start()
+        self.start(**self.ENV.get(self._testMethodName, {}))
 
         def stop():
             self.p.stdin.close()
@@ -99,6 +98,17 @@ class Helper(unittest.TestCase):
             self.p.stderr.close()
             self.assertEqual(code, 0, "".join(self.err))
         self.addCleanup(stop)
+
+    def start(self, **env):
+        self.p = subprocess.Popen([self.exe], env={**os.environ, "FAKE_PS3": str(self.root), **env}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.port = int(self.p.stdout.readline().split()[1])
+        self.err = []
+        self.reader = threading.Thread(target=self.listen, args=(self.p.stderr, self.err))
+        self.reader.start()
+
+    @staticmethod
+    def listen(pipe, to):
+        to.extend(pipe)
 
     def ftp(self):
         f = ftplib.FTP()
@@ -265,9 +275,9 @@ class Helper(unittest.TestCase):
     def test_console(self):
         f = self.ftp()
         self.assertEqual(f.getwelcome(), f"220 PS3Upload helper {VERSION}")
-        info, now = f.sendcmd("XINFO").split(" time=")
-        self.assertEqual(info, "211 cpu=61 rsx=57 fan=38 mode=0 policy=1")
-        self.assertLess(abs(int(now) - time.time()), 3)
+        info = f.sendcmd("XINFO")
+        self.assertRegex(info, r"^211 cpu=61 rsx=57 fan=38 mode=0 policy=1 time=\d+ zone=-480 summer=0 choice=auto keep=0 trouble=0 itself=0 lead=0 mended=0 ended=0$")
+        self.assertLess(abs(self.info(f)["time"] - time.time()), 3)
         f.sendcmd("XNOTE Hello there")
         f.sendcmd("XPOWER restart")
         time.sleep(0.2)
@@ -277,15 +287,201 @@ class Helper(unittest.TestCase):
         time.sleep(0.2)
         self.assertEqual(self.err[2], "TV: a" + "\u3042" * 66 + "\n")
 
+    def info(self, f):
+        """What XINFO says, by name."""
+        pairs = (x.split("=") for x in f.sendcmd("XINFO").split()[1:])
+        return {k: int(v) if v.lstrip("-").isdigit() else v for k, v in pairs}
+
+    def until(self, what, seconds=15):
+        end = time.monotonic() + seconds
+        while not what():
+            self.assertLess(time.monotonic(), end, self.err)
+            time.sleep(0.02)
+
+    def again(self, **env):
+        """The helper ends and starts once more, on the same drive."""
+        self.p.stdin.close()
+        self.assertEqual(self.p.wait(15), 0, self.err)
+        self.reader.join()
+        self.p.stdout.close()
+        self.p.stderr.close()
+        self.start(**env)
+
     def test_fan(self):
         f = self.ftp()
         self.assertEqual(f.sendcmd("XFAN 65"), "200 65")
         self.assertTrue(" policy=2 " in f.sendcmd("XINFO"))
         self.assertEqual(f.sendcmd("XFAN auto"), "200 auto")
-        for bad in ("XFAN", "XFAN 30", "XFAN 64", "XFAN 0x33"):
+        for bad in ("XFAN", "XFAN 30", "XFAN 64", "XFAN 0x33", "XFAN 255"):
             with self.assertRaises(ftplib.error_perm):
                 f.sendcmd(bad)
         self.assertEqual(self.err, ["FAN 3\n", "FAN 1\n"])
+
+    def test_the_fan_by_itself(self):
+        file = self.root / "dev_hdd0/tmp/ps3upload/fan.txt"
+        f = self.ftp()
+        self.assertEqual(f.sendcmd("XFAN balanced"), "200 balanced")
+        self.assertEqual(file.read_text(), "balanced")
+        i = self.info(f)
+        self.assertEqual((i["choice"], i["keep"], i["policy"], i["trouble"]), ("balanced", 65, 2, 0))
+        # So cool for ten minutes (they are twelve seconds here): the PS3 has it again. Then it gets warm.
+        (self.root / "fan").write_text("85")
+        (self.root / "heat").write_text("55")
+        self.until(lambda: "FAN 1\n" in self.err, 40)
+        self.assertEqual((self.info(f)["keep"], self.info(f)["choice"]), (0, "balanced"))
+        self.assertTrue(file.exists())
+        (self.root / "heat").write_text("77")
+        self.until(lambda: self.err[-1:] == ["SPEED 0 2 248\n"])  # everything, until Cobra looks itself
+        self.assertEqual(self.err, ["FAN 3\n", "FAN 1\n", "FAN 3\n", "SPEED 0 2 248\n"])
+        self.assertEqual(self.info(f)["keep"], 65)
+        self.until(lambda: not (file.parent / "trying").exists())  # it went well
+        # It is still chosen after a restart, and then the PS3 has the fan at first.
+        self.again()
+        f = self.ftp()
+        self.until(lambda: "FAN 3\n" in self.err)
+        self.assertEqual((self.info(f)["choice"], self.info(f)["keep"]), ("balanced", 65))
+        f.sendcmd("XPOWER restart")
+        self.until(lambda: any("POWER" in e for e in self.err))
+        self.assertEqual(self.err[-3:], ["FAN 1\n", "FAN 1\n", "POWER 0x8201\n"])
+
+    def test_a_degree_is_kept_after_a_restart(self):
+        self.ftp().sendcmd("XFAN 70")
+        self.again()
+        self.until(lambda: self.err == ["FAN 4\n"])
+        f = self.ftp()
+        self.assertEqual(self.info(f)["keep"], 70)
+        # Somebody gives it back to the PS3: taken again three times, then it is left alone.
+        for n in (2, 3, 4):
+            (self.root / "policy").write_text("1")
+            self.until(lambda: self.err.count("FAN 4\n") == n)
+        (self.root / "policy").write_text("1")
+        self.until(lambda: self.info(f)["trouble"] == 1)
+        self.assertEqual((self.info(f)["keep"], self.info(f)["choice"]), (0, 70))
+        self.assertEqual(f.sendcmd("XFAN auto"), "200 auto")
+        self.assertFalse((self.root / "dev_hdd0/tmp/ps3upload/fan.txt").exists())
+        self.assertEqual(self.info(f)["trouble"], 0)
+
+    def test_a_ps3_that_does_not_give_its_fan(self):
+        f = self.ftp()
+        for what in ("smart", "65", "quiet"):
+            with self.assertRaises(ftplib.error_perm):
+                f.sendcmd(f"XFAN {what}")
+        self.assertEqual(self.info(f)["choice"], "auto")
+        self.assertFalse((self.root / "dev_hdd0/tmp/ps3upload/fan.txt").exists())
+
+    def test_a_start_that_froze_is_not_repeated(self):
+        ours = self.root / "dev_hdd0/tmp/ps3upload"
+        ours.mkdir()
+        for name, text in (("fan.txt", "65"), ("clock.txt", "on 0"), ("trying", "1")):
+            (ours / name).write_text(text)
+        self.again(FAKE_CLOCK="-900000000")
+        f = self.ftp()
+        self.until(lambda: self.info(f)["ended"] == 1)
+        time.sleep(1)
+        self.assertEqual((self.info(f)["choice"], self.info(f)["itself"], self.err), ("auto", 0, []))
+        self.assertEqual(list(ours.iterdir()), [])
+
+    def test_the_fan_file_can_be_anything(self):
+        ours = self.root / "dev_hdd0/tmp/ps3upload"
+        ours.mkdir()
+        for text in ("", "auto", "99", "balanced and much more than fits into it", "\0\0"):
+            (ours / "fan.txt").write_text(text)
+            (ours / "clock.txt").write_text(text)
+            self.again()
+            time.sleep(0.4)
+            i = self.info(self.ftp())
+            self.assertEqual((i["choice"], i["itself"], self.err), ("auto", 0, []))
+
+    def test_the_clock_is_set(self):
+        f = self.ftp()
+        now = int(time.time())
+        self.assertRegex(f.sendcmd("XCLOCK ask"), r"^200 time=\d+ chip=1700000000 zone=60 summer=60$")
+        self.assertLess(abs(self.info(f)["time"] + 3654 - now), 3)
+        self.assertRegex(f.sendcmd(f"XCLOCK set {now + 7200}"), r"^200 time=")
+        self.assertLess(abs(self.info(f)["time"] - 7200 - now), 3)
+        for bad in ("XCLOCK", "XCLOCK set", "XCLOCK set 5", "XCLOCK set 1798329600x", "XCLOCK set 99999999999", "XCLOCK auto on", "XCLOCK auto on 9999", "XCLOCK auto on 5x"):
+            with self.assertRaises(ftplib.error_perm):
+                f.sendcmd(bad)
+        (self.root / "started").touch()  # a game may count by it
+        self.no(f, f"XCLOCK set {now}", "not in its menu")
+        (self.root / "started").unlink()
+        (self.root / "no_clock").touch()
+        self.no(f, f"XCLOCK set {now}", "did not take the time")
+        self.assertEqual(self.err, ["CLOCK\n", "CLOCK\n"])
+
+    def test_a_zone_that_is_not_told(self):
+        f = self.ftp()
+        self.assertNotIn("zone=", f.sendcmd("XINFO"))
+        self.assertNotIn("zone=", f.sendcmd("XCLOCK ask"))
+
+    def time_server(self, *says):
+        """Answers one after the other: how many seconds it is wrong; `None`: not at all; bytes: just those."""
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.bind(("127.0.0.1", 0))
+        self.addCleanup(s.close)
+        self.asked = []
+
+        def serve():
+            while True:
+                try:
+                    data, to = s.recvfrom(200)
+                except OSError:
+                    return
+                say = says[min(len(self.asked), len(says) - 1)]
+                self.asked.append(data)
+                if isinstance(say, bytes):
+                    s.sendto(say, to)
+                elif say is not None:
+                    s.sendto(struct.pack(">BBbb12s8s8s8sII", 0x24, 2, 0, -20, bytes(12), bytes(8), data[40:48], bytes(8), (int(time.time()) + say + 2208988800) % 2**32, 0), to)
+        threading.Thread(target=serve, daemon=True).start()
+        return str(s.getsockname()[1])
+
+    def test_a_lost_clock_is_set_from_the_network(self):
+        lost = str(1104537600 - int(time.time()))  # 2005
+        # One server says nothing, one something wrong, one is not a time server: two that agree are needed.
+        port = self.time_server(None, 500000, b"x" * 48, 0, 0)
+        self.again(FAKE_CLOCK=lost, FAKE_NTP=port)
+        f = self.ftp()
+        time.sleep(1)
+        self.assertEqual((self.err, self.asked), ([], []))  # nobody chose it
+        self.assertRegex(f.sendcmd("XCLOCK auto on 60"), "^200 time=")
+        self.assertEqual((self.root / "dev_hdd0/tmp/ps3upload/clock.txt").read_text(), "on 60")
+        self.until(lambda: self.info(f)["mended"] == 1, 40)
+        self.assertLess(abs(self.info(f)["time"] + 3600 - time.time()), 4)  # so that the menu shows the right time
+        self.assertEqual([e for e in self.err if e != "CLOCK\n"], ["TV: PS3Upload set the clock: the PS3 had lost the time.\n"])
+        self.assertEqual(self.err.count("CLOCK\n"), 1)
+        self.until(lambda: not (self.root / "dev_hdd0/tmp/ps3upload/trying").exists())
+        # After the next power cut it does the same without anybody.
+        self.again(FAKE_CLOCK=lost, FAKE_NTP=self.time_server(0))
+        f = self.ftp()
+        self.until(lambda: self.info(f)["mended"] == 1, 40)
+        self.assertEqual((self.info(f)["itself"], self.info(f)["lead"]), (1, 60))
+        f.sendcmd("XCLOCK auto off")
+        self.again(FAKE_CLOCK=lost, FAKE_NTP=self.time_server(0))
+        time.sleep(1)
+        self.assertEqual((self.err, self.asked), ([], []))
+
+    def test_a_clock_that_is_a_little_wrong_stays(self):
+        ours = self.root / "dev_hdd0/tmp/ps3upload"
+        ours.mkdir()
+        (ours / "clock.txt").write_text("on -60")
+        self.again(FAKE_CLOCK="-3654", FAKE_NTP=self.time_server(0))
+        time.sleep(1.5)
+        f = self.ftp()
+        self.assertEqual((self.err, self.asked, self.info(f)["itself"], self.info(f)["lead"]), ([], [], 1, -60))
+        said = dict(x.split("=") for x in f.sendcmd("XCLOCK net").split()[1:])  # only asks
+        self.assertLess(abs(int(said["net"]) - int(said["time"]) - 3654), 3)
+        self.assertEqual(self.err, [])
+
+    def test_no_network_no_time(self):
+        self.no(self.ftp(), "XCLOCK net", "No time server answered")
+
+    def test_the_fan_in_a_pretend_ps3(self):
+        exe = f"{self.dir.name}/fan_sim"
+        subprocess.run([os.environ.get("CC", "cc"), "-g", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", f"-I{HERE}/shim",
+                        f"-I{HERE}/../common", str(HERE / "fan_sim.c"), "-o", exe, "-lpthread"], check=True)
+        r = subprocess.run([exe], capture_output=True, text=True)
+        self.assertEqual((r.returncode, r.stdout), (0, ""), r.stderr)
 
     def test_the_menu_installs_a_package(self):
         f = self.ftp()
@@ -504,7 +700,6 @@ class Helper(unittest.TestCase):
         f = self.ftp()
         with self.assertRaises(ftplib.error_perm):
             f.sendcmd("XPLAY start")
-        f.mkd("/dev_hdd0/tmp")
         f.mkd("/dev_hdd0/tmp/ps3upload")
         self.put(f, "/dev_hdd0/tmp/ps3upload/play.sprx", b"plugin")
         self.assertEqual(f.sendcmd("XPLAY start"), "200 slot 6")
