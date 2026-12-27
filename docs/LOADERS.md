@@ -175,14 +175,17 @@ as it was, or the saved original is written back over it (the file is never empt
   the change takes up to 0.8 s. A connection to port 9293 that hangs up at once ends Remote Play there with error
   80010235: never only look whether that port is open. Games in Remote Play were not tried.
 - **The large picture** (2026-12-27, that PS3): asked with `PREMO-Video-Codec-Ability: M4HD,...` and
-  `PREMO-Video-Resolution: 864x480` (`WISHES` in `premo.rs`), it sends MPEG-4 part 2 (packets of kind 0xFA) with 864x480, 30 a
+  `PREMO-Video-Resolution: 720x480` (`WISHES` in `premo.rs`), it sends MPEG-4 part 2 (packets of kind 0xFA) with that size, 30 a
   second, a whole one every second, up to 2.5 Mbit/s (the menu takes about 1), and **all of the TV's picture**. It does not
   offer that by itself. No browser plays this kind: `client/src/mpeg4.ts` decodes it, in a worker (`mpeg4.worker.ts`), 2 ms a
-  picture on an M1 Max. 720x480, which is what the PS3 draws, looks the same. Not tried in a game: there it may give H.264 or
+  picture on an M1 Max. Up to 864x480 is allowed, but 720x480 is what the PS3 draws: anything else is less sharp (0.8 to 3 dB, measured on pictures of the menu). Not tried in a game: there it may give H.264 or
   a smaller size, which play too. While somebody plays, the TV's own picture in the video memory only says "Remote Play
   in Progress"; the menu is drawn in the same place for a seventh of the time, so it cannot be read from there.
 - The damage after 20 to 45 s: of the whole pictures, the only encrypted ones, single bytes are wrong from then on (measured:
-  from 24 s on, in every one). A new session every 19 s stays necessary.
+  from 24, 26, 29 and 38 s on, in nearly every one). The page says so when it cannot decode one (`again`), and the engine starts
+  another session, or before that in a quiet moment (`time_for_another`). Its price, measured: good-bye 20 ms, search 25 ms, the
+  new session 450 ms, its first picture 250 ms. There is no way around: a second video in the same session is refused (80029802), a
+  session beside the old one too (80029840), and a video that is closed ends its session.
 - What the PS3 says about its small pictures (2026-12-26, that PS3): sizes 320x240, 432x240, 480x272; 128 to 1024 kbit/s, 512 to begin with; 30 pictures a second at most. `best_rate` asks for 1024 (`Mode:
   change-bitrate`, signed with a mark of its own; the first request is often dropped): up to a quarter more for each
   picture of the menu. These are the middle 90 % of the TV's picture, in both directions.

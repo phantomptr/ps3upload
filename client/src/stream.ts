@@ -109,8 +109,10 @@ export class Player {
   /** Turns a JPEG into numbers. */
   private reader: CanvasRenderingContext2D | null = null;
   private size: Size = { w: 0, h: 0 };
-  /** Pictures shown so far. */
-  shown = 0;
+  /** Pictures shown so far, also those of our own. */
+  get shown() {
+    return this.screen.drawn;
+  }
 
   static works(): boolean {
     return typeof VideoDecoder !== "undefined";
@@ -120,6 +122,8 @@ export class Player {
     host: HTMLElement,
     /** The first picture, and every one of another size. */
     private readonly onSize: (size: Size) => void,
+    /** The pictures are damaged from now on, until the engine starts another session. */
+    private readonly onDamaged: () => void = () => {},
   ) {
     this.screen = new Screen(host);
     // Made while the click that started it still counts, or the browser keeps it silent.
@@ -147,7 +151,10 @@ export class Player {
 
   private paint(picture: VideoFrame | ImageData, w: number, h: number, menu?: MenuPicture) {
     this.screen.show(picture, { w, h }, menu);
-    this.shown += 1;
+    this.sized(w, h);
+  }
+
+  private sized(w: number, h: number) {
     if (this.size.w !== w || this.size.h !== h) this.onSize((this.size = { w, h }));
   }
 
@@ -212,9 +219,12 @@ export class Player {
   private takeLarge({ data }: Packet) {
     if (!this.large) {
       const worker = new Worker(new URL("./mpeg4.worker.ts", import.meta.url), { type: "module" });
-      worker.onmessage = ({ data: { width, height, pixels } }: MessageEvent<FromWorker>) => {
+      worker.onmessage = ({ data }: MessageEvent<FromWorker>) => {
         if (this.stopped) return;
-        this.paint(new ImageData(new Uint8ClampedArray(pixels), width, height), width, height);
+        if ("damaged" in data) return this.onDamaged();
+        const { width: w, height: h, pixels, moves } = data;
+        this.screen.film(new ImageData(new Uint8ClampedArray(pixels), w, h), { w, h }, moves);
+        this.sized(w, h);
         worker.postMessage({ used: pixels } satisfies ToWorker, [pixels]);
       };
       this.large = worker;

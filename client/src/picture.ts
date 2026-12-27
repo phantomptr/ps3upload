@@ -7,6 +7,7 @@
  *    Devices, LICENSES/FidelityFX-FSR-MIT.txt).
  *  - `off`: as it comes; the browser makes it larger.
  */
+import { Beat, BETWEEN, BLEND, CALM, SMOOTH } from "./film";
 import type { MenuPicture } from "./menu";
 import network from "./shaders/upscale.glsl?raw";
 
@@ -19,8 +20,10 @@ export interface Look {
   brightness: number;
   contrast: number;
   colour: number;
+  /** Pictures of our own between those of the PS3. */
+  motion: boolean;
 }
-export const PLAIN: Look = { enhance: "smart", sharpen: 40, brightness: 0, contrast: 0, colour: 0 };
+export const PLAIN: Look = { enhance: "smart", sharpen: 40, brightness: 0, contrast: 0, colour: 0, motion: true };
 
 const KEY = "ps3upload.look";
 /** What was chosen last; anything odd is as at first. */
@@ -41,6 +44,7 @@ export function readLook(raw: string | null): Look {
     brightness: number("brightness", -50, 50),
     contrast: number("contrast", -50, 50),
     colour: number("colour", -50, 50),
+    motion: typeof was.motion === "boolean" ? was.motion : PLAIN.motion,
   };
 }
 export const savedLook = () => readLook(localStorage.getItem(KEY));
@@ -56,12 +60,25 @@ const MOST = 4;
 /** The size to draw a `from` picture in, for `box` points of the screen. Never smaller than it is, and no side longer
  *  than `longest`, which is all that this graphics chip takes. */
 export function drawnSize(from: Size, box: Size, longest = Infinity): Size {
+  if (isWide(from)) {
+    // Its points are not square: at once in the shape it has on the screen, so that nothing pulls it once more.
+    const { w } = wideIn(box);
+    const width = Math.max((from.h * 16) / 9, Math.min(w, from.h * MOST * (16 / 9), longest));
+    return { w: Math.round(width), h: Math.round((width * 9) / 16) };
+  }
   const by = Math.max(1, Math.min(MOST, box.w / from.w, box.h / from.h, longest / Math.max(from.w, from.h)));
   return { w: Math.round(from.w * by), h: Math.round(from.h * by) };
 }
 
 /** Whether these are the points of a wide screen (16 to 9), whatever their number says: the PS3's 720 x 480 and 864 x 480. */
 export const isWide = ({ w, h }: Size) => h === 480 && (w === 720 || w === 864);
+
+/** Of each 8 x 8 points of a large picture: how far away it was in the one before, across and down, in half points. */
+export interface Moves {
+  across: number;
+  down: number;
+  half: Int16Array;
+}
 
 /** The middle of `box` in the shape of a wide screen. */
 export function wideIn(box: Size) {
@@ -74,9 +91,13 @@ export function wideIn(box: Size) {
 const TOO_SLOW = 28;
 const LOOKED_AT = 45;
 
-/** How often the network may double the picture: less on a device that is too slow for it. */
+/** How often the network may double the picture, and how many pictures there may be for each of the PS3's: less on a device
+ *  that is too slow for it. */
 export class Pace {
   private readonly times: number[] = [];
+  /** How many pictures are drawn for each that comes, and how many at most. */
+  steps = 1;
+  most = 4;
   constructor(public doubles: number) {}
 
   /** One picture that was drawn with `doubles` took so long. `hidden`: nobody saw it. Browsers let a page that is not
@@ -88,7 +109,10 @@ export class Pace {
     if (this.times.length < LOOKED_AT) return;
     const middle = this.times.toSorted((a, b) => a - b)[LOOKED_AT >> 1]!;
     this.times.length = 0;
-    if (middle > TOO_SLOW && this.doubles > 0) this.doubles -= 1;
+    if (middle <= TOO_SLOW / this.steps) return;
+    // Clear is worth more than smooth.
+    if (this.steps > 1) this.most = this.steps = this.steps / 2;
+    else if (this.doubles > 0) this.doubles -= 1;
   }
 }
 
@@ -125,6 +149,9 @@ void main() {
   uv = p * 0.5 + 0.5;
   gl_Position = vec4(p, 0.0, 1.0);
 }`;
+
+/** Milliseconds from the old picture to the new ones, after a hole. */
+const OVER = 220;
 
 /** What mpv gives a shader of its own, for ours. */
 const stepCode = ({ reads, code }: Step) => `#version 300 es
@@ -324,7 +351,9 @@ export class Painter {
   private readonly net = steps(network);
   private readonly fine: WebGLTexture;
   private readonly still: WebGLTexture;
-  private readonly pace: Pace;
+  private readonly moves: WebGLTexture;
+  private readonly floats: boolean;
+  readonly pace: Pace;
   private readonly longest: number;
 
   constructor(readonly canvas: HTMLCanvasElement) {
@@ -333,7 +362,8 @@ export class Painter {
     if (!gl) throw new Error("no WebGL 2");
     this.gl = gl;
     // The network counts with numbers below 0 and above 1.
-    this.pace = new Pace(gl.getExtension("EXT_color_buffer_float") || gl.getExtension("EXT_color_buffer_half_float") ? 2 : 0);
+    this.floats = !!(gl.getExtension("EXT_color_buffer_float") || gl.getExtension("EXT_color_buffer_half_float"));
+    this.pace = new Pace(this.floats ? 2 : 0);
     this.longest = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
@@ -342,6 +372,7 @@ export class Painter {
     this.input = this.texture(gl.LINEAR);
     this.fine = this.texture(gl.LINEAR);
     this.still = this.texture(gl.LINEAR);
+    this.moves = this.texture(gl.NEAREST);
   }
 
   get lost() {
@@ -353,16 +384,90 @@ export class Painter {
     return this.pace.doubles > 0;
   }
 
-  /** `menu`: `picture` is its coarse one, and it has the fine points too. */
-  draw(picture: TexImageSource, from: Size, box: Size, look: Look, menu?: MenuPicture) {
-    const { gl, pace } = this;
-    const start = performance.now();
-    const hidden = document.hidden;
+  /** The names of the last two large pictures, as `calm` left them: the newest first. */
+  private film = ["calm0", "calm1"];
+  private filmed: Size = { w: 0, h: 0 };
+  /** Since when the picture from before a hole goes over into the new ones. 0: not now. */
+  private holds = 0;
+
+  get holding() {
+    return this.holds > 0;
+  }
+
+  /** A large picture came. `moves`: for `between`. */
+  take(picture: TexImageSource, size: Size, moves: Moves | null, hole = false) {
+    const { gl } = this;
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.input);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, picture);
+    const known = this.filmed.w === size.w && this.filmed.h === size.h;
+    if (hole && known) {
+      const last = this.textures.get(this.film[0]!)!.tex;
+      this.pass("held", size, BLEND, { before: last, t: last }, { when: 1 });
+      this.holds = performance.now();
+    } else if (!known) this.holds = 0;
+    this.filmed = { ...size };
+    this.film.reverse();
+    this.pass(this.film[0]!, size, CALM, { t: this.input, before: known ? this.textures.get(this.film[1]!)!.tex : this.input }, { known: known ? 1 : 0 }, true);
+    if (moves) {
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.moves);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 2);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG16I, moves.across, moves.down, 0, gl.RG_INTEGER, gl.SHORT, moves.half);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    }
+  }
+
+  /** The newest large picture, or with `when` below 1 one on the way to it. */
+  play(when: number, box: Size, look: Look) {
+    const size = this.filmed;
+    const [now, before] = this.film.map((name) => this.textures.get(name)?.tex);
+    if (!now) return;
+    let shown: WebGLTexture = now;
+    if (when < 1 && before) shown = this.pass("between", size, BETWEEN, { before, t: now, moves: this.moves }, { when }).tex;
+    if (this.holds) {
+      const gone = (performance.now() - this.holds) / OVER;
+      if (gone >= 1) this.holds = 0;
+      else shown = this.pass("over", size, BLEND, { before: this.textures.get("held")!.tex, t: shown }, { when: gone * gone * (3 - 2 * gone) }).tex;
+    }
+    if (look.enhance !== "off") shown = this.pass("smooth", size, SMOOTH, { t: shown }, {}).tex;
+    this.enlarge(shown, size, box, look);
+  }
+
+  /** One shader at the picture's own size. */
+  private pass(to: string, size: Size, code: string, reads: Record<string, WebGLTexture>, numbers: Record<string, number>, fine = false) {
+    const { gl } = this;
+    // The small ones after the point stay: a little new each time would else be nothing.
+    const out = this.into(to, size, fine && this.floats, true);
+    const { program, at } = this.program(code, code);
+    gl.useProgram(program);
+    Object.entries(reads).forEach(([name, tex], unit) => {
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.uniform1i(at(name), unit);
+    });
+    gl.uniform2i(at("maxp"), size.w - 1, size.h - 1);
+    for (const [name, value] of Object.entries(numbers)) gl.uniform1f(at(name), value);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.activeTexture(gl.TEXTURE0);
+    return out;
+  }
+
+  /** `menu`: `picture` is its coarse one, and it has the fine points too. */
+  draw(picture: TexImageSource, from: Size, box: Size, look: Look, menu?: MenuPicture) {
+    const { gl } = this;
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.input);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, picture);
+    this.enlarge(this.input, from, box, look, menu);
+  }
+
+  private enlarge(input: WebGLTexture, from: Size, box: Size, look: Look, menu?: MenuPicture) {
+    const { gl, pace } = this;
+    const start = performance.now();
+    const hidden = document.hidden;
     const out = look.enhance === "off" ? from : drawnSize(from, box, this.longest);
-    let now: { tex: WebGLTexture } & Size = { tex: this.input, ...from };
+    let now: { tex: WebGLTexture } & Size = { tex: input, ...from };
     if (look.enhance === "smart") {
       const most = this.longest / 2;
       for (let n = 0; n < pace.doubles && out.w > now.w * 1.15 && Math.max(now.w, now.h) <= most; n++) {
@@ -376,7 +481,7 @@ export class Painter {
       }
     }
     // EASU is good for twice the size at a time.
-    for (let n = 0; look.enhance !== "off" && out.w > now.w * 1.02; n++) {
+    for (let n = 0; look.enhance !== "off" && (out.w > now.w * 1.02 || (n === 0 && out.h !== now.h && out.w >= now.w)); n++) {
       const to = out.w > now.w * 2.2 ? { w: now.w * 2, h: now.h * 2 } : out;
       now = this.easu(now, to, `easu${n}`);
     }
@@ -492,7 +597,7 @@ export class Painter {
   }
 
   /** A texture of this size to draw into, ready for it. */
-  private into(name: string, { w, h }: Size, fine: boolean): Texture {
+  private into(name: string, { w, h }: Size, fine: boolean, soft = !fine): Texture {
     const { gl } = this;
     let to = this.textures.get(name);
     if (!to || to.w !== w || to.h !== h) {
@@ -500,7 +605,7 @@ export class Painter {
         gl.deleteTexture(to.tex);
         gl.deleteFramebuffer(to.frame);
       }
-      to = { tex: this.texture(fine ? gl.NEAREST : gl.LINEAR), frame: gl.createFramebuffer(), w, h, fine };
+      to = { tex: this.texture(soft ? gl.LINEAR : gl.NEAREST), frame: gl.createFramebuffer(), w, h, fine };
       gl.texStorage2D(gl.TEXTURE_2D, 1, fine ? gl.RGBA16F : gl.RGBA8, w, h);
       gl.bindFramebuffer(gl.FRAMEBUFFER, to.frame);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, to.tex, 0);
@@ -579,7 +684,66 @@ export class Screen {
     return !this.painter;
   }
 
+  /** Pictures drawn so far. */
+  drawn = 0;
+  private readonly beat = new Beat();
+  private between = false;
+  private shownPlace = -1;
+  private turn = 0;
+  private turned = 0;
+  /** Milliseconds between two pictures of this screen. */
+  private refresh = 1000 / 60;
+
+  /** One of the PS3's large pictures; what is between them comes from here. */
+  film(picture: ImageData, size: Size, moves: Moves | null) {
+    this.wide = isWide(size);
+    if (this.painter?.lost) this.canvas = this.fresh(true);
+    this.place();
+    if (!this.painter) return this.show(picture, size);
+    const near = this.beat.came(performance.now());
+    try {
+      this.painter.take(picture, size, near ? moves : null, !near);
+    } catch {
+      this.painter.release();
+      this.canvas = this.fresh(false);
+      return this.show(picture, size);
+    }
+    this.between = near && !!moves;
+    this.shownPlace = -1;
+    this.turned = 0;
+    if (!this.turn) this.turn = requestAnimationFrame(this.onTurn);
+  }
+
+  /** With every picture of the screen: is there another one to draw? */
+  private readonly onTurn = (at: number) => {
+    const { painter } = this;
+    if (!painter) return void (this.turn = 0);
+    if (this.turned) {
+      const gap = at - this.turned;
+      if (gap > 3 && gap < 40) this.refresh += (gap - this.refresh) * 0.05;
+    }
+    this.turned = at;
+    const now = performance.now();
+    // Two for each of the PS3's, four on a screen that shows 120 a second.
+    const { pace } = painter;
+    pace.steps = this.look.motion ? Math.min(pace.most, this.refresh < 10 ? 4 : 2) : 1;
+    const place = this.between ? this.beat.place(now, pace.steps) : 1;
+    if (place !== this.shownPlace || painter.holding) {
+      try {
+        painter.play(place, { w: this.box.w * devicePixelRatio, h: this.box.h * devicePixelRatio }, this.look);
+        this.drawn += 1;
+      } catch {
+        painter.release();
+        this.canvas = this.fresh(false);
+      }
+      this.shownPlace = place;
+    }
+    // Nothing came for a while: it starts again with the next picture.
+    this.turn = this.beat.quiet(now) ? 0 : requestAnimationFrame(this.onTurn);
+  };
+
   show(picture: VideoFrame | ImageData, size: Size, menu?: MenuPicture) {
+    this.drawn += 1;
     this.wide = isWide(size);
     // The graphics chip was taken away (sleep, a new driver): once more from the start.
     if (this.painter?.lost) this.canvas = this.fresh(true);
@@ -631,6 +795,7 @@ export class Screen {
   }
 
   remove() {
+    cancelAnimationFrame(this.turn);
     this.watch.disconnect();
     this.painter?.release();
     this.painter = null;

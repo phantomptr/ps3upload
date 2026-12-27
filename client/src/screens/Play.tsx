@@ -89,7 +89,7 @@ export function Play({ console }: { console: Console }) {
     setWant(want);
     setState("connecting");
     if (want !== "control" && screen.current) {
-      player.current = new Player(screen.current, setSize);
+      player.current = new Player(screen.current, setSize, () => socket.current?.readyState === WebSocket.OPEN && socket.current.send("again"));
     }
     const s = new WebSocket(api.playUrl(console.id, want));
     s.binaryType = "arraybuffer";
@@ -409,6 +409,19 @@ function Tuning({ look, missing, onLook, onClose }: { look: Look; missing: Missi
             ))}
           </div>
           <p className="text-xs text-white/65">{t(look.enhance === "smart" && missing ? "look_slow" : `look_${look.enhance}_about`)}</p>
+          <label className="block" title={t("look_motion_about")}>
+            <span className="flex items-center justify-between gap-3 text-xs">
+              {t("look_motion")}
+              <input
+                type="checkbox"
+                tabIndex={-1}
+                checked={look.motion}
+                onChange={(e) => onLook({ ...look, motion: e.target.checked })}
+                onPointerUp={(e) => e.currentTarget.blur()}
+                className="size-4 accent-white"
+              />
+            </span>
+          </label>
           {look.enhance !== "off" && slider("sharpen", 0)}
           {(["brightness", "contrast", "colour"] as const).map((key) => slider(key, -50))}
         </>

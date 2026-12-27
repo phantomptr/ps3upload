@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { Beat } from "./film";
 import { drawnSize, Pace, PLAIN, readLook, steps, wideIn } from "./picture";
 import network from "./shaders/upscale.glsl?raw";
 
@@ -8,6 +9,14 @@ test("a size for the screen", () => {
   expect(drawnSize(ps3, { w: 5000, h: 3000 })).toEqual({ w: 1920, h: 1088 }); // more wins nothing
   expect(drawnSize(ps3, { w: 200, h: 100 })).toEqual(ps3);
   expect(drawnSize({ w: 640, h: 360 }, { w: 3840, h: 2160 }, 2048)).toEqual({ w: 2048, h: 1152 }); // a small graphics chip
+});
+
+test("the large pictures get their shape at once", () => {
+  const ps3 = { w: 720, h: 480 };
+  expect(drawnSize(ps3, { w: 1920, h: 1080 })).toEqual({ w: 1920, h: 1080 });
+  expect(drawnSize(ps3, { w: 1920, h: 1200 })).toEqual({ w: 1920, h: 1080 });
+  expect(drawnSize(ps3, { w: 300, h: 200 })).toEqual({ w: 853, h: 480 });
+  expect(drawnSize(ps3, { w: 9000, h: 9000 }, 2048)).toEqual({ w: 2048, h: 1152 });
 });
 
 test("the PS3's 720 points are for a wide screen, whatever the window is", () => {
@@ -38,7 +47,8 @@ test("less to do only for a device that is too slow, and one step at a time", ()
 
 test("only what can be is taken from the settings", () => {
   for (const odd of [null, "", "no", "null", "[]", '{"enhance":"magic","sharpen":"x"}']) expect(readLook(odd)).toEqual(PLAIN);
-  expect(readLook('{"enhance":"off","sharpen":900,"brightness":-7.4,"contrast":-90,"colour":null}')).toEqual({ enhance: "off", sharpen: 100, brightness: -7, contrast: -50, colour: 0 });
+  expect(readLook('{"enhance":"off","sharpen":900,"brightness":-7.4,"contrast":-90,"colour":null}')).toEqual({ enhance: "off", sharpen: 100, brightness: -7, contrast: -50, colour: 0, motion: true });
+  expect(readLook('{"motion":false}').motion).toBe(false);
 });
 
 test("the passes of the network", () => {
@@ -52,4 +62,28 @@ test("the passes of the network", () => {
   }
   expect(all.map((s) => s.by)).toEqual([...all.slice(1).map(() => 1), 2]);
   expect(all.at(-1)!.writes).toBe("MAIN");
+});
+
+test("when a picture between two others is due", () => {
+  const beat = new Beat();
+  expect(beat.came(1000)).toBe(false); // the first one
+  expect(beat.came(1033)).toBe(true);
+  expect(beat.place(1033, 2)).toBe(0.5);
+  expect(beat.place(1043, 2)).toBe(0.5);
+  expect(beat.place(1050, 2)).toBe(1);
+  expect(beat.place(2000, 2)).toBe(1);
+  expect([1033, 1041, 1050, 1058].map((now) => beat.place(now, 4))).toEqual([0.25, 0.5, 0.75, 1]);
+  expect(beat.place(1033, 1)).toBe(1);
+  expect(beat.quiet(1500)).toBe(false);
+  expect(beat.quiet(1700)).toBe(true);
+  expect(beat.came(1700)).toBe(false); // a hole before it
+});
+
+test("pictures of our own go before the sharp letters do", () => {
+  const pace = new Pace(2);
+  pace.steps = 2;
+  for (let n = 0; n < 45; n++) pace.took(20, 2, false);
+  expect([pace.most, pace.steps, pace.doubles]).toEqual([1, 1, 2]);
+  for (let n = 0; n < 90; n++) pace.took(20, 2, false);
+  expect(pace.doubles).toBe(2);
 });

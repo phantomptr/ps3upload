@@ -172,6 +172,21 @@ export class Mpeg4 {
   private moves = new Int16Array(0);
   private readonly block = new Int32Array(64);
 
+  /** For each 8 x 8 points, row after row: how far away they were in the picture before, across and down, in half points. */
+  motion(): { across: number; down: number; half: Int16Array<ArrayBuffer> } {
+    const { across, moves } = this;
+    const down = this.height / 8;
+    const half = new Int16Array(across * 2 * down * 2);
+    for (let y = 0, i = 0; y < down; y++) {
+      for (let x = 0; x < across * 2; x++) {
+        const at = ((y >> 1) * across + (x >> 1)) * 8 + ((y & 1) * 2 + (x & 1)) * 2;
+        half[i++] = moves[at]!;
+        half[i++] = moves[at + 1]!;
+      }
+    }
+    return { across: across * 2, down, half };
+  }
+
   /** What a packet has. Null: no picture (its settings only, or one that is as the one before). */
   decode(data: Uint8Array): Planes | null {
     let shown: Planes | null = null;

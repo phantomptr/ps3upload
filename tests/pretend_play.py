@@ -42,9 +42,9 @@ class Large(RemotePlay):
 
     def _session(self, s, head, who):
         self.wish = (head.get("premo-video-codec-ability", "").split(",")[0], head.get("premo-video-resolution"))
-        if self.wish != ("M4HD", "864x480"):
+        if self.wish != ("M4HD", "720x480"):
             return super()._session(s, head, who)
-        return super()._session(self.Changed(s, lambda b: b.replace(b"-Codec: AVC\r\nPREMO-Video-Resolution: 480x272", b"-Codec: M4HD\r\nPREMO-Video-Resolution: 864x480")), head, who)
+        return super()._session(self.Changed(s, lambda b: b.replace(b"-Codec: AVC\r\nPREMO-Video-Resolution: 480x272", b"-Codec: M4HD\r\nPREMO-Video-Resolution: 720x480")), head, who)
 
     def _stream(self, s, kind, now):
         if kind == "video":  # another kind of packet; its number is after the length of the piece
@@ -90,7 +90,7 @@ class Play(test_play.Whole):
         page = self.play(console=Large, video=film)
         self.until(lambda: len(self.pictures((5, 6))) > 40)
         got = self.pictures((5, 6))
-        self.assertEqual(self.rp.wish, ("M4HD", "864x480"))
+        self.assertEqual(self.rp.wish, ("M4HD", "720x480"))
         self.assertEqual([x[5:] for x in got[:36]], film * 3)
         self.assertEqual([x[0] for x in got[:12]], [6, *[5] * 8, 6, 5, 5])
         self.assertEqual((self.pictures(), self.said("error")), ([], []))
@@ -116,6 +116,35 @@ class Play(test_play.Whole):
         gap = max(b - a for a, b in zip(times, times[1:]))
         print(f"longest pause in the picture: {gap:.2f} s")
         self.assertLess(gap, 0.6)
+
+    def test_a_new_session_when_it_is_time(self):
+        """The large picture: at once when the page says it is damaged, else in a quiet moment after 21 s."""
+        at = [m.start() for m in re.finditer(b"\0\0\1\xb6", FILM)]
+        film = [FILM[a:b] for a, b in zip([0, *at[1:]], [*at[1:], None])]
+        page = self.play(console=Large, video=[p + bytes(-len(p) % 16) for p in film])
+        self.until(lambda: len(self.pictures((5, 6))) > 10)
+        page.send("again")  # too early: that is about the one before
+        time.sleep(4)
+        self.assertEqual(self.rp.sessions, 1)
+        page.send("again")
+        self.until(lambda: self.said("reset"), 3)
+        began = time.monotonic()
+        page.send("again")
+        time.sleep(2)
+        self.assertEqual(self.rp.sessions, 2)
+        # Somebody plays: no pause now.
+        while time.monotonic() - began < 24:
+            page.send(bytes([0, 0x40 * (int(time.monotonic() * 4) % 2), 0, *REST[3:]]))
+            time.sleep(0.1)
+        self.assertEqual(self.rp.sessions, 2)
+        # Something is held, for long.
+        page.send(bytes([0, 0x40, 0, *REST[3:]]))
+        time.sleep(2.5)
+        self.assertEqual(self.rp.sessions, 2)
+        page.send(bytes(REST))
+        self.until(lambda: self.rp.sessions == 3, 4)
+        self.assertEqual(self.said("error"), [])
+        page.close()
 
     def test_a_game_starts(self):
         page = self.play()

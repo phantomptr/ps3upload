@@ -5,7 +5,8 @@
 //! plugin can read the menu's picture out of the video memory: slower, without sound, and not in games.
 //!
 //! The page sends seven bytes, a [`PadState`], whenever something changes. It gets text, `{"type": ...}`:
-//! `ready` once, then `reset` (the picture starts anew, also about every 20 s) or `error` (it is over); and binary: a kind (1
+//! `ready` once, then `reset` (the picture starts anew, also about every 20 s; for the large pictures as soon as the page
+//! says `again`, because they are damaged) or `error` (it is over); and binary: a kind (1
 //! picture, 2 a picture that needs no other before it, 3 sound; 5 and 6 are pictures as 1 and 2, but MPEG-4 instead of
 //! H.264: the large ones, for `mpeg4.ts`), the PS3's clock (4 bytes), the data; or 4,
 //! width and height of the menu's picture (2 bytes each; 0: a game has the screen), 0 or 1 (it has the even or
@@ -28,7 +29,7 @@ use serde_json::json;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::TcpStream;
-use tokio::sync::{mpsc, watch, Mutex};
+use tokio::sync::{mpsc, watch, Mutex, Notify};
 use tokio::task::{AbortHandle, JoinSet};
 use tokio::time::{interval, sleep, sleep_until, timeout, Instant, MissedTickBehavior};
 
@@ -60,6 +61,13 @@ const PAD_EVERY: Duration = Duration::from_millis(16);
 /// Some PS3s damage the picture 20 to 45 s into every session. A new one starts clean, and is there in a
 /// fraction of a second.
 const RENEW: Duration = Duration::from_secs(19);
+/// The page sees at once when a large picture is damaged, and says so (`again`): in four sessions of 52 to 75 s that
+/// was after 24, 26, 29 and 38 s. So a session may last until then. From this time on it ends before, in a moment when nobody
+/// presses anything: the picture stands still for half a second.
+const QUIET_FROM: Duration = Duration::from_secs(21);
+const QUIET: Duration = Duration::from_millis(1200);
+/// When the page says nothing at all.
+const LONGEST: Duration = Duration::from_secs(60);
 /// The PS3 also hangs up when a game starts or ends; then it needs a moment.
 const COMES_BACK: u32 = 4;
 const COMES_BACK_WAIT: Duration = Duration::from_millis(700);
@@ -582,6 +590,10 @@ struct Buttons {
     next: VecDeque<[u8; 3]>,
     /// How many packets `now` was in.
     sent: u32,
+    /// When something was pressed, let go or moved last.
+    touched: Option<Instant>,
+    /// Something is held, a button or a stick.
+    held: bool,
 }
 
 impl Buttons {
@@ -589,6 +601,8 @@ impl Buttons {
     const MOST: usize = 32;
 
     fn change(&mut self, pad: &PadState) {
+        self.touched = Some(Instant::now());
+        self.held = pad[..3] != [0; 3] || pad[3..].iter().any(|axis| axis.abs_diff(0x80) > 0x18);
         let new = [pad[0], pad[1], pad[2]];
         if *self.next.back().unwrap_or(&self.now) != new {
             if self.next.len() >= Self::MOST {
@@ -628,6 +642,28 @@ async fn premo_pad(
     }
 }
 
+/// Until it is time for a new session. `again`: the page says that the pictures are damaged.
+async fn time_for_another(start: Instant, large: bool, pressed: &Pressed, again: &Notify) {
+    if !large {
+        return sleep_until(start + RENEW).await;
+    }
+    loop {
+        tokio::select! {
+            // One from the session before may still be on its way.
+            () = again.notified() => if start.elapsed() > TOO_SHORT { return },
+            () = sleep(QUIET / 6) => {
+                let still = {
+                    let p = pressed.lock().unwrap();
+                    !p.held && p.touched.is_none_or(|t| t.elapsed() > QUIET)
+                };
+                if start.elapsed() > LONGEST || (start.elapsed() > QUIET_FROM && still) {
+                    return;
+                }
+            }
+        }
+    }
+}
+
 /// Plays one session after the other, until `state` has no sender any more or the PS3 does not come back.
 async fn keep_playing(
     at: SocketAddr,
@@ -635,6 +671,7 @@ async fn keep_playing(
     mut now: Live,
     state: watch::Receiver<PadState>,
     pressed: Pressed,
+    again: Arc<Notify>,
     to: mpsc::Sender<Out>,
 ) {
     let mut page = state.clone();
@@ -643,13 +680,14 @@ async fn keep_playing(
     let mut short = 0;
     loop {
         let start = now.since;
+        let large = now.session.is_large();
         let mut work = JoinSet::new();
         work.spawn(pump(now.video, to.clone()));
         work.spawn(pump(now.audio, to.clone()));
         work.spawn(premo_pad(now.pad, state.clone(), pressed.clone()));
         let mut why = tokio::select! {
             () = &mut gone => None,
-            () = sleep_until(start + RENEW) => Some(String::new()),
+            () = time_for_another(start, large, &pressed, &again) => Some(String::new()),
             ended = work.join_next() => Some(ended.and_then(Result::ok).unwrap_or_default()),
         };
         work.shutdown().await;
@@ -711,8 +749,17 @@ pub async fn run(mut page: WebSocket, c: Console, picture: bool, menu: bool) {
     let (state, watched) = watch::channel(PAD_AT_REST);
     let own_pad = live.is_none();
     let pressed = Pressed::default();
+    let again = Arc::new(Notify::new());
     let playing = live.map(|(at, device, live)| {
-        tokio::spawn(keep_playing(at, device, live, watched, pressed.clone(), out.clone()))
+        tokio::spawn(keep_playing(
+            at,
+            device,
+            live,
+            watched,
+            pressed.clone(),
+            again.clone(),
+            out.clone(),
+        ))
     });
     // While the PS3 sends its picture it takes the controller from there.
     let menu = menu && own_pad;
@@ -741,6 +788,10 @@ pub async fn run(mut page: WebSocket, c: Console, picture: bool, menu: bool) {
                         }
                         Err(_) => false,
                     },
+                    Some(Ok(Message::Text(t))) if t.as_str() == "again" => {
+                        again.notify_one();
+                        false
+                    }
                     Some(Ok(Message::Close(_)) | Err(_)) | None => break,
                     Some(Ok(_)) => false,
                 },

@@ -266,9 +266,9 @@ const BEST_RATE: u32 = 1_024_000;
 
 /// What we would like to have. The PS3 does not offer it (it names 480x272 as the largest), but a device that knows this
 /// kind of MPEG-4 gets up to 864x480 and 2.5 Mbit/s, and all of the TV's picture: of the others it cuts off a twentieth at
-/// each side. Seen on a PS3 (2026-12-27); in games it takes the kind and the size that it has for them.
+/// each side. It draws 720x480 while it plays, and anything else is that, pulled out of shape and less sharp. Seen on a PS3 (2026-12-27); in games it takes the kind and the size that it has for them.
 const WISHES: &str =
-    "PREMO-Video-Codec-Ability: M4HD,AVC/MP,AVC/CAVLC,M4V\r\nPREMO-Video-Resolution: 864x480\r\n\
+    "PREMO-Video-Codec-Ability: M4HD,AVC/MP,AVC/CAVLC,M4V\r\nPREMO-Video-Resolution: 720x480\r\n\
      PREMO-Video-Bitrate: 2500000\r\nPREMO-Video-Framerate: 30\r\n";
 const LARGE: &str = "M4HD";
 
@@ -341,6 +341,11 @@ impl Session {
         })
     }
 
+    /// Whether it sends the large pictures.
+    pub fn is_large(&self) -> bool {
+        self.video_codec == LARGE
+    }
+
     async fn stream(&self, what: &str, more: &str) -> Result<Stream> {
         let head = format!(
             "GET /sce/premo/session/{what} HTTP/1.1\r\nHost: {}\r\n{AGENT}Accept: */*;q=0.01\r\n{more}\
@@ -390,7 +395,7 @@ impl Session {
     /// Asks for the best small picture the PS3 makes: it offers 128 to 1024 kbit/s and starts with 512. Seen on a PS3
     /// (2026-12-26): up to a quarter more for each picture of the menu. The large one has its rate already.
     pub async fn best_rate(&self) -> Result<()> {
-        if self.video_codec == LARGE {
+        if self.is_large() {
             return Ok(());
         }
         let head = format!(
@@ -748,7 +753,7 @@ mod tests {
                         s.write_all(no.as_bytes()).await.unwrap();
                     }
                     "/sce/premo/session" if known => {
-                        let wished = "PREMO-Video-Resolution: 864x480\r\n";
+                        let wished = "PREMO-Video-Resolution: 720x480\r\n";
                         assert!(seen.old.load(SeqCst) || head.contains(wished));
                         let large = match seen.large.load(SeqCst) {
                             true => format!("PREMO-Video-Codec: M4HD\r\n{wished}"),
@@ -857,7 +862,7 @@ mod tests {
         let (at, seen) = start().await;
         seen.large.store(true, SeqCst);
         let s = Session::open(at, &PAIRED, "Mac").await.unwrap();
-        assert_eq!((s.video_codec.as_str(), s.resolution.as_str()), ("M4HD", "864x480"));
+        assert_eq!((s.video_codec.as_str(), s.resolution.as_str()), ("M4HD", "720x480"));
         s.best_rate().await.unwrap();
         assert_eq!(seen.rates.load(SeqCst), 0); // it would only make it worse
         let mut video = s.video().await.unwrap();

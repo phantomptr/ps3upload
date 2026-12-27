@@ -465,7 +465,9 @@ class Page:
             pass
 
     def send(self, data):
-        self.s.sendall(bytes([0x82, 0x80 | len(data)]) + bytes(4) + data)
+        """Text or bytes."""
+        kind, data = (0x81, data.encode()) if isinstance(data, str) else (0x82, data)
+        self.s.sendall(bytes([kind, 0x80 | len(data)]) + bytes(4) + data)
 
     def next(self):
         head = self.f.read(2)
