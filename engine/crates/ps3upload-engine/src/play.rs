@@ -515,6 +515,7 @@ fn message(out: Out) -> Option<Message> {
             binary(5 + u8::from(whole), clock, data)
         }
         Out::Packet(Packet::Audio { clock, data }) => binary(3, clock, data),
+        Out::Packet(Packet::Atrac3 { clock, data }) => binary(7, clock, data),
         Out::Menu(w, h, data) => binary(4, u32::from(w) << 16 | u32::from(h), data),
         Out::Packet(Packet::Reset) => text(json!({ "type": "reset" })),
         Out::Packet(Packet::Off) => text(json!({ "type": "error", "text": "The PS3 turns off" })),

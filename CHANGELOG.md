@@ -8,9 +8,9 @@ What's new in PS3Upload, written for humans.
 
 The first version. So far it was tried on one real PS3 with custom firmware: opening it, updating it over the network,
 sending files and copying them back, copying and moving on the PS3 and to and from a USB drive in it, installing a package, the games list, temperatures, the
-fan target, starting with the PS3, seeing and controlling the menu, and Remote Play in the menu; with made-up ones also
-backing up a save and putting it back, and a disc image. **Not tried yet: PS3HEN, games in Remote Play, starting and
-closing games, a real game's save or disc image, copying a disc game's folder, files over 4 GB on a USB drive,
+fan target, starting with the PS3, seeing and controlling the menu, Remote Play in the menu and in one game (up to its first
+screen), closing that game, and its disc image; with a made-up one also backing up a save and putting it back. **Not tried yet: PS3HEN, playing a
+game for longer in Remote Play, starting games from the app, a real game's save, copying a disc game's folder, files over 4 GB on a USB drive,
 updates of games, Smart cooling for longer than a minute, the phone apps with a real PS3 (they ran in simulators),
 and updating the app from inside itself on Windows and Linux. Please report what does not work there.**
 

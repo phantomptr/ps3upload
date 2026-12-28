@@ -462,11 +462,13 @@ pub enum Packet {
     Mpeg4 { clock: u32, whole: bool, data: Vec<u8> },
     /// AAC, one frame.
     Audio { clock: u32, data: Vec<u8> },
+    /// ATRAC3, from some games.
+    Atrac3 { clock: u32, data: Vec<u8> },
     /// Start decoding anew, with the next whole picture.
     Reset,
     /// The PS3 turns off.
     Off,
-    /// A kind this cannot play (ATRAC3 from some old games).
+    /// A kind this does not know.
     Other(u8),
 }
 
@@ -485,9 +487,7 @@ impl Stream {
             }
             let length = usize::from(u16::from_be_bytes([chunk[16], chunk[17]]));
             let mut data = chunk.split_off(PACKET_HEADER);
-            if length > 0 {
-                data.truncate(length);
-            }
+            data.truncate(true_length(length, data.len()));
             Ok(match open_packet(&chunk, data, &self.keys) {
                 Packet::Mpeg4 { clock, whole: true, data } if !has_settings(&data) => {
                     Packet::Mpeg4 { clock, whole: true, data: [&self.config[..], &data].concat() }
@@ -541,6 +541,15 @@ fn is_whole_mpeg4(data: &[u8]) -> bool {
     data.windows(5).any(|w| w[..4] == [0, 0, 1, 0xB6] && w[4] >> 6 == 0)
 }
 
+/// How much of `came` is data; the rest only fills it up. The PS3 has two bytes for `said`, and begins at 0 again for
+/// pictures of 64 KB and more: seen in a game (2026-12-28), where a picture with much in it has 80 KB.
+fn true_length(said: usize, came: usize) -> usize {
+    match came.checked_sub(said) {
+        Some(rest) if said > 0 => said + (rest & !0xFFFF),
+        _ => came,
+    }
+}
+
 /// Whether MPEG-4 data has the settings for its pictures (a video object layer, 0x20 to 0x2F).
 fn has_settings(data: &[u8]) -> bool {
     data.windows(4).any(|w| w[..3] == [0, 0, 1] && w[3] >> 4 == 2)
@@ -575,11 +584,14 @@ fn open_packet(head: &[u8], mut data: Vec<u8>, keys: &Keys) -> Packet {
                 Packet::Reset
             }
         }
-        0x80 => {
+        kind @ (0x80 | 0xFC) => {
             if head[26] != 0 || head[27] != 0 {
                 keys.decrypt(&mut data);
             }
-            Packet::Audio { clock, data }
+            match kind {
+                0x80 => Packet::Audio { clock, data },
+                _ => Packet::Atrac3 { clock, data },
+            }
         }
         0xFD => Packet::Reset,
         0x81 => Packet::Off,
@@ -676,6 +688,16 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
+
+    #[test]
+    fn pictures_larger_than_their_number() {
+        assert_eq!(true_length(1000, 1008), 1000);
+        assert_eq!(true_length(65_530, 65_536), 65_530);
+        assert_eq!(true_length(15_241, 80_784), 80_777);
+        assert_eq!(true_length(2812, 2 * 65_536 + 2816), 2 * 65_536 + 2812);
+        assert_eq!(true_length(0, 70_000), 70_000);
+        assert_eq!(true_length(20, 10), 10);
+    }
 
     #[test]
     fn the_settings_of_a_games_pictures() {
@@ -829,7 +851,7 @@ mod tests {
                             packet(0xFF, 0, &first),
                             packet(0xFE, 0, &clear),
                             packet(0xFD, 0, b""),
-                            packet(0xFC, 0, b"x"),
+                            packet(0xF9, 0, b"x"),
                             packet(0x81, 0, b""),
                         ] {
                             for piece in p.chunks(7) {
@@ -888,7 +910,7 @@ mod tests {
         );
         let next = Packet::Video { clock: 0x1000, whole: false, data: vec![0, 0, 0, 1, 0x41, 5] };
         assert_eq!(video.next().await.unwrap(), next);
-        for expected in [Packet::Reset, Packet::Other(0xFC), Packet::Off] {
+        for expected in [Packet::Reset, Packet::Other(0xF9), Packet::Off] {
             assert_eq!(video.next().await.unwrap(), expected);
         }
         assert!(video.next().await.is_err());

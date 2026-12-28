@@ -224,7 +224,7 @@ export const en = {
   start_failed: "{name} did not start",
   start_close_ask: "Close {name} and start {next}?",
   start_close_body: "What was not saved is lost.",
-  start_new: "Starting games and loading disc images from here is new and was not tried on a real PS3 yet.",
+  start_new: "Starting games from here is new and was not tried on a real PS3 yet.",
   now_title: "Now on your PS3",
   now_unknown: "A game or a film",
   disc_load: "Put it in the drive",
@@ -410,7 +410,7 @@ export const en = {
   play_body:
     "Control your PS3 from here, with a controller, the keyboard or the buttons on the screen, and see its picture here.",
   play_new:
-    "New. The menu's picture, the controls and Remote Play in the menu were tried on one real PS3. Games in Remote Play were not tried yet.",
+    "New. Tried on one real PS3, in the menu and with one game. Start games from inside Remote Play. Not every game allows it.",
   play_control: "Control only",
   play_menu: "Menu picture",
   play_menu_hint: "The menu's picture shows the whole screen, and as sharp as on the TV when it stands still for some seconds. It needs no pairing, but it is slower, has no sound, and stops while a game runs: then look at the TV.",

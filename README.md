@@ -44,9 +44,9 @@
 
 > **Early version, not released yet.** So far it was tried on one real PS3, a Slim (CECH-2501A) with custom firmware 4.93: opening
 > PS3Upload, sending files and copying them back, copying and moving on the PS3 and to and from a USB drive in it, installing a package, the games list,
-> temperatures, the fan target, starting PS3Upload with the PS3, seeing and controlling the menu, and Remote Play in the menu;
-> with made-up ones also backing up a save and putting it back, and a disc image. **Not tried yet:** PS3HEN, games in Remote
-> Play, starting and closing games, a real game's save or disc image, copying a disc game's folder,
+> temperatures, the fan target, starting PS3Upload with the PS3, seeing and controlling the menu, Remote Play in the menu
+> and in one game (up to its first screen), closing that game, and its disc image; with a made-up one also backing up a save and putting it
+> back. **Not tried yet:** PS3HEN, playing a game for longer in Remote Play, starting games from the app, a real game's save, copying a disc game's folder,
 > updates of games, Smart cooling for longer than a minute, files over 4 GB on a USB drive, the phone apps
 > with a real PS3 (they ran in simulators), and updating the app from inside itself on Windows and Linux. Please report what
 > does not work there. Copy your saves somewhere safe first.
@@ -86,6 +86,7 @@
 - Opens the PS3's own Remote Play with one press, with picture (the whole screen, 60 pictures a second, or 120 on a screen that can show them) and sound, and closes
   it again. Saves pictures and clips. For that you pair this computer once on the Play page: it adds one device to the PS3's settings and restarts the PS3, after asking you. A PS3
   that never had a Remote Play device needs one PSP or PS Vita paired there first
+- Goes on when a game starts inside Remote Play, and when it ends. Not every game allows Remote Play
 - Or shows the PS3's menu without Remote Play: slower, without sound, and not in games
 
 **The console**

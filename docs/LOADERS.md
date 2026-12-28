@@ -173,12 +173,12 @@ as it was, or the saved original is written back over it (the file is never empt
   paired after; Remote Play then connected in half a second, 480x272, 30 pictures a second with sound, and a button
   shows in the picture after about 0.1 s. Without a new session every 19 s its picture was damaged after about 30 s;
   the change takes up to 0.8 s. A connection to port 9293 that hangs up at once ends Remote Play there with error
-  80010235: never only look whether that port is open. Games in Remote Play were not tried.
+  80010235: never only look whether that port is open. Games: see below.
 - **The large picture** (2026-12-27, that PS3): asked with `PREMO-Video-Codec-Ability: M4HD,...` and
   `PREMO-Video-Resolution: 720x480` (`WISHES` in `premo.rs`), it sends MPEG-4 part 2 (packets of kind 0xFA) with that size, 30 a
   second, a whole one every second, up to 2.5 Mbit/s (the menu takes about 1), and **all of the TV's picture**. It does not
   offer that by itself. No browser plays this kind: `client/src/mpeg4.ts` decodes it, in a worker (`mpeg4.worker.ts`), 2 ms a
-  picture on an M1 Max. Up to 864x480 is allowed, but 720x480 is what the PS3 draws: anything else is less sharp (0.8 to 3 dB, measured on pictures of the menu). Not tried in a game: there it may give H.264 or
+  picture on an M1 Max. Up to 864x480 is allowed, but 720x480 is what the PS3 draws: anything else is less sharp (0.8 to 3 dB, measured on pictures of the menu). Minecraft got the same size; other games may give H.264 or
   a smaller size, which play too. While somebody plays, the TV's own picture in the video memory only says "Remote Play
   in Progress"; the menu is drawn in the same place for a seventh of the time, so it cannot be read from there.
 - **What limits the picture** (2026-12-27, recordings from that PS3): its size. The PS3 packs the menu almost without loss (quantiser 2 or 3 of
@@ -214,6 +214,11 @@ messages are locked is not fully known, so that way is closed for now.
 What others measured on a real PS3, built into `premo.rs` and `play.rs`: no session without a search just before
 it; the good-bye must be signed; the first requests for picture and sound are often dropped; some PS3s damage the
 picture 20 to 45 s into every session, so a new one starts every 19 s; a game's start ends the session.
+- **A game** (2026-12-28, that PS3, Minecraft BLES01976 from its disc image, started with Cross inside Remote Play): the PS3 hangs up,
+  refuses connections, and is back after about 9 s with `PREMO-Exec-Mode: GAME`, still M4HD 720x480 and M4A. Closed: back in the menu
+  after about 14 s. A new connection to a game that runs works too. Its detailed pictures have 80 KB: the length in a packet's
+  head has two bytes and begins at 0 again after 65535 (`true_length`), and before that was known such pictures were cut off.
+
 Most games do not allow Remote Play; the menu, PS1 games and many PSN titles do.
 
 To find out on the PS3, in this order: does the controller work in the menu, in games? Does port 9293 answer
@@ -271,8 +276,8 @@ signing it on the computer first.
   play that sound: a decoder first. Since 2026-12-28 it takes a game's MPEG-4 (kind 0xFB), waits up to 45 s for a game to start,
   and logs what a session sends ("Remote Play sends: ..."). Others had a forced game working on custom firmware (same project
   as above): `ATTRIBUTE` 0x40085 in the PARAM.SFO of the game's update folder, where 0x40000 puts it above the disc's own;
-  0x85 are the devices it allows. Minecraft (BLES01976) has 0x200A5, so all of these: it should not need forcing. Not tried:
-  a game has to be started from inside Remote Play. PS3HEN changes `premo_plugin`, `premo_game_plugin` and `game_ext_plugin`
+  0x85 are the devices it allows. Minecraft (BLES01976) has 0x200A5, so all of these, and works without forcing.
+  Not tried: forcing a game, and one with ATRAC3 (its packets reach the page as kind 7, which nothing plays yet). PS3HEN changes `premo_plugin`, `premo_game_plugin` and `game_ext_plugin`
   in memory; whether the owner's firmware has the same changes was not looked at.
 - **RPCS3** runs signed `.sprx` files and the PS3's menu, but not Cobra's calls: good for trying install tasks
   (`/dev_hdd0/vsh/game_pkg`), not the loader.

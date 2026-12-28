@@ -45,8 +45,8 @@ want PS3Upload to rely on them.
 - Phones start the engine with a key (`start_private`, `access.rs`): every request needs its cookie, also Android's service.
 - Starting and closing games, disc images: `ps3/helper/source/games.h` and `ps3/common/disc.h` (`XGAME`, `XDISC`), `games.rs`, `discs.rs`,
   `ps3upload-core/src/iso.rs`; in the app `library.ts` (games and discs as one list), `starter.tsx`, `GamePage.tsx`. A game is asked
-  nothing in its first 8 seconds. Not tried on a real PS3: `scripts/first_test.py --discs --start <ID>`, with its owner. Never start
-  Minecraft there (owner, 2026-12-25).
+  nothing in its first 8 seconds. Starting from the app was not tried on a real PS3: `scripts/first_test.py --discs --start <ID>`, with its owner.
+  Minecraft works there (2026-12-28), but start it only when the owner says so; its terms are theirs to accept.
 - Updates of games: `updates.rs` asks Sony's server, only when somebody presses the button, and checks its certificate against
   Sony's root. Archives and links: `unpack.rs`, `http.rs`. Backups of saves by themselves: `autosave.rs`. Tidying up: `games.rs`, `Storage.tsx`. Health: `Health.tsx`.
 - AI assistants and the API: `docs/MCP.md`. A new address in `api::router` also goes into `mcp/routes.rs` (a test compares them),
