@@ -279,6 +279,8 @@ export interface BuiltPackage {
 
 export interface PackageBuild {
   state: "running" | "done" | "failed" | "stopped";
+  /** A disc image, not a package. */
+  image: boolean;
   title: string;
   bytes_done: number;
   bytes_total: number;
@@ -488,7 +490,8 @@ export const api = {
   inspectGameFolder: (path: string) =>
     call<GameFolder>("POST", "/game-folders/inspect", { path }),
   /** Starts it; one at a time. */
-  buildPackage: (path: string) => call<PackageBuild>("POST", "/game-folders/package", { path }),
+  buildPackage: (path: string, image: boolean) =>
+    call<PackageBuild>("POST", "/game-folders/package", { path, image }),
   packageBuild: () => call<PackageBuild | null>("GET", "/game-folders/package"),
   /** Stops the one that runs, or forgets the one that ended. */
   endPackageBuild: () => call<object>("DELETE", "/game-folders/package"),

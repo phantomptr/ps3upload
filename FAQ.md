@@ -107,8 +107,9 @@ PS3's drive** before you send.
 
 ## Can I copy a disc game's folder?
 
-Yes, the folder with `PS3_GAME` in it: into the PS3's Game menu, or into a `.pkg` on your computer. A game whose program
-only starts from a disc needs a package that replaces the program: [Game folders](docs/GAME_FOLDERS.md) explains it.
+Yes, the folder with `PS3_GAME` in it. Most disc games only start from a disc: choose **Save disc image (.iso)**, send that with
+**Choose a disc image**, and start it in **Games** (custom firmware with Cobra). Others can be copied into the PS3's Game menu or
+become a `.pkg`, and some need a package that replaces the program: [Game folders](docs/GAME_FOLDERS.md) explains it.
 Copying a folder this way was not tried on a real PS3 yet.
 
 ## Can I use disc images (.iso)?

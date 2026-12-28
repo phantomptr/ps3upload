@@ -1,12 +1,12 @@
-//! A game folder being made into a `.pkg` on this computer: one at a time, with its progress, and it can be
+//! A game folder being made into a `.pkg` or a disc image on this computer: one at a time, with its progress, and it can be
 //! stopped. It is not a transfer: no PS3 has a part in it.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use ps3upload_core::disc;
 use ps3upload_core::pkg::{self, BuildError, BuiltPackage};
+use ps3upload_core::{disc, image};
 use serde::Serialize;
 
 use crate::unpack::Held;
@@ -24,6 +24,8 @@ pub enum State {
 #[derive(Debug, Clone, Serialize)]
 pub struct View {
     pub state: State,
+    /// A disc image, not a package.
+    pub image: bool,
     pub title: String,
     pub bytes_done: u64,
     pub bytes_total: u64,
@@ -33,6 +35,7 @@ pub struct View {
 }
 
 struct Build {
+    image: bool,
     title: String,
     total: u64,
     done: AtomicU64,
@@ -51,6 +54,7 @@ impl Build {
         };
         View {
             state,
+            image: self.image,
             title: self.title.clone(),
             bytes_done: self.done.load(Ordering::Relaxed).min(self.total),
             bytes_total: self.total,
@@ -86,31 +90,47 @@ impl Builds {
         self.0.lock().unwrap().as_ref().map(|b| b.view())
     }
 
-    /// Without `out_dir` the package goes beside the game's folder. Reads files: not for an async task.
+    /// A package, or with `image` a disc image. Without `out_dir` it goes beside the game's folder. Reads files: not for an async task.
     /// `held`: what keeps the source there until the package is done.
     pub fn start(
         &self,
         source: &Path,
+        image: bool,
         out_dir: Option<PathBuf>,
         held: Option<Held>,
     ) -> Result<View, String> {
         let game = disc::inspect(source).map_err(|e| e.to_string())?;
-        if !game.eboot_home_ready {
+        if !image && !game.eboot_home_ready {
             return Err(BuildError::NeedsHomeExecutable.to_string());
         }
         let dir = out_dir.unwrap_or_else(|| game.root.parent().unwrap_or(&game.root).to_path_buf());
         if !dir.is_dir() {
-            return Err("The folder for the package does not exist".into());
+            return Err("The folder for it does not exist".into());
         }
-        check_room(&dir, fs4::available_space(&dir), needed(&game))?;
+        let read = match image {
+            true => image::bytes(&game).map_err(|e| e.to_string())?,
+            false => game.bytes * 2, // every file is read twice
+        };
+        // An image has the disc's extras too. Each file fills whole sectors, as each folder's lists do.
+        let need = if image {
+            read + needed(&game) - game.bytes + (game.files as u64 + 64) * 2048
+        } else {
+            needed(&game)
+        };
+        check_room(&dir, fs4::available_space(&dir), need)?;
         let mut now = self.0.lock().unwrap();
         if now.as_ref().is_some_and(|b| b.view().state == State::Running) {
-            return Err("Another game is being made into a package. Wait for it, or stop it".into());
+            return Err("Another game is being packed. Wait for it, or stop it".into());
         }
-        let out = walk::free_name(&dir, &format!("{}.pkg", game.title_id), &[]);
+        let out = walk::free_name(
+            &dir,
+            &format!("{}.{}", game.title_id, if image { "iso" } else { "pkg" }),
+            &[],
+        );
         let build = Arc::new(Build {
+            image,
             title: game.title.clone(),
-            total: game.bytes * 2, // every file is read twice
+            total: read,
             done: AtomicU64::new(0),
             stop: AtomicBool::new(false),
             end: Mutex::new(None),
@@ -124,10 +144,11 @@ impl Builds {
                 build.done.fetch_add(bytes, Ordering::Relaxed);
                 !build.stop.load(Ordering::Relaxed)
             };
-            let end = pkg::build_folder(&game, &out, &mut on);
+            let make = if image { image::build } else { pkg::build_folder };
+            let end = make(&game, &out, &mut on);
             log::note(&match &end {
-                Ok(p) => format!("The package is done: {} bytes", p.bytes),
-                Err(e) => format!("The package was not made: {e}"),
+                Ok(p) => format!("It is done: {} bytes", p.bytes),
+                Err(e) => format!("It was not made: {e}"),
             });
             drop(held);
             *build.end.lock().unwrap() = Some(end);

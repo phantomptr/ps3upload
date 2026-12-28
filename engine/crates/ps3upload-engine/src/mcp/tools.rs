@@ -289,21 +289,22 @@ pub const TOOLS: &[Tool] = &[
             body["path"] = a.text("path_here").into();
             post("/game-folders/import", body)
         } },
-    Tool { group: "games", name: "game_package_make", title: "Make a .pkg of a disc game", does: Changes,
-        about: "Makes a .pkg of a disc game's folder, on this computer. game_package_status follows it.",
-        takes: &[need("path_here", Text, "The folder, a full path"), may("into_here", Text, "The folder for the .pkg. Beside the game when left out")],
+    Tool { group: "games", name: "game_package_make", title: "Make a disc image or .pkg of a disc game", does: Changes,
+        about: "Makes a disc image (`image`) or a .pkg of a disc game's folder, on this computer. A game whose program only starts from a disc (`eboot_home_ready` is false) needs the image; disc_image_check says where on the PS3 it belongs. game_package_status follows it.",
+        takes: &[need("path_here", Text, "The folder, a full path"), may("image", Flag, "A disc image (.iso)"), may("into_here", Text, "The folder for the file. Beside the game when left out")],
         run: |a| {
-            let mut body = json!({ "path": a.text("path_here") });
+            let mut body = a.body(&["image"]);
+            body["path"] = a.text("path_here").into();
             if let Some(into) = a.maybe("into_here") {
                 body["out_dir"] = into.into();
             }
             post("/game-folders/package", body)
         } },
-    Tool { group: "games", name: "game_package_status", title: "How making the .pkg goes", does: Reads,
-        about: "How far game_package_make is, and where the .pkg is once it is done.",
+    Tool { group: "games", name: "game_package_status", title: "How making the image or .pkg goes", does: Reads,
+        about: "How far game_package_make is, and where the file is once it is done.",
         takes: &[WAIT], run: |a| work(a, "/game-folders/package") },
-    Tool { group: "games", name: "game_package_stop", title: "Stop making the .pkg", does: Changes,
-        about: "Stops making the .pkg, or forgets the one that is done. A finished file stays.",
+    Tool { group: "games", name: "game_package_stop", title: "Stop making the image or .pkg", does: Changes,
+        about: "Stops making the image or .pkg, or forgets the one that is done. A finished file stays.",
         takes: &[], run: |_| end("/game-folders/package") },
 
     // ---- discs

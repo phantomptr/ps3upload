@@ -124,7 +124,7 @@ export async function tellWhenBuilt() {
       if (build.state === "running") continue;
       if (build.package) {
         const { path, bytes } = build.package;
-        notify({ tone: "good", title: t("game_folder_built", { path: baseName(path), size: size(bytes) }), body: path });
+        notify({ tone: "good", title: t(build.image ? "game_folder_built_image" : "game_folder_built", { path: baseName(path), size: size(bytes) }), body: path });
       } else {
         notify({ tone: "bad", title: t("note_failed", { name: build.title }), body: build.error ?? undefined });
       }

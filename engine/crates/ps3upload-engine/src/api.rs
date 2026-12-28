@@ -1676,6 +1676,9 @@ async fn game_folder_inspect(Json(input): Json<GameFolderInput>) -> Api<disc::Ga
 #[derive(Deserialize)]
 struct GamePackageInput {
     path: String,
+    /// A disc image, not a package.
+    #[serde(default)]
+    image: bool,
     #[serde(default)]
     out_dir: Option<String>,
 }
@@ -1697,7 +1700,7 @@ async fn game_package_start(
         Some(_) if out_dir.is_none() => Some(report::downloads()?),
         _ => out_dir,
     };
-    let view = tokio::task::spawn_blocking(move || builds.start(&path, out_dir, held))
+    let view = tokio::task::spawn_blocking(move || builds.start(&path, input.image, out_dir, held))
         .await
         .map_err(bad)?
         .map_err(bad)?;

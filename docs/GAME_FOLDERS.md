@@ -4,8 +4,11 @@ A downloaded PS3 disc game can be a folder rather than an ISO. Its playable game
 `PS3_GAME`; the other top-level folders on the disc are for things around the game.
 
 PS3Upload has a **Game folder** action on **Upload & Install**. It inspects the folder, leaves the
-source untouched, and then offers two results:
+source untouched, and then offers three results:
 
+- **Save disc image (.iso)** writes `<TITLE_ID>.iso` beside the game folder (`ps3upload-core/src/image.rs`). This is the way for
+  a game whose `EBOOT.BIN` is disc-formatted: Cobra shows the image to the PS3 as its disc. Everything of the disc goes in but
+  `PS3_UPDATE`. Send it with **Choose a disc image** and start it in **Games**. Custom firmware with Cobra only.
 - **Copy to PS3 Game menu** sends only `PS3_GAME` into `/dev_hdd0/game/<TITLE_ID>` and registers
   that game with the PS3's own installer. A new copy is collected under
   `/dev_hdd0/tmp/ps3upload/install` and moved into place only when complete. It does not need a
@@ -74,6 +77,12 @@ disc-formatted executable has become self-contained.
 - The real helper source and engine completed a game-folder copy into
   `/dev_hdd0/game/TEST00001`, with the patched `PARAM.SFO`, its icon, and an XMB install task.
 
+## How a disc image is made
+
+- ISO 9660 with two lists of the same files: names in capitals, and as they are (Joliet, level 3). The PS3 shows the second one.
+- Sector 0 says that one region, all of it, is not encrypted; sector 1 has `PlayStation3` and the title ID.
+- A file over 4 GB has several records. Names of up to 100 plain characters; two that differ only in "a" and "A" are refused.
+
 ## Checked on a real PS3
 
 On a CECH-2501A with custom firmware 4.93 (Cobra 8.5), 2026-12-25:
@@ -83,7 +92,10 @@ On a CECH-2501A with custom firmware 4.93 (Cobra 8.5), 2026-12-25:
 - With its disc-formatted executable the game stopped at once with error `80029530`
   (`SCE_NP_DRM_ERROR_FORMAT`). Since then PS3Upload refuses to make such a package.
 
-Not checked on a real PS3: a game copied this way that is played for longer, add-ons installed after it, and
+2026-12-28: a made-up disc of 86 files (long names in capitals and small letters, 80 in one folder, an empty one) made into an
+image, loaded, and read back from `/dev_bdvd`: every file the same.
+
+Not checked on a real PS3: a real game's image, a game copied this way that is played for longer, add-ons installed after it, and
 PS3HEN.
 
 ## Sources consulted

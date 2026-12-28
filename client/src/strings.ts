@@ -133,7 +133,7 @@ export const en = {
   choose_package: "Choose a package",
   game_folder_card: "Copy or convert a game folder",
   game_folder_card_body:
-    "Choose the folder of a disc game, the one with PS3_GAME in it. Copy it into the PS3's Game menu, or save it here as a .pkg.",
+    "Choose the folder of a disc game, the one with PS3_GAME in it. Copy it into the PS3's Game menu, or save it here as a disc image or a .pkg.",
   game_folder_open: "Choose a game folder",
   game_folder_title: "Game folder",
   game_folder_pick: "Open the folder that contains PS3_GAME, or open PS3_GAME itself.",
@@ -164,6 +164,11 @@ export const en = {
   game_folder_build: "Save game .pkg",
   game_folder_building: "Making {name} into a package",
   game_folder_built: "Package saved: {path} ({size})",
+  game_folder_image: "Save disc image (.iso)",
+  game_folder_image_hint:
+    "A disc image starts like the disc itself. Save it, send it with “{choose}”, and start it in “{games}”. It needs custom firmware with Cobra.",
+  game_folder_building_image: "Making a disc image of {name}",
+  game_folder_built_image: "Disc image saved: {path} ({size})",
   game_folder_pkg_hint:
     "A new {name} is saved beside the game folder, with a number added if one is already there. It contains the base game only; DLC and updates stay separate. The original disc folder is unchanged.",
   game_folder_build_blocked:

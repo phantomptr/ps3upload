@@ -11,7 +11,7 @@ sending files and copying them back, copying and moving on the PS3 and to and fr
 fan target, starting with the PS3, seeing and controlling the menu, and Remote Play in the menu; with made-up ones also
 backing up a save and putting it back, and a disc image. **Not tried yet: PS3HEN, games in Remote Play, starting and
 closing games, a real game's save or disc image, copying a disc game's folder, files over 4 GB on a USB drive,
-updates of games, Smart cooling for longer than a minute or over a restart, the phone apps with a real PS3 (they ran in simulators),
+updates of games, Smart cooling for longer than a minute, the phone apps with a real PS3 (they ran in simulators),
 and updating the app from inside itself on Windows and Linux. Please report what does not work there.**
 
 - Send files and folders to a jailbroken PS3 over the network, pause them and go on later, and copy files back.
@@ -22,6 +22,7 @@ and updating the app from inside itself on Windows and Linux. Please report what
   is and can stop it, and PS3Upload asks before it replaces a game that is there. Updates and add-ons in the folder can
   be chosen along with it. A game whose program only starts from a disc needs a package that replaces the program.
 - Start and close games on the PS3 from the app. Home shows what is running.
+- Make a disc image of a disc game's folder, for games that only start from a disc.
 - Send disc images of PS3, PS2 and PS1 games. PS3Upload finds out what each one is, puts it into the right folder, shows its
   title and picture, and says when one is still encrypted. Put one into the PS3's drive or take it out with one press.
 - Send `.zip` and `.7z` files: they are unpacked on your computer first, and what is in them is sent the right way.
@@ -43,7 +44,7 @@ and updating the app from inside itself on Windows and Linux. Please report what
 - Cooling: let the PS3 look after its fan itself, choose Smart (quiet while the PS3 is cool, faster as soon as it gets warm;
   quiet, balanced or cool), or keep the PS3 below 60, 65, 70 or 75 degrees. Your choice stays after a restart, so
   PS3Upload then starts with the PS3. Needs custom firmware with a recent Cobra. Smart was tried for a minute in the menu of a
-  real PS3; a restart with it was not tried yet.
+  real PS3, and over a restart.
 - The PS3's clock: Health compares the time the PS3 shows with yours, also with another time zone. Set it with one press, or
   let PS3Upload keep it right. A PS3 with an empty battery can ask the network for the time by itself after a power cut,
   without a computer; that was not tried on a real PS3 yet. After a restart the PS3 can go back to its old time: set it once in

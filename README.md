@@ -47,7 +47,7 @@
 > temperatures, the fan target, starting PS3Upload with the PS3, seeing and controlling the menu, and Remote Play in the menu;
 > with made-up ones also backing up a save and putting it back, and a disc image. **Not tried yet:** PS3HEN, games in Remote
 > Play, starting and closing games, a real game's save or disc image, copying a disc game's folder,
-> updates of games, Smart cooling for longer than a minute or over a restart, files over 4 GB on a USB drive, the phone apps
+> updates of games, Smart cooling for longer than a minute, files over 4 GB on a USB drive, the phone apps
 > with a real PS3 (they ran in simulators), and updating the app from inside itself on Windows and Linux. Please report what
 > does not work there. Copy your saves somewhere safe first.
 
@@ -60,6 +60,7 @@
 - Copies a disc game's folder (`PS3_GAME`) into the PS3's Game menu, or saves it as a `.pkg`. Updates and add-ons in the
   folder can be chosen along with it. A game whose program only starts from a disc is refused:
   [Game folders](docs/GAME_FOLDERS.md)
+- Makes a disc image (`.iso`) of a disc game's folder, for games that only start from a disc
 - Sends disc images (`.iso`) of PS3, PS2 and PS1 games: it finds out what each one is, shows its title and picture, and says
   when one is still encrypted. `.zip` and `.7z` files are unpacked first
 - Gets a file from a link, also from a NAS at home, and sends it on. Network folders your computer is connected to can be chosen

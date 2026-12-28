@@ -295,10 +295,10 @@ pub const ROUTES: &[Route] = &[
     route("POST", "/game-folders/inspect", Reads, "What the folder of a disc game on the engine's computer is.", "title, title_id, version, bytes, files, eboot_home_ready, extras (rel, title, kind, readable, has_eboot), omitted, warnings").takes(&[HERE]),
     route("POST", "/game-folders/import", Loses, "Copies such a folder into the PS3's Game menu, then installs the extras that were chosen.", "A list of the transfers that do it")
         .takes(&[need("console", Text, "The PS3's id"), HERE, may("extras", Texts, "The `rel` of extras to install too"), may("replace", Flag, "Also when the PS3 has this game already"), may("options", Object, OPTIONS)]),
-    route("POST", "/game-folders/package", Changes, "Makes a .pkg of such a folder, on the engine's computer.", STARTED)
-        .takes(&[HERE, may("out_dir", Text, "The folder for it. Beside the game when left out")]),
-    route("GET", "/game-folders/package", Reads, "How making the .pkg goes.", "null when there is nothing; else state, title, bytes_done, bytes_total, package (path, bytes), error"),
-    route("DELETE", "/game-folders/package", Changes, "Stops making the .pkg, or forgets the one that is done.", NONE),
+    route("POST", "/game-folders/package", Changes, "Makes a disc image or a .pkg of such a folder, on the engine's computer.", STARTED)
+        .takes(&[HERE, may("image", Flag, "A disc image (.iso)"), may("out_dir", Text, "The folder for it. Beside the game when left out")]),
+    route("GET", "/game-folders/package", Reads, "How making it goes.", "null when there is nothing; else state, image, title, bytes_done, bytes_total, package (path, bytes), error"),
+    route("DELETE", "/game-folders/package", Changes, "Stops making it, or forgets the one that is done.", NONE),
     // Transfers
     route("GET", "/transfers", Reads, "All transfers.", TRANSFER),
     route("POST", "/transfers", Loses, "Starts a transfer. Files with the same names on the PS3 are replaced unless `options` says otherwise.", TRANSFER)

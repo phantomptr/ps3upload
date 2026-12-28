@@ -1,4 +1,4 @@
-import { FileBox, FolderCog, Gamepad2, PackagePlus, Square } from "lucide-react";
+import { Disc3, FileBox, FolderCog, Gamepad2, PackagePlus, Square } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
   api,
@@ -86,10 +86,10 @@ export function GameFolderDialog({
     setThere(false);
   };
 
-  const makePackage = () =>
+  const make = (image: boolean) =>
     buildAction.run(async () => {
       if (!info) return;
-      setBuild(await api.buildPackage(info.game_dir));
+      setBuild(await api.buildPackage(info.game_dir, image));
     });
 
   const copy = () =>
@@ -125,16 +125,25 @@ export function GameFolderDialog({
       <Button className="sm:me-auto" onClick={chooseAnother}>{t("game_folder_back")}</Button>
       <Button onClick={close}>{t("close")}</Button>
       <Button
+        look={needsPatch && !patchSelected ? "primary" : undefined}
+        icon={<Disc3 size={16} />}
+        busy={buildAction.busy}
+        disabled={building}
+        onClick={() => make(true)}
+      >
+        {t("game_folder_image")}
+      </Button>
+      <Button
         icon={<FileBox size={16} />}
         busy={buildAction.busy}
         disabled={buildBlocked || building}
         title={buildBlocked ? t("game_folder_build_blocked") : undefined}
-        onClick={makePackage}
+        onClick={() => make(false)}
       >
         {t("game_folder_build")}
       </Button>
       <Button
-        look={there ? "danger" : "primary"}
+        look={there ? "danger" : needsPatch && !patchSelected ? undefined : "primary"}
         icon={<PackagePlus size={16} />}
         busy={copyAction.busy}
         disabled={copyBlocked}
@@ -293,6 +302,9 @@ export function GameFolderDialog({
               files={info.files}
             />
           )}
+          <p className="mt-5 text-xs text-(--muted)">
+            {t("game_folder_image_hint", { choose: t("choose_disc"), games: t("nav_games") })}
+          </p>
           {info.eboot_home_ready ? (
             <p className="mt-5 text-xs text-(--muted)">
               {t("game_folder_pkg_hint", { name: `${info.title_id}.pkg` })}
@@ -346,7 +358,7 @@ function Build({ build, onStop }: { build: PackageBuild | null; onStop: () => vo
       {build.state === "running" ? (
         <>
           <div className="flex items-center gap-3">
-            <p className="min-w-0 flex-1 truncate font-medium">{t("game_folder_building", { name: build.title })}</p>
+            <p className="min-w-0 flex-1 truncate font-medium">{t(build.image ? "game_folder_building_image" : "game_folder_building", { name: build.title })}</p>
             <span className="text-(--muted) tabular-nums">{percent}%</span>
             <Button className="min-h-8 px-3 text-xs" icon={<Square size={13} />} onClick={onStop}>
               {t("play_stop")}
@@ -358,7 +370,7 @@ function Build({ build, onStop }: { build: PackageBuild | null; onStop: () => vo
       ) : (
         <p role="status" className={`break-words ${build.state === "failed" ? "text-(--bad)" : ""}`}>
           {build.package
-            ? t("game_folder_built", { path: place(build.package.path), size: size(build.package.bytes) })
+            ? t(build.image ? "game_folder_built_image" : "game_folder_built", { path: place(build.package.path), size: size(build.package.bytes) })
             : (build.error ?? t("game_folder_build_stopped"))}
         </p>
       )}

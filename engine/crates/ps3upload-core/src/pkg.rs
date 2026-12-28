@@ -575,7 +575,7 @@ fn write_body(
 }
 
 /// What an interrupted run left beside `out`: hidden, and as large as the game.
-fn forget_old_parts(out: &Path) {
+pub(crate) fn forget_old_parts(out: &Path) {
     let (Some(name), Some(parent)) = (out.file_name().and_then(|n| n.to_str()), out.parent())
     else {
         return;
@@ -597,7 +597,7 @@ fn forget_old_parts(out: &Path) {
     }
 }
 
-fn temp_path(out: &Path) -> PathBuf {
+pub(crate) fn temp_path(out: &Path) -> PathBuf {
     let name = out.file_name().and_then(|n| n.to_str()).unwrap_or("game.pkg");
     let parent = out.parent().unwrap_or_else(|| Path::new("."));
     for n in 0u32..1000 {
