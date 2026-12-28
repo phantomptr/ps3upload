@@ -282,7 +282,9 @@ the drive after 1.4 s, and out again. Not tried: files over 4 GB, which go there
 
 **Seen on that PS3 (2026-12-27, helper 0.0.15, in its menu)**: Balanced took the fan within 3 s, 28 to 40 %, and it went from 66 to 63 °C in 45 s;
 back to Automatic it was the PS3's again, at 28 %, within 20 s. The clock was read, and a time server asked. Set in the menu, it was right at once (0 s off); after a restart it was 42 s behind
-again, as before. A restart with the fan taken: see below. **Not tried yet: loader 0.0.9 and helper 0.0.16 through a restart.**
+again, as before. A restart with the fan taken: see below. **Loader 0.0.9 and helper 0.0.16
+through a restart (2026-12-28)**, a minute after they were put on: back after 27 s, 28 %, the fan the PS3's, Balanced still chosen, our loader
+started with the PS3. Loader 0.0.8 had taken that quick restart for a crash and took itself out of the start list; 0.0.9 does not.
 
 **To try on a real PS3**: `python3 scripts/first_test.py --care`, 5 minutes with somebody at the TV, in the order from safe to less
 safe. Later, with a game: Balanced takes over near 68 °C and settles near 65 °C.
