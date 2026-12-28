@@ -38,6 +38,7 @@ class Play(test_play.Whole):
         self.rp = RemotePlay(list(devices), self.helper + 3, masks=MASKS, **settings).start()
         self.addCleanup(self.rp.stop)
         page = self.page(True)
+        page.s.settimeout(70)  # nothing comes while the engine waits for a game
         self.got, self.at = [], []
 
         def read():
@@ -132,9 +133,27 @@ class Play(test_play.Whole):
         page.send(bytes([0, 0x40, 0, *REST[3:]]))
         self.until(lambda: self.rp.pads[-1]["buttons"] == (0, 0x40))
         self.assertEqual(self.said("error"), [])
-        # The person leaves Remote Play on the PS3.
+        # One that takes long to start: Remote Play is gone meanwhile.
+        resets = len(self.said("reset"))
         self.rp.stop()
-        self.until(lambda: self.said("error"))
+        self.until(lambda: self.said("waiting"))
+        time.sleep(12)
+        self.assertEqual(self.said("error"), [])
+        self.rp.start()
+        self.until(lambda: len(self.said("reset")) > resets)
+        n = len(self.pictures())
+        self.until(lambda: len(self.pictures()) > n + 60)
+        page.close()
+
+    def test_the_person_leaves(self):
+        """Remote Play is closed on the PS3: it could be a game that starts, so the engine waits 45 s."""
+        self.play(has_large=False)
+        self.until(lambda: self.pictures())
+        time.sleep(3)
+        left = time.monotonic()
+        self.rp.stop()
+        self.until(lambda: self.said("error"), 60)
+        self.assertGreater(time.monotonic() - left, 40)
         self.assertIn("Start it there", self.said("error")[0]["text"])
 
     def test_opens_it_on_the_ps3(self):

@@ -267,8 +267,13 @@ signing it on the computer first.
   grows. Reading video memory is slow by nature (about 16 MB/s is the published figure): the menu's picture can give 17
   a second at best.
 - **Remote Play of games**: PS3HEN patches the three parts that refuse most games (`modulespatch.c`); Cobra 8.5 has
-  no such patch. Somebody else's test shows a forced game coming as MPEG-4 with ATRAC3 sound, which `premo.rs` cannot
-  play: decoders first.
+  no such patch. Somebody else's test shows a forced game coming as MPEG-4 with ATRAC3 sound, and `premo.rs` cannot
+  play that sound: a decoder first. Since 2026-12-28 it takes a game's MPEG-4 (kind 0xFB), waits up to 45 s for a game to start,
+  and logs what a session sends ("Remote Play sends: ..."). Others had a forced game working on custom firmware (same project
+  as above): `ATTRIBUTE` 0x40085 in the PARAM.SFO of the game's update folder, where 0x40000 puts it above the disc's own;
+  0x85 are the devices it allows. Minecraft (BLES01976) has 0x200A5, so all of these: it should not need forcing. Not tried:
+  a game has to be started from inside Remote Play. PS3HEN changes `premo_plugin`, `premo_game_plugin` and `game_ext_plugin`
+  in memory; whether the owner's firmware has the same changes was not looked at.
 - **RPCS3** runs signed `.sprx` files and the PS3's menu, but not Cobra's calls: good for trying install tasks
   (`/dev_hdd0/vsh/game_pkg`), not the loader.
 - **Pairing** has functions of its own in the PS3's menu (`savePremoPSPInformation`, xsetting 0xCE27E884). They would

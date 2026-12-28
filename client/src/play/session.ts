@@ -122,6 +122,14 @@ function connect() {
       send(last);
     } else if (m.type === "reset") {
       player?.reset();
+      if (now.state === "again") {
+        set({ state: "on" });
+        told = "";
+        send(last);
+      }
+    } else if (m.type === "waiting") {
+      // A game starts or ends on the PS3: its Remote Play is gone until that is ready.
+      set({ state: "again" });
     } else if (m.type === "error") {
       stop(m.text ?? t("play_ended"));
     }

@@ -240,6 +240,8 @@ pub struct Session {
     pub video_codec: String,
     pub audio_codec: String,
     pub resolution: String,
+    /// What a decoder must know before the first MPEG-4 picture, when the PS3 says it only here (games).
+    config: Vec<u8>,
     /// `VSH` for the menu, `GAME`, `PS1`.
     pub mode: String,
 }
@@ -337,13 +339,14 @@ impl Session {
             video_codec: text("PREMO-Video-Codec", "AVC"),
             audio_codec: text("PREMO-Audio-Codec", "M4A"),
             resolution: text("PREMO-Video-Resolution", "480x272"),
+            config: video_config(&text("PREMO-Video-Config", "")),
             mode: text("PREMO-Exec-Mode", ""),
         })
     }
 
-    /// Whether it sends the large pictures.
+    /// Whether it sends MPEG-4: the large pictures of the menu, and those of some games.
     pub fn is_large(&self) -> bool {
-        self.video_codec == LARGE
+        self.video_codec == LARGE || self.video_codec == "M4V"
     }
 
     async fn stream(&self, what: &str, more: &str) -> Result<Stream> {
@@ -356,7 +359,11 @@ impl Session {
             match request(self.at, &head).await {
                 Ok((stream, answer)) => {
                     answer.ok()?;
-                    return Ok(Stream { stream, keys: self.keys.clone() });
+                    return Ok(Stream {
+                        stream,
+                        keys: self.keys.clone(),
+                        config: self.config.clone(),
+                    });
                 }
                 Err(e) if turn == STREAM_TRIES => return Err(e),
                 Err(_) => sleep(STREAM_AGAIN).await,
@@ -466,6 +473,7 @@ pub enum Packet {
 pub struct Stream {
     stream: BufReader<TcpStream>,
     keys: Keys,
+    config: Vec<u8>,
 }
 
 impl Stream {
@@ -480,7 +488,12 @@ impl Stream {
             if length > 0 {
                 data.truncate(length);
             }
-            Ok(open_packet(&chunk, data, &self.keys))
+            Ok(match open_packet(&chunk, data, &self.keys) {
+                Packet::Mpeg4 { clock, whole: true, data } if !has_settings(&data) => {
+                    Packet::Mpeg4 { clock, whole: true, data: [&self.config[..], &data].concat() }
+                }
+                other => other,
+            })
         })
         .await
         .map_err(|_| PremoError::Timeout)?
@@ -528,15 +541,33 @@ fn is_whole_mpeg4(data: &[u8]) -> bool {
     data.windows(5).any(|w| w[..4] == [0, 0, 1, 0xB6] && w[4] >> 6 == 0)
 }
 
+/// Whether MPEG-4 data has the settings for its pictures (a video object layer, 0x20 to 0x2F).
+fn has_settings(data: &[u8]) -> bool {
+    data.windows(4).any(|w| w[..3] == [0, 0, 1] && w[3] >> 4 == 2)
+}
+
+/// The settings out of the PS3's answer. How it writes them was not seen yet: hexadecimal or base64, and only what
+/// really is such data counts.
+fn video_config(text: &str) -> Vec<u8> {
+    let hex =
+        (text.len().is_multiple_of(2) && text.bytes().all(|b| b.is_ascii_hexdigit())).then(|| {
+            text.as_bytes()
+                .chunks(2)
+                .filter_map(|two| u8::from_str_radix(std::str::from_utf8(two).ok()?, 16).ok())
+                .collect::<Vec<u8>>()
+        });
+    [hex, unbase64(text)].into_iter().flatten().find(|d| has_settings(d)).unwrap_or_default()
+}
+
 fn open_packet(head: &[u8], mut data: Vec<u8>, keys: &Keys) -> Packet {
     let clock = u32::from_be_bytes(head[4..8].try_into().unwrap());
     match head[1] {
-        kind @ (0xFF | 0xFE | 0xFA) => {
+        kind @ (0xFF | 0xFE | 0xFB | 0xFA) => {
             // The notes disagree on the flag for encrypted ones; the data shows it by itself.
             if !has_start_code(&data) {
                 keys.decrypt(&mut data);
             }
-            if kind == 0xFA && has_start_code(&data) {
+            if kind < 0xFE && has_start_code(&data) {
                 Packet::Mpeg4 { clock, whole: is_whole_mpeg4(&data), data }
             } else if has_start_code(&data) {
                 Packet::Video { clock, whole: is_whole(&data), data }
@@ -645,6 +676,23 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
+
+    #[test]
+    fn the_settings_of_a_games_pictures() {
+        let settings = [0, 0, 1, 0x20, 8, 9];
+        assert_eq!(video_config("000001200809"), settings);
+        assert_eq!(video_config(&base64(&settings)), settings);
+        assert!(video_config("").is_empty() && video_config("none").is_empty());
+        let keys = Keys::new(&Paired { id: [1; 16], key: [2; 16], mac: [3; 6], kind: 0 }, &[4; 16]);
+        let mut head = [0; PACKET_HEADER];
+        head[1] = 0xFB;
+        let picture = vec![0, 0, 1, 0xB6, 0x10, 7];
+        assert_eq!(
+            open_packet(&head, picture.clone(), &keys),
+            Packet::Mpeg4 { clock: 0, whole: true, data: picture }
+        );
+    }
+
     use tokio::net::TcpListener;
 
     const PAIRED: Paired = Paired {
@@ -781,7 +829,7 @@ mod tests {
                             packet(0xFF, 0, &first),
                             packet(0xFE, 0, &clear),
                             packet(0xFD, 0, b""),
-                            packet(0xFB, 0, b"x"),
+                            packet(0xFC, 0, b"x"),
                             packet(0x81, 0, b""),
                         ] {
                             for piece in p.chunks(7) {
@@ -840,7 +888,7 @@ mod tests {
         );
         let next = Packet::Video { clock: 0x1000, whole: false, data: vec![0, 0, 0, 1, 0x41, 5] };
         assert_eq!(video.next().await.unwrap(), next);
-        for expected in [Packet::Reset, Packet::Other(0xFB), Packet::Off] {
+        for expected in [Packet::Reset, Packet::Other(0xFC), Packet::Off] {
             assert_eq!(video.next().await.unwrap(), expected);
         }
         assert!(video.next().await.is_err());

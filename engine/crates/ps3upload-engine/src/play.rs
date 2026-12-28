@@ -68,9 +68,11 @@ const QUIET_FROM: Duration = Duration::from_secs(21);
 const QUIET: Duration = Duration::from_millis(1200);
 /// When the page says nothing at all.
 const LONGEST: Duration = Duration::from_secs(60);
-/// The PS3 also hangs up when a game starts or ends; then it needs a moment.
-const COMES_BACK: u32 = 4;
+/// The PS3 also hangs up when a game starts or ends, and its Remote Play answers again only when that is ready.
+const COMES_BACK: Duration = Duration::from_secs(45);
 const COMES_BACK_WAIT: Duration = Duration::from_millis(700);
+/// From then on the page says that it waits.
+const SAYS_SO: u32 = 2;
 /// A session that ends sooner than this did not work.
 const TOO_SHORT: Duration = Duration::from_secs(3);
 
@@ -495,6 +497,8 @@ async fn live(
 enum Out {
     Packet(Packet),
     Menu(u16, u16, Vec<u8>),
+    /// The PS3 hung up, and we wait until it lets us in again.
+    Waiting,
     Over(String),
 }
 
@@ -514,6 +518,7 @@ fn message(out: Out) -> Option<Message> {
         Out::Menu(w, h, data) => binary(4, u32::from(w) << 16 | u32::from(h), data),
         Out::Packet(Packet::Reset) => text(json!({ "type": "reset" })),
         Out::Packet(Packet::Off) => text(json!({ "type": "error", "text": "The PS3 turns off" })),
+        Out::Waiting => text(json!({ "type": "waiting" })),
         // Some old games send kinds that no browser plays.
         Out::Packet(Packet::Other(_)) => None,
         Out::Over(why) => {
@@ -570,8 +575,16 @@ async fn show_menu(mut plugin: Plugin, to: mpsc::Sender<Out>) {
 
 /// Hands on what comes from the PS3 until it ends; says why.
 async fn pump(mut stream: premo::Stream, to: mpsc::Sender<Out>) -> String {
+    let mut unknown = false;
     loop {
         match stream.next().await {
+            Ok(Packet::Other(kind)) => {
+                if !std::mem::replace(&mut unknown, true) {
+                    log::note(&format!(
+                        "Remote Play sends something this cannot play: kind {kind:02X}"
+                    ));
+                }
+            }
             Ok(packet) => {
                 if to.send(Out::Packet(packet)).await.is_err() {
                     return String::new();
@@ -678,8 +691,16 @@ async fn keep_playing(
     let gone = async { while page.changed().await.is_ok() {} };
     tokio::pin!(gone);
     let mut short = 0;
+    let mut well = Instant::now();
+    let mut kind = String::new();
     loop {
         let start = now.since;
+        let s = &now.session;
+        let is = format!("{} {} {} {}", s.mode, s.video_codec, s.resolution, s.audio_codec);
+        if is != kind {
+            log::note(&format!("Remote Play sends: {is}"));
+            kind = is;
+        }
         let large = now.session.is_large();
         let mut work = JoinSet::new();
         work.spawn(pump(now.video, to.clone()));
@@ -694,14 +715,24 @@ async fn keep_playing(
         now.better.abort();
         now.session.end().await;
         let _ = std::fs::remove_file(last_session());
-        short = if start.elapsed() < TOO_SHORT { short + 1 } else { 0 };
+        if start.elapsed() < TOO_SHORT {
+            short += 1;
+        } else {
+            (short, well) = (0, Instant::now());
+        }
         let mut next = None;
-        for turn in 0..COMES_BACK {
-            if why.is_none() || short >= COMES_BACK {
+        for turn in short.. {
+            if why.is_none() || well.elapsed() > COMES_BACK {
                 break;
             }
-            if turn > 0 || short > 0 {
-                sleep(COMES_BACK_WAIT).await;
+            if turn == SAYS_SO {
+                let _ = to.send(Out::Waiting).await;
+            }
+            if turn > 0 {
+                tokio::select! {
+                    () = &mut gone => { why = None; break }
+                    () = sleep(COMES_BACK_WAIT) => {}
+                }
             }
             // Not cut short when the page goes: a session nobody ends would keep the next one out.
             match Live::open(at, &device).await {
