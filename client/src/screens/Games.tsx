@@ -128,7 +128,7 @@ export function Games({
     try {
       await api.loadDisc(console.id, path);
       const name = games?.find((g) => g.path === path)?.title;
-      if (name) notify({ tone: "good", title: t("disc_loaded", { name }) });
+      if (name) notify({ tone: "good", title: t("disc_loaded", { name }), body: t("disc_loaded_body") });
     } catch (e) {
       notify({ tone: "bad", title: errorText(e) });
     }

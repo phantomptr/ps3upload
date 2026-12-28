@@ -249,7 +249,9 @@ signing it on the computer first.
   Blu-ray, 0x7027 PS1, 0x7028 PS2), insert (events 7 and 3). Loading while one is loaded or in is refused as busy. Parts `.iso.0`,
   `.iso.1`... up to 32. PS1 and PS2 take a list of tracks, from the .cue. **Seen on that PS3 (2026-12-27)**: a made-up PS3
   disc (`ps3/test/pretend_disc.py`) in after 1.4 s, its files at `/dev_bdvd`, and out again. The PS3 shows no disc when the
-  image has its numbers only in the order of a PC: it reads the other ones. Not tried: a real game's image, starting it.
+  image has its numbers only in the order of a PC: it reads the other ones. **2026-12-28**: a real game's image
+  (`image.rs`, 3.9 GB, BLES01976) was loaded at 01:02:35 and ran by 01:02:51 without anybody telling it to start: probably the PS3's own
+  disc auto-start. Its trophies were set up at once, and the helper went on answering while it ran.
 
 ## Found on 2026-12-24, second look (sources, nothing tried on a PS3)
 

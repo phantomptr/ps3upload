@@ -215,6 +215,7 @@
   "disc_load": "Colocar na unidade",
   "disc_out": "Tirar da unidade",
   "disc_loaded": "{name} está na unidade do PS3",
+  "disc_loaded_body": "O PS3 pode iniciá-lo sozinho.",
   "disc_encrypted": "Esta cópia ainda está criptografada, então o PS3 não consegue iniciá-la. Antes é preciso descriptografá-la.",
   "disc_remove_body": "A imagem de disco é removida do PS3 para sempre. Os saves ficam.",
   "disc_drive": "Colocar em",

@@ -215,6 +215,7 @@
   "disc_load": "Meterlo en la unidad",
   "disc_out": "Sacarlo de la unidad",
   "disc_loaded": "{name} está en la unidad de la PS3",
+  "disc_loaded_body": "Puede que la PS3 lo inicie sola.",
   "disc_encrypted": "Esta copia sigue cifrada, así que la PS3 no puede iniciarla. Primero hay que descifrarla.",
   "disc_remove_body": "La imagen de disco se elimina de la PS3 para siempre. Las partidas guardadas se quedan.",
   "disc_drive": "Ponerlo en",

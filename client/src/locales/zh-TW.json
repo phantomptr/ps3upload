@@ -215,6 +215,7 @@
   "disc_load": "放入光碟機",
   "disc_out": "從光碟機取出",
   "disc_loaded": "{name} 已在 PS3 的光碟機中",
+  "disc_loaded_body": "PS3 可能會自動啟動它。",
   "disc_encrypted": "這份複本仍是加密的，PS3 無法啟動。必須先解密。",
   "disc_remove_body": "光碟映像檔會從 PS3 永久移除。存檔會保留。",
   "disc_drive": "放置位置",

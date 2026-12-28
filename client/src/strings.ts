@@ -230,6 +230,7 @@ export const en = {
   disc_load: "Put it in the drive",
   disc_out: "Take it out of the drive",
   disc_loaded: "{name} is in the PS3's drive",
+  disc_loaded_body: "The PS3 may start it by itself.",
   disc_encrypted: "This copy is still encrypted, so the PS3 cannot start it. It has to be decrypted first.",
   disc_remove_body: "The disc image is deleted from the PS3 for good. Saves stay.",
   disc_drive: "Put it on",

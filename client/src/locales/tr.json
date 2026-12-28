@@ -215,6 +215,7 @@
   "disc_load": "Sürücüye tak",
   "disc_out": "Sürücüden çıkar",
   "disc_loaded": "{name} PS3'ün sürücüsünde",
+  "disc_loaded_body": "PS3 onu kendiliğinden başlatabilir.",
   "disc_encrypted": "Bu kopya hâlâ şifreli, bu yüzden PS3 onu başlatamaz. Önce şifresi çözülmeli.",
   "disc_remove_body": "Disk imajı PS3'ten kalıcı olarak silinir. Kayıtlar kalır.",
   "disc_drive": "Konulacağı yer",

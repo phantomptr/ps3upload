@@ -319,7 +319,7 @@ pub const TOOLS: &[Tool] = &[
             get(with_query(a.at("/disc"), [("path", a.text("path").to_string()), ("size", size.to_string()), ("at", a.text("modified").to_string())]))
         } },
     Tool { group: "games", name: "disc_load", title: "Put a disc image in, or take it out", does: Changes,
-        about: "Puts a disc image into the PS3's drive, or takes it out. game_start without a path then starts it.",
+        about: "Puts a disc image into the PS3's drive, or takes it out. The PS3 may start it by itself at once (a real one did), so ask the user first when nobody should be surprised. Otherwise game_start without a path starts it.",
         takes: &[CONSOLE, may("path", Text, "The image, from discs_list. Left out: the one in the drive is taken out")],
         run: |a| post(a.at("/disc"), a.body(&["path"])) },
     Tool { group: "games", name: "disc_image_check", title: "Look at a disc image here", does: Reads,

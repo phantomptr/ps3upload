@@ -215,6 +215,7 @@
   "disc_load": "Đưa vào ổ đĩa",
   "disc_out": "Lấy ra khỏi ổ đĩa",
   "disc_loaded": "{name} đang ở trong ổ đĩa của PS3",
+  "disc_loaded_body": "PS3 có thể tự khởi động nó.",
   "disc_encrypted": "Bản sao này vẫn còn mã hóa nên PS3 không khởi động được. Cần giải mã trước.",
   "disc_remove_body": "Ảnh đĩa sẽ bị xóa hẳn khỏi PS3. Dữ liệu lưu vẫn còn.",
   "disc_drive": "Đặt vào",

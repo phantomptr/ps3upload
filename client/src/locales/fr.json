@@ -215,6 +215,7 @@
   "disc_load": "Mettre dans le lecteur",
   "disc_out": "Retirer du lecteur",
   "disc_loaded": "{name} est dans le lecteur de la PS3",
+  "disc_loaded_body": "La PS3 peut le lancer d'elle-même.",
   "disc_encrypted": "Cette copie est encore chiffrée, la PS3 ne peut donc pas la lancer. Il faut d'abord la déchiffrer.",
   "disc_remove_body": "L'image disque est supprimée définitivement de la PS3. Les sauvegardes restent.",
   "disc_drive": "La mettre sur",

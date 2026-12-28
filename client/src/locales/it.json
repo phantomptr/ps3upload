@@ -215,6 +215,7 @@
   "disc_load": "Inserisci nel lettore",
   "disc_out": "Togli dal lettore",
   "disc_loaded": "{name} è nel lettore della PS3",
+  "disc_loaded_body": "La PS3 potrebbe avviarlo da sola.",
   "disc_encrypted": "Questa copia è ancora cifrata, quindi la PS3 non può avviarla. Prima va decifrata.",
   "disc_remove_body": "L'immagine disco viene eliminata per sempre dalla PS3. I salvataggi restano.",
   "disc_drive": "Mettila su",

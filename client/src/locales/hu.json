@@ -215,6 +215,7 @@
   "disc_load": "Betétel a meghajtóba",
   "disc_out": "Kivétel a meghajtóból",
   "disc_loaded": "{name} a PS3 meghajtójában van",
+  "disc_loaded_body": "Lehet, hogy a PS3 magától elindítja.",
   "disc_encrypted": "Ez a másolat még titkosított, ezért a PS3 nem tudja elindítani. Előbb vissza kell fejteni.",
   "disc_remove_body": "A lemezkép végleg törlődik a PS3-ról. A mentések megmaradnak.",
   "disc_drive": "Ide kerüljön",

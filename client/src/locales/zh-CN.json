@@ -215,6 +215,7 @@
   "disc_load": "放入光驱",
   "disc_out": "从光驱中取出",
   "disc_loaded": "{name} 已在 PS3 的光驱中",
+  "disc_loaded_body": "PS3 可能会自动启动它。",
   "disc_encrypted": "这个副本仍处于加密状态，PS3 无法启动它。需要先解密。",
   "disc_remove_body": "光盘镜像会从 PS3 中永久删除。存档会保留。",
   "disc_drive": "存放位置",

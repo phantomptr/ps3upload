@@ -215,6 +215,7 @@
   "disc_load": "Masukkan ke drive",
   "disc_out": "Keluarkan dari drive",
   "disc_loaded": "{name} ada di drive PS3",
+  "disc_loaded_body": "PS3 mungkin memulainya sendiri.",
   "disc_encrypted": "Salinan ini masih terenkripsi, jadi PS3 tidak bisa memulainya. Harus didekripsi dulu.",
   "disc_remove_body": "Image disk dihapus dari PS3 secara permanen. Data simpan tetap ada.",
   "disc_drive": "Taruh di",

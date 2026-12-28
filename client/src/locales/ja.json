@@ -215,6 +215,7 @@
   "disc_load": "ドライブに入れる",
   "disc_out": "ドライブから取り出す",
   "disc_loaded": "{name} は PS3 のドライブに入っています",
+  "disc_loaded_body": "PS3 が自動で起動することがあります。",
   "disc_encrypted": "このコピーはまだ暗号化されているため、PS3 で起動できません。先に復号する必要があります。",
   "disc_remove_body": "ディスクイメージは PS3 から完全に削除されます。セーブデータは残ります。",
   "disc_drive": "保存先",

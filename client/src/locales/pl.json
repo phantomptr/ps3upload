@@ -215,6 +215,7 @@
   "disc_load": "Włóż do napędu",
   "disc_out": "Wyjmij z napędu",
   "disc_loaded": "{name} jest w napędzie PS3",
+  "disc_loaded_body": "PS3 może uruchomić ją samodzielnie.",
   "disc_encrypted": "Ta kopia jest nadal zaszyfrowana, więc PS3 jej nie uruchomi. Najpierw trzeba ją odszyfrować.",
   "disc_remove_body": "Obraz płyty zostanie trwale usunięty z PS3. Zapisy zostają.",
   "disc_drive": "Umieść na",

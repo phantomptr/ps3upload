@@ -215,6 +215,7 @@
   "disc_load": "Ins Laufwerk einlegen",
   "disc_out": "Aus dem Laufwerk nehmen",
   "disc_loaded": "{name} ist im Laufwerk der PS3",
+  "disc_loaded_body": "Die PS3 startet es vielleicht von selbst.",
   "disc_encrypted": "Diese Kopie ist noch verschlüsselt, daher kann die PS3 sie nicht starten. Sie muss zuerst entschlüsselt werden.",
   "disc_remove_body": "Das Disc-Image wird endgültig von der PS3 gelöscht. Spielstände bleiben.",
   "disc_drive": "Ablegen auf",
