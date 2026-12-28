@@ -2,7 +2,8 @@
  * decided in common/fan.h. The choice is kept on the PS3 and taken up again whenever the helper starts. */
 #include "fan.h"
 
-#define FAN_FILE "/dev_hdd0/tmp/ps3upload/fan.txt"
+/* There when it was the choice of a fan that made us start with the PS3. */
+#define FAN_BOOT "/dev_hdd0/tmp/ps3upload/fan-boot"
 /* Cobra begins 5 seconds after it was told to. Told something else before that, it would begin all the same, or not at
  * all (fan_control.c). */
 #define FAN_SETTLES 7
@@ -13,18 +14,6 @@ static fan_state fan;
 static volatile s32 fan_lock;
 /* When Cobra was told to begin. */
 static u32 fan_told;
-
-/* 0: it was read. Who has it: 1 is the PS3, 2 a program. */
-static int fan_read(u8 *mode, u8 *speed)
-{
-	/* The kernel writes one byte into each; room for more costs nothing. */
-	u8 status[8] = { 0 }, who[8] = { 0 }, fast[8] = { 0 }, more[8] = { 0 };
-
-	lv2syscall5(409, 0, (u64)(unsigned long)status, (u64)(unsigned long)who, (u64)(unsigned long)fast, (u64)(unsigned long)more);
-	*mode = who[0];
-	*speed = fast[0];
-	return (s32)p1 == 0 ? 0 : -1;
-}
 
 static u8 degrees(int of)
 {
@@ -41,13 +30,12 @@ static u8 warmest_chip(void)
 	return cpu > rsx ? cpu : rsx;
 }
 
-/* Cobra's PS3MAPI: 1 is the PS3 itself, 2 to 5 are 60, 65, 70 and 75 degrees. */
 static void fan_tell(u8 keep)
 {
 	u8 mode = 0, speed = 0, warm = keep ? warmest_chip() : 0;
 
 	fan_read(&mode, &speed);
-	{ lv2syscall3(8, 0x7777, 0x2235, keep ? (keep - 50) / 5 : 1); (void)p1; }
+	cobra_fan(keep ? (keep - 50) / 5 : 1);
 	if (!keep)
 		return;
 	fan_told = care_time;
@@ -76,19 +64,61 @@ static int fan_save(int choice)
 	return r == 0 || r == BOOT_NO_FILE ? 0 : -1;
 }
 
+/* Cobra may have been about to set one more speed when it was told to end. */
+static void fan_back(void)
+{
+	fan_tell(0);
+	sysUsleep(500 * 1000);
+	fan_tell(0);
+}
+
+/* Who looks after the fan has to be there after every start of the PS3: a restart that we do not hear of leaves the fan at
+ * its last speed, and Cobra's control does not run any more (seen on a PS3, 2026-12-27: 61 % at 56 degrees, until somebody
+ * told it again). So nothing is chosen unless we start with the PS3. `list` is only room to work in. 0, or -1. */
+static int fan_needs_start(int needs, char *list)
+{
+	sysFSStat st;
+
+	if (!needs) {
+		/* Only what we turned on for this, and the clock may need it still. */
+		if (sysLv2FsStat(FAN_BOOT, &st) == 0 && sysLv2FsStat("/dev_hdd0/tmp/ps3upload/clock.txt", &st) != 0)
+			boot_set(0, list, BOOT_SIZE);
+		sysLv2FsUnlink(FAN_BOOT);
+		return 0;
+	}
+	if (boot_get(list, BOOT_SIZE) == 1)
+		return 0;
+	if (sysLv2FsStat(BOOT_LOADER, &st) != 0 || write_small(FAN_BOOT, "1") != 0)
+		return -1;
+	if (boot_set(1, list, BOOT_SIZE) == 1)
+		return 0;
+	sysLv2FsUnlink(FAN_BOOT);
+	return -1;
+}
+
 /* At the start: what was chosen before. */
 static void fan_go_on(void)
 {
+	static char list[BOOT_SIZE];
 	char name[16];
-	int choice = read_small(FAN_FILE, name, sizeof(name)) == 0 ? fan_find(name) : 0;
+	int chosen = read_small(FAN_FILE, name, sizeof(name)) == 0, choice = chosen ? fan_find(name) : 0;
 	u8 mode = 0, speed = 0;
 
 	while (__sync_lock_test_and_set(&fan_lock, 1))
 		sysUsleep(20 * 1000);
-	/* A helper before this one, or before a restart, may have left it with Cobra: that goes on, and is told again only
-	 * when it turns out that nobody is there. */
-	if (choice > 0 && !fan.choice)
-		fan_begin(&fan, choice, fan_read(&mode, &speed) == 0 && mode == 2 ? fan_choices[choice].keep : 0);
+	if (!fan.choice) {
+		/* From a helper before this one, or from before a restart. Whether Cobra's control still runs cannot be seen, so it
+		 * begins anew. */
+		if (chosen && fan_read(&mode, &speed) == 0 && mode == 2)
+			fan_back();
+		/* The loader took us out of the start, or somebody did: then it is not ours to look after any more. */
+		if (choice > 0 && boot_get(list, BOOT_SIZE) != 1) {
+			fan_save(0);
+			choice = 0;
+		}
+		if (choice > 0)
+			fan_begin(&fan, choice, 0);
+	}
 	__sync_lock_release(&fan_lock);
 }
 
@@ -122,11 +152,8 @@ static void fan_look(void)
 /* Before the PS3 restarts or turns off: a speed that a program set could stay. */
 static void fan_leave(void)
 {
-	if (!fan.keep)
-		return;
-	fan_tell(0);
-	sysUsleep(500 * 1000);
-	fan_tell(0); /* Cobra may have been about to set one */
+	if (fan.keep)
+		fan_back();
 }
 
 static void do_fan(session *c, const char *what)
@@ -157,6 +184,11 @@ static void do_fan(session *c, const char *what)
 			fan_save(0);
 		}
 		say(c, "550 This PS3 does not let PS3Upload set its fan (Cobra 8.4 or newer can)");
+	} else if (fan_needs_start(choice, (char *)c->block) != 0) {
+		fan_back();
+		fan_begin(&fan, 0, 0);
+		fan_save(0);
+		say(c, "550 PS3Upload cannot start with this PS3, and without that nobody would look after the fan after a restart");
 	} else {
 		fan_begin(&fan, choice, fan_choices[choice].keep);
 		fan.given = !choice;

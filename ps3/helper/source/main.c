@@ -44,7 +44,7 @@
 #include "sum.h"
 
 #ifndef VERSION /* the tests build an old one */
-#define VERSION "0.0.15"
+#define VERSION "0.0.16"
 #endif
 
 SYS_MODULE_INFO(ps3upload_helper, 0, 0, 1);
@@ -965,6 +965,12 @@ static void do_boot(session *c, const char *what)
 		say(c, "550 PS3Upload is not installed on the PS3");
 		return;
 	}
+	if (fan.choice && strcmp(what, "off") == 0) {
+		say(c, "550 PS3Upload looks after the fan, so it has to start with the PS3. Let the PS3 decide about its fan first");
+		return;
+	}
+	if (on)
+		sysLv2FsUnlink(FAN_BOOT); /* somebody wants it for itself */
 	now = on || strcmp(what, "off") == 0 ? boot_set(on, (char *)c->block, BOOT_SIZE) : boot_get((char *)c->block, BOOT_SIZE);
 	if (now < 0)
 		say(c, "550 The PS3's list of plugins cannot be changed");

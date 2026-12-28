@@ -29,15 +29,29 @@ int fake_bind(int s, const struct sockaddr *a, socklen_t n)
 	return r;
 }
 
-/* The XMB's main part, once it is up; never with $FAKE_NO_XMB. */
-u32 paf_view_find(const char *name) { return !strcmp(name, "explore_plugin") && !getenv("FAKE_NO_XMB") && !getenv("FAKE_GAME") ? 1 : 0; }
+/* The XMB's main part, once it is up: with $FAKE_BOOT not at the first two looks, as when the PS3 starts; never with $FAKE_NO_XMB. */
+u32 paf_view_find(const char *name)
+{
+	static int looks;
+
+	return !strcmp(name, "explore_plugin") && !getenv("FAKE_NO_XMB") && !getenv("FAKE_GAME") && (!getenv("FAKE_BOOT") || ++looks > 2) ? 1 : 0;
+}
 /* $FAKE_GAME: a game runs. */
 u32 vshmain_get_running_mode(void) { return getenv("FAKE_GAME") ? VSH_RUNNING_GAME : VSH_RUNNING_XMB; }
 void vshNotify(const char *text) { fprintf(stderr, "TV: %s\n", text); }
 
 u64 fake_syscall(u64 number, u64 a, u64 b, u64 c, u64 d, u64 e)
 {
-	(void)number;
+	/* The fan: a program has it with $FAKE_FAN. */
+	if (number == 409) {
+		*(u8 *)c = getenv("FAKE_FAN") ? 2 : 1;
+		*(u8 *)d = 0x9C;
+		return 0;
+	}
+	if (a == 0x7777 && b == 0x2235) {
+		fprintf(stderr, "FAN %llu\n", (unsigned long long)c);
+		return 0;
+	}
 	if (a == 0x1EE7) { /* load into slot b the file c */
 		char tail[4] = "";
 		if (slots[b][0])

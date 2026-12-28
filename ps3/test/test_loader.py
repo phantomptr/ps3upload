@@ -119,7 +119,7 @@ class Loader(unittest.TestCase):
     def test_says_who_it_is(self):
         self.start()
         with socket.create_connection(("127.0.0.1", self.name_port), timeout=10) as s:
-            self.assertEqual(s.recv(100), b"PS3Upload loader 0.0.7\n")
+            self.assertEqual(s.recv(100), b"PS3Upload loader 0.0.9\n")
         self.assertFalse(self.payload().exists())
 
     def test_one_that_hangs_up_turns_nobody_away(self):
@@ -128,7 +128,7 @@ class Loader(unittest.TestCase):
             cut_off(self.name_port)
             time.sleep(0.15)
             with socket.create_connection(("127.0.0.1", self.name_port), timeout=10) as s:
-                self.assertEqual(s.recv(100), b"PS3Upload loader 0.0.7\n")
+                self.assertEqual(s.recv(100), b"PS3Upload loader 0.0.9\n")
 
     OURS = "/dev_hdd0/game/PSUP00001/USRDIR/loader.sprx"
 
@@ -175,6 +175,26 @@ class Loader(unittest.TestCase):
         self.assertFalse((self.hdd / "boot_plugins.txt").exists())
         self.assertIn("a.sprx", (self.hdd / "boot_plugins.txt.old").read_text())
 
+    def test_a_restart_left_the_fan_at_its_last_speed(self):
+        """Given back before anything else, also when this start ends right here; and only when it was ours."""
+        def ours(hdd):
+            (hdd / "tmp/ps3upload/fan.txt").write_text("balanced")
+
+        def ours_and_crashed(hdd):
+            ours(hdd)
+            (hdd / self.MARK).touch()
+            (hdd / "boot_plugins.txt").write_text(self.OURS + "\n")
+        for prepare, env, fan in ((ours, {"FAKE_FAN": "1"}, 1), (ours, {}, 0), (None, {"FAKE_FAN": "1"}, 0), (ours_and_crashed, {"FAKE_FAN": "1"}, 1)):
+            self.start(prepare=prepare, serves=False, env={"FAKE_NO_XMB": "1", **env})
+            time.sleep(0.4)
+            self.stop()
+            self.assertEqual(self.tv.count("FAN 1\n"), fan, (env, self.tv))
+        # The menu is there: PS3Upload was opened on a PS3 that runs, and our helper may look after the fan.
+        self.start(prepare=ours, env={"FAKE_FAN": "1"})
+        time.sleep(0.4)
+        self.stop()
+        self.assertNotIn("FAN", self.tv)
+
     def test_the_next_one_tells(self):
         self.start(prepare=lambda hdd: (hdd / self.OFF).touch())
         time.sleep(0.6)
@@ -192,8 +212,13 @@ class Loader(unittest.TestCase):
         self.stop()
         self.assertEqual((self.hdd / "boot_plugins.txt").read_text(), "/dev_hdd0/a.sprx\n")
 
+    def test_a_restart_soon_after_an_update(self):
+        """The menu was there when it started: that was no start of the PS3, and a restart right after says nothing bad."""
+        self.start(prepare=lambda hdd: (hdd / "boot_plugins.txt").write_text(self.OURS + "\n"))
+        self.assertFalse((self.hdd / self.MARK).exists())
+
     def test_when_a_start_is_good(self):
-        self.start()
+        self.start(env={"FAKE_BOOT": "1"})
         self.assertTrue((self.hdd / self.MARK).exists())
         time.sleep(2.5)
         self.assertFalse((self.hdd / self.MARK).exists())

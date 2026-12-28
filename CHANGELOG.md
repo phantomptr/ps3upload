@@ -11,7 +11,7 @@ sending files and copying them back, copying and moving on the PS3 and to and fr
 fan target, starting with the PS3, seeing and controlling the menu, and Remote Play in the menu; with made-up ones also
 backing up a save and putting it back, and a disc image. **Not tried yet: PS3HEN, games in Remote Play, starting and
 closing games, a real game's save or disc image, copying a disc game's folder, files over 4 GB on a USB drive,
-updates of games, Smart cooling for longer than a minute, setting the clock, the phone apps with a real PS3 (they ran in simulators),
+updates of games, Smart cooling for longer than a minute or over a restart, the phone apps with a real PS3 (they ran in simulators),
 and updating the app from inside itself on Windows and Linux. Please report what does not work there.**
 
 - Send files and folders to a jailbroken PS3 over the network, pause them and go on later, and copy files back.
@@ -41,11 +41,13 @@ and updating the app from inside itself on Windows and Linux. Please report what
 - See how much room each game takes, and put the largest or newest first.
 - Browse the PS3's drives, see temperatures and free space, restart the PS3 or turn it off.
 - Cooling: let the PS3 look after its fan itself, choose Smart (quiet while the PS3 is cool, faster as soon as it gets warm;
-  quiet, balanced or cool), or keep the PS3 below 60, 65, 70 or 75 degrees. Your choice stays after a restart. Needs custom
-  firmware with a recent Cobra. Smart was not tried on a real PS3 yet.
+  quiet, balanced or cool), or keep the PS3 below 60, 65, 70 or 75 degrees. Your choice stays after a restart, so
+  PS3Upload then starts with the PS3. Needs custom firmware with a recent Cobra. Smart was tried for a minute in the menu of a
+  real PS3; a restart with it was not tried yet.
 - The PS3's clock: Health compares the time the PS3 shows with yours, also with another time zone. Set it with one press, or
   let PS3Upload keep it right. A PS3 with an empty battery can ask the network for the time by itself after a power cut,
-  without a computer. Not tried on a real PS3 yet.
+  without a computer; that was not tried on a real PS3 yet. After a restart the PS3 can go back to its old time: set it once in
+  the PS3's own Settings > Date and Time Settings, or let PS3Upload keep it right.
 - Control the PS3 from the computer and see its menu here.
 - Or play through the PS3's own Remote Play, with sound: pair this computer once on the Play page (the PS3 restarts),
   then one press opens Remote Play on the PS3, and Stop closes it. Volume, full screen and saving a picture are on the

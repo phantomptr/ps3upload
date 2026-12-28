@@ -94,7 +94,7 @@ export function Cooling({ console, live }: { console: Console; live: Live }) {
         ))}
       </fieldset>
       <Hint>{t("cool_safe")}</Hint>
-      {way !== "auto" && <Hint>{t(status.starts_with_ps3 ? "cool_stays" : "cool_stays_not")}</Hint>}
+      <Hint>{t("cool_stays")}</Hint>
       {way === "smart" && <Hint>{t("cool_untested")}</Hint>}
       <ActionError text={error} />
     </Card>

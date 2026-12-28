@@ -15,6 +15,28 @@
 /* Addresses fit in 32 bits; Cobra ignores the rest. */
 #define COBRA_PTR(p) ((u64)(unsigned long)(p))
 
+/* What was chosen for the fan, by our helper. */
+#define FAN_FILE "/dev_hdd0/tmp/ps3upload/fan.txt"
+
+/* 0: it was read. Who has the fan: 1 is the PS3, 2 a program. */
+static inline int fan_read(u8 *mode, u8 *speed)
+{
+	/* The kernel writes one byte into each; room for more costs nothing. */
+	u8 status[8] = { 0 }, who[8] = { 0 }, fast[8] = { 0 }, more[8] = { 0 };
+
+	lv2syscall5(409, 0, COBRA_PTR(status), COBRA_PTR(who), COBRA_PTR(fast), COBRA_PTR(more));
+	*mode = who[0];
+	*speed = fast[0];
+	return (s32)p1 == 0 ? 0 : -1;
+}
+
+/* PS3MAPI: 1 is the PS3 itself, 2 to 5 are Cobra's control for 60, 65, 70 and 75 degrees. */
+static inline void cobra_fan(u8 mode)
+{
+	lv2syscall3(8, 0x7777, 0x2235, mode);
+	(void)p1;
+}
+
 static inline s32 cobra_load_plugin(u32 slot, const char *path)
 {
 	lv2syscall5(8, 0x1EE7, slot, COBRA_PTR(path), 0, 0);

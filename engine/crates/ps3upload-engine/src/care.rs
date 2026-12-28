@@ -22,6 +22,12 @@ const NOT_AGAIN: Duration = Duration::from_secs(10 * 60);
 
 pub const FAN_CHOICES: [&str; 8] = ["auto", "60", "65", "70", "75", "quiet", "balanced", "cool"];
 
+/// What the helper says about the fan and starting with the PS3, word for word.
+pub const SAID: [&str; 2] = [
+    "PS3Upload looks after the fan, so it has to start with the PS3. Let the PS3 decide about its fan first",
+    "PS3Upload cannot start with this PS3, and without that nobody would look after the fan after a restart",
+];
+
 /// `XINFO`'s line, by name.
 pub struct Info<'a>(HashMap<&'a str, &'a str>);
 
@@ -306,6 +312,15 @@ mod tests {
     use super::*;
 
     const NOW: i64 = 1_798_400_000;
+
+    #[test]
+    fn the_helper_says_it_in_these_words() {
+        let fan = include_str!("../../../../ps3/helper/source/helper_fan.h");
+        let main = include_str!("../../../../ps3/helper/source/main.c");
+        for said in SAID {
+            assert!([fan, main].iter().any(|s| s.contains(&format!("\"550 {said}\""))), "{said}");
+        }
+    }
 
     fn line(off: i64, zone: i64, summer: i64) -> String {
         format!("cpu=66 policy=1 time={} zone={zone} summer={summer} itself=1", NOW + off)

@@ -71,6 +71,13 @@ impl From<PathError> for ApiError {
 
 impl From<FtpError> for ApiError {
     fn from(e: FtpError) -> Self {
+        match &e {
+            // A sentence of our own, which the page has in every language.
+            FtpError::Reply { text, .. } if care::SAID.contains(&text.as_str()) => {
+                return bad(text)
+            }
+            _ => {}
+        }
         ApiError(StatusCode::BAD_GATEWAY, e.to_string())
     }
 }
@@ -790,6 +797,10 @@ async fn fan(
     }
     let c = reach(&app, &id)?;
     let mut ftp = our_helper(&c).await?.ok_or_else(|| bad(NEEDS_HELPER))?;
+    if choice != "auto" {
+        // It then starts with the PS3, and only the newest loader gives a fan back that a restart left behind.
+        helper::renew_loader(&c, &mut ftp).await?;
+    }
     let answer = ftp.ask(&format!("XFAN {choice}")).await?;
     let info = ftp.ask("XINFO").await?;
     let known = care::Info::read(&info);

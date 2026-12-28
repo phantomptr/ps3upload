@@ -35,7 +35,7 @@ SYS_MODULE_INFO(ps3upload_loader, 0, 0, 1);
 SYS_MODULE_START(loader_start);
 SYS_MODULE_STOP(loader_stop);
 
-#define VERSION "0.0.7"
+#define VERSION "0.0.9"
 #define PORT 9021
 #define NAME_PORT 9141
 #define DIR "/dev_hdd0/tmp/ps3upload"
@@ -305,6 +305,13 @@ static void make_file(const char *path)
 	}
 }
 
+/* The XMB's own main part is there: before that it is still starting, and after a freeze at the start it
+ * never comes. */
+static int xmb_is_up(void)
+{
+	return vshmain_get_running_mode() == VSH_RUNNING_XMB && paf_view_find("explore_plugin") != 0;
+}
+
 /* A plugin in the PS3's list starts at every boot, so one of ours that freezes the XMB would do so every
  * time. When the last start was never known to be good, our line is taken out of the list and this one ends
  * here, before anything that may have gone wrong: the PS3 starts without us, until the app is opened.
@@ -324,15 +331,11 @@ static int last_start_was_bad(void)
 		sysLv2FsUnlink(STARTING);
 		return 1;
 	}
-	make_file(STARTING);
+	/* The menu is there already: the app or our helper started this one, so it is no start of the PS3. Somebody who restarts
+	 * the PS3 within the next two minutes did not see it freeze. */
+	if (!xmb_is_up())
+		make_file(STARTING);
 	return 0;
-}
-
-/* The XMB's own main part is there: before that it is still starting, and after a freeze at the start it
- * never comes. */
-static int xmb_is_up(void)
-{
-	return vshmain_get_running_mode() == VSH_RUNNING_XMB && paf_view_find("explore_plugin") != 0;
 }
 
 /* This start turns out good when it lasted and the XMB is there, or a game that somebody started from it. */
@@ -466,6 +469,20 @@ static void serve_all(vsh_plugin_thread *t)
 	}
 }
 
+/* Before anything else: a restart leaves the fan at the speed that it had, with nobody to change it (seen on a PS3,
+ * 2026-12-27). Only when it was us who had it; the helper takes it again when it is needed. When the menu is there, this is
+ * no start of the PS3, and somebody may look after it. */
+static void fan_back(void)
+{
+	sysFSStat st;
+	u8 mode = 0, speed = 0;
+
+	if (sysLv2FsStat(FAN_FILE, &st) != 0 || xmb_is_up() || fan_read(&mode, &speed) != 0 || mode != 2)
+		return;
+	cobra_fan(1);
+	note("the fan is the PS3's again");
+}
+
 static void run(vsh_plugin_thread *t)
 {
 	loader_file me;
@@ -473,6 +490,7 @@ static void run(vsh_plugin_thread *t)
 	sysLv2FsMkdir(DIR, 0777);
 	sysLv2FsUnlink(RUNNING); /* of the time before */
 	note("loader " VERSION " started");
+	fan_back();
 	if (last_start_was_bad())
 		return;
 	if (loader_file_now(&me) == 0)

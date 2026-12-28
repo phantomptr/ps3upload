@@ -6,6 +6,7 @@ import ftplib
 import os
 import pathlib
 import hashlib
+import json
 import http.server
 import random
 import socket
@@ -23,7 +24,7 @@ import urllib.request
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import pretend_disc  # noqa: E402
-VERSION = "0.0.15"
+VERSION = "0.0.16"
 
 
 def package(content_id, kind, files):
@@ -280,11 +281,10 @@ class Helper(unittest.TestCase):
         self.assertLess(abs(self.info(f)["time"] - time.time()), 3)
         f.sendcmd("XNOTE Hello there")
         f.sendcmd("XPOWER restart")
-        time.sleep(0.2)
-        self.assertEqual(self.err, ["TV: Hello there\n", "POWER 0x8201\n"])
+        self.said("TV: Hello there\n", "POWER 0x8201\n")
         f.encoding = "utf-8"
         f.sendcmd("XNOTE a" + "\u3042" * 150)
-        time.sleep(0.2)
+        self.until(lambda: len(self.err) > 2)
         self.assertEqual(self.err[2], "TV: a" + "\u3042" * 66 + "\n")
 
     def info(self, f):
@@ -298,6 +298,11 @@ class Helper(unittest.TestCase):
             self.assertLess(time.monotonic(), end, self.err)
             time.sleep(0.02)
 
+    def said(self, *lines):
+        """These, and nothing else. They come by another way than the helper's answers, so they may be later."""
+        self.until(lambda: len(self.err) >= len(lines))
+        self.assertEqual(self.err, list(lines))
+
     def again(self, **env):
         """The helper ends and starts once more, on the same drive."""
         self.p.stdin.close()
@@ -307,7 +312,55 @@ class Helper(unittest.TestCase):
         self.p.stderr.close()
         self.start(**env)
 
+    LOADER = "/dev_hdd0/game/PSUP00001/USRDIR/loader.sprx"
+
+    def installed(self, starts=False):
+        """PS3Upload is on the PS3, and with `starts` it starts with it."""
+        app = self.root / self.LOADER[1:]
+        app.parent.mkdir(parents=True, exist_ok=True)
+        app.touch()
+        if starts:
+            (self.root / "dev_hdd0/boot_plugins.txt").write_text(self.LOADER + "\n")
+
+    def test_the_fan_needs_us_at_every_start(self):
+        """A restart that we do not hear of leaves the fan at its last speed: seen on a real PS3 (2026-12-27)."""
+        f, plugins = self.ftp(), self.root / "dev_hdd0/boot_plugins.txt"
+        self.no(f, "XFAN 65", "nobody would look after the fan")  # not installed: it cannot start with the PS3
+        self.said("FAN 3\n", "FAN 1\n", "FAN 1\n")
+        self.assertEqual(self.info(f)["choice"], "auto")
+        self.assertFalse((self.root / "dev_hdd0/tmp/ps3upload").exists())  # nothing is left of the try
+        self.installed()
+        f.sendcmd("XFAN balanced")
+        self.assertEqual(f.sendcmd("XBOOT ask"), "200 on")
+        self.no(f, "XBOOT off", "Let the PS3 decide about its fan first")
+        # The restart: the fan is as it was, and nobody is behind it. It is the PS3's before we do anything else.
+        (self.root / "policy").write_text("2")
+        self.again()
+        self.until(lambda: self.err[:2] == ["FAN 1\n", "FAN 1\n"])
+        f = self.ftp()
+        self.assertEqual((self.info(f)["choice"], self.info(f)["keep"], self.info(f)["policy"]), ("balanced", 0, 1))
+        # What we turned on for the fan goes with it.
+        f.sendcmd("XFAN auto")
+        self.assertEqual((f.sendcmd("XBOOT ask"), plugins.read_text()), ("200 off", ""))
+        # But not what somebody turned on, nor what the clock still needs.
+        f.sendcmd("XFAN 65")
+        f.sendcmd("XBOOT on")
+        f.sendcmd("XFAN auto")
+        self.assertEqual(f.sendcmd("XBOOT ask"), "200 on")
+        f.sendcmd("XBOOT off")
+        f.sendcmd("XFAN 65")
+        f.sendcmd("XCLOCK auto on 0")
+        f.sendcmd("XFAN auto")
+        self.assertEqual(f.sendcmd("XBOOT ask"), "200 on")
+        # A bad start took us out: the next helper does not go on with the fan.
+        f.sendcmd("XFAN 65")
+        plugins.write_text("")
+        self.again()
+        self.until(lambda: not (self.root / "dev_hdd0/tmp/ps3upload/fan.txt").exists())
+        self.assertEqual(self.info(self.ftp())["choice"], "auto")
+
     def test_fan(self):
+        self.installed()
         f = self.ftp()
         self.assertEqual(f.sendcmd("XFAN 65"), "200 65")
         self.assertTrue(" policy=2 " in f.sendcmd("XINFO"))
@@ -315,9 +368,10 @@ class Helper(unittest.TestCase):
         for bad in ("XFAN", "XFAN 30", "XFAN 64", "XFAN 0x33", "XFAN 255"):
             with self.assertRaises(ftplib.error_perm):
                 f.sendcmd(bad)
-        self.assertEqual(self.err, ["FAN 3\n", "FAN 1\n"])
+        self.said("FAN 3\n", "FAN 1\n")
 
     def test_the_fan_by_itself(self):
+        self.installed()
         file = self.root / "dev_hdd0/tmp/ps3upload/fan.txt"
         f = self.ftp()
         self.assertEqual(f.sendcmd("XFAN balanced"), "200 balanced")
@@ -345,6 +399,7 @@ class Helper(unittest.TestCase):
         self.assertEqual(self.err[-3:], ["FAN 1\n", "FAN 1\n", "POWER 0x8201\n"])
 
     def test_a_degree_is_kept_after_a_restart(self):
+        self.installed()
         self.ftp().sendcmd("XFAN 70")
         self.again()
         self.until(lambda: self.err == ["FAN 4\n"])
@@ -407,7 +462,7 @@ class Helper(unittest.TestCase):
         (self.root / "started").unlink()
         (self.root / "no_clock").touch()
         self.no(f, f"XCLOCK set {now}", "did not take the time")
-        self.assertEqual(self.err, ["CLOCK\n", "CLOCK\n"])
+        self.said("CLOCK\n", "CLOCK\n")
 
     def test_a_zone_that_is_not_told(self):
         f = self.ftp()
@@ -1257,7 +1312,14 @@ class Installs(Helper):
         fan = lambda: self.ask("GET", f"{at}/status")["fan"]  # noqa: E731
         self.assertEqual(fan(), {"choice": "auto", "holder": "ps3", "keep": None, "trouble": False})
         self.assertFalse(kept.exists())
+        # Not installed, so it cannot start with the PS3: in words that the page has in every language.
+        self.assertEqual(json.loads(self.refused("POST", f"{at}/fan", {"choice": "quiet"})[1]),
+                         {"error": "PS3Upload cannot start with this PS3, and without that nobody would look after the fan after a restart"})
+        app = self.hdd("game/PSUP00001/USRDIR/loader.sprx")
+        app.parent.mkdir(parents=True, exist_ok=True)
+        app.write_bytes((HERE / "../dist/loader.sprx").read_bytes())
         answer = self.ask("POST", f"{at}/fan", {"choice": "quiet"})
+        self.assertTrue(self.ask("GET", f"{at}/status")["starts_with_ps3"])
         self.assertEqual((answer["saved"], answer["fan"]["choice"], answer["fan"]["keep"], answer["fan"]["holder"]), (True, "quiet", 70, "ours"))
         # The loader starts this one with the PS3.
         self.assertEqual(kept.read_bytes(), (HERE / "../dist/helper.sprx").read_bytes())

@@ -371,7 +371,7 @@ pub const TOOLS: &[Tool] = &[
         takes: &[CONSOLE, need("text", Text, "At most 150 characters")],
         run: |a| post(a.at("/notify"), json!({ "message": a.text("text") })) },
     Tool { group: "console", name: "fan", title: "Set the fan", does: Changes,
-        about: "Who looks after the PS3's fan. auto: the PS3 itself, quiet but warmer. quiet, balanced or cool: smart, about 70, 65 or 60 °C, the usual choice when it gets too warm. 60, 65, 70 or 75: always kept below that many degrees. Lower is louder. Needs custom firmware with a recent Cobra. Holds after a restart; `fan` in console_status says how it is.",
+        about: "Who looks after the PS3's fan. auto: the PS3 itself, quiet but warmer. quiet, balanced or cool: smart, about 70, 65 or 60 °C, the usual choice when it gets too warm. 60, 65, 70 or 75: always kept below that many degrees. Lower is louder. Needs custom firmware with a recent Cobra. All but auto also make PS3Upload start with the PS3, so that it holds after a restart; `fan` in console_status says how it is.",
         takes: &[CONSOLE, need("choice", One(&crate::care::FAN_CHOICES), "Who or how warm")],
         run: |a| post(a.at("/fan"), a.body(&["choice"])) },
     Tool { group: "console", name: "clock", title: "Set the clock", does: Changes,

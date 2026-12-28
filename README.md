@@ -47,7 +47,7 @@
 > temperatures, the fan target, starting PS3Upload with the PS3, seeing and controlling the menu, and Remote Play in the menu;
 > with made-up ones also backing up a save and putting it back, and a disc image. **Not tried yet:** PS3HEN, games in Remote
 > Play, starting and closing games, a real game's save or disc image, copying a disc game's folder,
-> updates of games, Smart cooling for longer than a minute, setting the clock, files over 4 GB on a USB drive, the phone apps
+> updates of games, Smart cooling for longer than a minute or over a restart, files over 4 GB on a USB drive, the phone apps
 > with a real PS3 (they ran in simulators), and updating the app from inside itself on Windows and Linux. Please report what
 > does not work there. Copy your saves somewhere safe first.
 

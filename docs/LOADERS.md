@@ -113,7 +113,7 @@ install by itself (webMAN does, through `game_ext_plugin`)? Then nothing is left
 The app's switch (helper command `XBOOT`, `ps3/common/boot.h`) adds one line for our loader to
 `/dev_hdd0/boot_plugins.txt`; other lines stay, the old file is kept as `.old`.
 
-Guard: the loader puts `/dev_hdd0/tmp/ps3upload/starting` when it starts, and takes it away after two minutes
+Guard: the loader puts `/dev_hdd0/tmp/ps3upload/starting` when it starts before the menu is there, and takes it away after two minutes
 when the XMB is there too (its `explore_plugin`). When the next start finds it, the loader takes its own line
 out and ends at once, without running anything else; the next time the app is opened, it says so on the TV. When
 the list cannot be written (a full drive), all of it is renamed to `.old`: then no plugin starts with the PS3.
@@ -278,14 +278,14 @@ It is `/dev_usb000`. Every byte compared: from the computer to it 1.5 MB/s with 
 stick 4.8 MB/s, moved there 3.8, from it 7.3 (internal drive to itself: 8.2). Renaming, and a made-up disc image in its `PS3ISO` folder: found, in
 the drive after 1.4 s, and out again. Not tried: files over 4 GB, which go there in parts.
 
-## Fan and clock (helper 0.0.15, loader 0.0.7; sources of 2026-12-27)
+## Fan and clock (helper 0.0.16, loader 0.0.9; sources of 2026-12-27)
 
 **Seen on that PS3 (2026-12-27, helper 0.0.15, in its menu)**: Balanced took the fan within 3 s, 28 to 40 %, and it went from 66 to 63 °C in 45 s;
-back to Automatic it was the PS3's again, at 28 %, within 20 s. The clock was read, and a time server asked. Not tried: the restart, setting the clock.
+back to Automatic it was the PS3's again, at 28 %, within 20 s. The clock was read, and a time server asked. Set in the menu, it was right at once (0 s off); after a restart it was 42 s behind
+again, as before. A restart with the fan taken: see below. **Not tried yet: loader 0.0.9 and helper 0.0.16 through a restart.**
 
 **To try on a real PS3**: `python3 scripts/first_test.py --care`, 5 minutes with somebody at the TV, in the order from safe to less
-safe. The open question is its restart from the PS3's own menu while a program has the fan: whether the fan then keeps a speed
-that nobody looks after. Later, with a game: Balanced takes over near 68 °C and settles near 65 °C.
+safe. Later, with a game: Balanced takes over near 68 °C and settles near 65 °C.
 
 Sources: Cobra 8.5, `8.5/4.93/EVILNAT/PEX/SRC/stage2/fan_control.c` and `main.c` (github.com/xXEvilnatXx/Cobra-PS3 608ac4a),
 webMAN MOD `include/poll/fancontrol*.h`, `include/feat/clock.h`, `include/www/www_start.h`, RPCS3 `sys_time.cpp`, `sys_ss.cpp`,
@@ -299,8 +299,13 @@ webMAN MOD `include/poll/fancontrol*.h`, `include/feat/clock.h`, `include/www/ww
   Another call within the 5 s is lost, or begins after "give it back": the helper waits 7 s between two (`FAN_SETTLES`).
 - No restart is needed between modes. System call 389 (who, 2, speed) ends the loop when it runs. Before it runs it only sets the
   speed: so a hot PS3 gets 97 %, and one that needed more than 40 % keeps what it had, for those 10 seconds.
-- Turning the PS3 off gives the fan back. **Restarting does not**: whether the SYSCON then keeps the last speed is not known, so
-  the helper gives it back before its own restart. From the PS3's menu nobody does.
+- Turning the PS3 off gives the fan back. **Restarting does not** (seen 2026-12-27, "Soft Reboot" in Evilnat's Power Options, the PS3's own menu
+  can only turn off): the fan stayed at its last 61 %, a program still had it, and Cobra's loop did not run any more: at 56 °C it was still
+  61 %, until helper 0.0.15 noticed after 100 s. At a low speed and with a warm game that would be dangerous. So, from loader 0.0.8 and
+  helper 0.0.16 on: the first thing our loader does at a start is to give the fan back when it was ours (before the menu is there, also when that
+  start ends right away); the helper does the same and begins anew; our own restart gives it back before; and nothing but `auto` is
+  accepted unless PS3Upload starts with the PS3, which the helper turns on for it, and off again with `auto` when it was only for that.
+  What is left: a PS3 that starts without any plugins (recovery menu, Cobra turned off) right after a restart with the fan taken.
 - Cobra can also keep a mode in its own settings (`config.fan_speed`), and starts it with the PS3. We do not write those.
 - webMAN MOD's own fan control sets speeds with 389 from its thread, and leaves the last one when it stops. It touches nothing in
   the first 15 s of a game; ours waits 20 s after a game began or ended.
@@ -321,11 +326,11 @@ while nobody chose anything. `ps3/test/fan_sim.c` runs hours of it, also with th
 **The clock**: it counts in UTC (145, 146); the PS3 shows it with its time zone and summer time added (144: two numbers of 32 bits,
 in minutes; `cellRtcGetCurrentClockLocalTime` does the same). The owner's was an hour behind, with a summer time that made up for
 it: his menu was right and our Health page was not. So what is compared, and set, is what the PS3 shows. Its time zone stays.
-- 146 was used on a real Super Slim with PS3HEN by ps3-health: it takes the time at once. **Not tried in the menu with ours.**
+- 146 was used on a real Super Slim with PS3HEN by ps3-health: it takes the time at once. Ours in the menu too (2026-12-27).
 - What else there is: the clock chip (119 reads it, nobody sets it), the difference between chip and clock, which the menu keeps in
   its settings (`xsetting` 0x8B69F85A, `SaveDiffTime`), and a second clock for licences and trophies (866: 0x3002 reads, 0x3003 sets).
   webMAN MOD and Evilnat's toolbox write the last two. We write neither: they are settings, or cannot be undone. So a PS3 that is
-  restarted probably goes by its old difference again: "Keep the PS3's clock right" is for that. Setting it once in the PS3's own
+  restarted goes by its old difference again (seen 2026-12-27: 42 s, as before): "Keep the PS3's clock right" is for that. Setting it once in the PS3's own
   Settings also writes the difference.
 
 **A PS3 with an empty battery.** A CR2032 cell, in the CECH-2501A too, there under a metal shield (iFixit, guide 3237 and its
