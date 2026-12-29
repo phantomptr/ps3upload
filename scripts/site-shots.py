@@ -3,7 +3,7 @@
 
     make -C ps3 && (cd client && npm run build) && (cd engine && cargo build) && python3 scripts/site-shots.py [NAME...]
 
-The real page, engine and helper run against console-testbed's pretend PS3 (TESTBED, else ../console-testbed). The
+The real page, engine and helper run against Emutron's pretend PS3 (TESTBED, else ../emutron or ../console-testbed). The
 games' pictures and the browser driver come from PS5Upload (PS5UPLOAD, else ../ps5upload). Needs Chrome, ffmpeg and
 Pillow. Writes site/assets/shots/*.webp, the picture for links (site/assets/og.jpg) and GitHub's
 (branding/social-preview.png, which its owner uploads in the repository's Settings), in about a minute.

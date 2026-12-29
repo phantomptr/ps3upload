@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""PS3Upload's engine and helper against console-testbed's PS3 menu: games, disc images and drives that go wrong.
+"""PS3Upload's engine and helper against Emutron's PS3 menu: games, disc images and drives that go wrong.
 
     make -C ps3 && (cd engine && cargo build) && python3 tests/pretend_menu.py [NAMES]
 
-Needs ../console-testbed (or TESTBED) with consoles/ps3_menu.py, and a C compiler. The menu there has the times measured on
+Needs ../emutron (its old name ../console-testbed works too, or TESTBED) with consoles/ps3_menu.py, and a C compiler. The menu there has the times measured on
 a real PS3, and what froze that one is a failure here. Every scenario has an engine and a PS3 of its own; they run side by
 side. Nothing here reaches a real console: everything is on 127.0.0.1.
 """
@@ -23,11 +23,11 @@ import urllib.parse
 import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-sys.path.insert(0, os.environ.get("TESTBED", str(ROOT.parent / "console-testbed")))
+sys.path.insert(0, os.environ.get("TESTBED") or next((str(d) for d in (ROOT.parent / "emutron", ROOT.parent / "console-testbed") if d.is_dir()), ""))
 try:
     from consoles import ps3_menu  # noqa: E402
 except ImportError:
-    sys.exit("This console-testbed is older than its PS3 menu (2026-12-26): git pull there")
+    sys.exit("This Emutron is older than its PS3 menu (2026-12-26): git pull there")
 
 ENGINE = os.environ.get("ENGINE", str(ROOT / "engine/target/debug/ps3upload-engine"))
 MB = 1 << 20

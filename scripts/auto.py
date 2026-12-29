@@ -98,7 +98,7 @@ def run_lines(lines):
 
 
 def check(_):
-    bed = ROOT.parent / "console-testbed"
+    bed = next((d for d in (ROOT.parent / "emutron", ROOT.parent / "console-testbed") if d.is_dir()), ROOT.parent / "emutron")
     if bed.is_dir():
         subprocess.run(["git", "pull", "-q", "--ff-only"], cwd=bed, stderr=subprocess.DEVNULL)
     return run_lines(LINES) and run_lines(AFTER) and run_lines(ALONE)

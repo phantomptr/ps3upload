@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The guided test on a real PS3 (scripts/first_test.py --all), rehearsed against console-testbed's PS3 menu and Remote Play.
+"""The guided test on a real PS3 (scripts/first_test.py --all), rehearsed against Emutron's PS3 menu and Remote Play.
 
     make -C ps3 && (cd engine && cargo build) && python3 tests/pretend_first_test.py [-v]
 

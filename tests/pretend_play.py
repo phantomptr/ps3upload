@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""The Play page's side of the engine, our real helper and plugin, and console-testbed's pretend Remote Play.
+"""The Play page's side of the engine, our real helper and plugin, and Emutron's pretend Remote Play.
 
     make -C ps3 && (cd engine && cargo build) && python3 tests/pretend_play.py [TESTS]
 
-Needs ../console-testbed (or TESTBED). The tests run side by side, about 50 s. Nothing here reaches a real console.
+Needs ../emutron (its old name ../console-testbed works too, or TESTBED). The tests run side by side, about 50 s. Nothing here reaches a real console.
 """
 import os
 import pathlib
@@ -15,7 +15,7 @@ import time
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-sys.path[:0] = [os.environ.get("TESTBED", str(ROOT.parent / "console-testbed")), str(ROOT / "ps3/test")]
+sys.path[:0] = [os.environ.get("TESTBED") or next((str(d) for d in (ROOT.parent / "emutron", ROOT.parent / "console-testbed") if d.is_dir()), ""), str(ROOT / "ps3/test")]
 import test_play  # noqa: E402
 from consoles.ps3_play import Device, RemotePlay, settings_file  # noqa: E402
 

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""PS3Upload's engine against console-testbed's pretend PS3, which others wrote from webMAN's source.
+"""PS3Upload's engine against Emutron's pretend PS3, which others wrote from webMAN's source.
 
     cd engine && cargo build && cd .. && python3 tests/pretend_ps3.py [NAMES]
 
-Needs ../console-testbed (or TESTBED). Every scenario has an engine and a PS3 of its own; they run
+Needs ../emutron (its old name ../console-testbed works too, or TESTBED). Every scenario has an engine and a PS3 of its own; they run
 side by side. Nothing here reaches a real console: everything is on 127.0.0.1.
 """
 import concurrent.futures
@@ -21,7 +21,7 @@ import urllib.error
 import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-sys.path.insert(0, os.environ.get("TESTBED", str(ROOT.parent / "console-testbed")))
+sys.path.insert(0, os.environ.get("TESTBED") or next((str(d) for d in (ROOT.parent / "emutron", ROOT.parent / "console-testbed") if d.is_dir()), ""))
 from consoles.ps3 import PS3, package  # noqa: E402
 
 ENGINE = os.environ.get("ENGINE", str(ROOT / "engine/target/debug/ps3upload-engine"))
