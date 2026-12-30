@@ -713,6 +713,12 @@ mod tests {
             open_packet(&head, picture.clone(), &keys),
             Packet::Mpeg4 { clock: 0, whole: true, data: picture }
         );
+        // Their sound, encrypted like the other.
+        (head[1], head[27]) = (0xFC, 1);
+        let mut sealed = vec![0xA3; 384];
+        encrypt(&keys, &mut sealed);
+        let sound = Packet::Atrac3 { clock: 0, data: vec![0xA3; 384] };
+        assert_eq!(open_packet(&head, sealed, &keys), sound);
     }
 
     use tokio::net::TcpListener;

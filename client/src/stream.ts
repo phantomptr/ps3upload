@@ -1,11 +1,12 @@
 /** What the engine sends to the Play screen (engine: play.rs), and how to decode it. */
 import { type Field, MenuPicture } from "./menu";
 import type { FromWorker, ToWorker } from "./mpeg4.worker";
+import { Atrac3 } from "./play/atrac3";
 import { type Look, Screen, type Size } from "./picture";
 import { Sound, type SoundWish } from "./play/sound";
 
 export interface Packet {
-  kind: "part" | "whole" | "sound" | "large";
+  kind: "part" | "whole" | "sound" | "atrac3" | "large";
   /** Microseconds; the PS3 counts in 1/90000 s. */
   time: number;
   data: Uint8Array<ArrayBuffer>;
@@ -15,7 +16,7 @@ export function readPacket(raw: ArrayBuffer): Packet | null {
   if (raw.byteLength < 6) return null;
   const view = new DataView(raw);
   // 4 is the menu's picture, for readMenu. The large ones say by themselves which are whole.
-  const kind = ([null, "part", "whole", "sound", null, "large", "large"] as const)[view.getUint8(0)];
+  const kind = ([null, "part", "whole", "sound", null, "large", "large", "atrac3"] as const)[view.getUint8(0)];
   if (!kind) return null;
   const time = Math.round((view.getUint32(1) * 100) / 9);
   return { kind, time, data: new Uint8Array(raw, 5) };
@@ -93,12 +94,17 @@ export function aacConfig(data: Uint8Array): AudioDecoderConfig {
   return adts ? base : { ...base, description: new Uint8Array([0x11, 0x90]) };
 }
 
+/** Bytes of ATRAC3 that belong together. */
+const OLD_PACKET = 384;
+
 /** Shows the picture in `host` and plays the sound. */
 export class Player {
   private video: VideoDecoder | null = null;
   /** For the large pictures, which no browser plays. */
   private large: Worker | null = null;
   private audio: AudioDecoder | null = null;
+  /** For the sound of some games, which no browser plays. */
+  private old: Atrac3 | null = null;
   private sound: Sound | null = null;
   /** For the statistics: what came, since the last look. */
   private came = { pictures: 0, bytes: 0, decoding: 0, kind: "" };
@@ -187,9 +193,10 @@ export class Player {
   take(p: Packet) {
     if (this.stopped) return;
     this.came.bytes += p.data.length;
-    if (p.kind !== "sound") this.came.pictures += 1;
-    if (p.kind === "sound") this.takeSound(p);
-    else if (p.kind === "large") this.takeLarge(p);
+    if (p.kind === "sound") return this.takeSound(p);
+    if (p.kind === "atrac3") return this.takeOld(p);
+    this.came.pictures += 1;
+    if (p.kind === "large") this.takeLarge(p);
     else this.takePicture(p);
   }
 
@@ -236,6 +243,7 @@ export class Player {
     this.screen.remove();
     if (this.audio?.state !== "closed") this.audio?.close();
     this.audio = null;
+    this.old = null;
     this.sound?.close();
     this.sound = null;
   }
@@ -281,6 +289,17 @@ export class Player {
     this.video.decode(
       new EncodedVideoChunk({ type: kind === "whole" ? "key" : "delta", timestamp: time, data }),
     );
+  }
+
+  private takeOld({ data }: Packet) {
+    const decoder = (this.old ??= new Atrac3());
+    for (let at = 0; at < data.length; at += OLD_PACKET) {
+      try {
+        this.sound?.samples(decoder.decode(data.subarray(at, at + OLD_PACKET)));
+      } catch {
+        // A damaged one: the next is good again.
+      }
+    }
   }
 
   private takeSound({ time, data }: Packet) {

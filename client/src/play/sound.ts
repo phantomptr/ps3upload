@@ -100,6 +100,11 @@ export class Sound {
     this.give(planes, sampleRate);
   }
 
+  /** Sound that was decoded by us, at 48 kHz. */
+  samples(planes: Float32Array<ArrayBuffer>[]) {
+    this.give(planes, 48000);
+  }
+
   private give(planes: Float32Array<ArrayBuffer>[], sampleRate: number) {
     if (this.context.state === "closed" || !planes[0]?.length) return;
     if (this.ring) return this.ring.port.postMessage({ planes }, planes.map((p) => p.buffer));

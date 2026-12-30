@@ -137,7 +137,6 @@ export function GamePage({
             {t("disc_encrypted")}
           </Notice>
         )}
-        {starter.can && startable && <p className="text-xs text-(--muted)">{t("start_new")}</p>}
       </div>
 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_21rem]">

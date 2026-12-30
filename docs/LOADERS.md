@@ -219,7 +219,15 @@ picture 20 to 45 s into every session, so a new one starts every 19 s; a game's 
   after about 14 s. A new connection to a game that runs works too. Its detailed pictures have 80 KB: the length in a packet's
   head has two bytes and begins at 0 again after 65535 (`true_length`), and before that was known such pictures were cut off.
 
-Most games do not allow Remote Play; the menu, PS1 games and many PSN titles do.
+- **A game that does not allow it** (2026-12-30, that PS3): the same Minecraft with 0x85 taken out of `ATTRIBUTE` in its image (0x20020) still comes,
+  as `GAME M4V 480x272 AT3`: MPEG-4 of kind 0xFB, and ATRAC3 of kind 0xFC, 384 bytes a packet, 1920 ticks apart, so 48 kHz. Our decoders took
+  1217 pictures and 1222 packets of it without a fault, the sound as FFmpeg does. So this firmware refuses no game. A PARAM.SFO of our own in
+  `/dev_hdd0/game/BLES01976` (`GD`, `ATTRIBUTE` 0x40000 or 0x40085) changed nothing either way, also after the game was started once: not built.
+  What decides is the disc's own file: an image made with 0x85 in it might get the large picture (not tried).
+- Starting from the app (2026-12-30, that PS3): image loaded and game started in 4.7 s, `XGAME close` back in the menu in 15 s. Loading an
+  image often starts the game by itself, not always.
+
+On other firmware most games do not allow Remote Play; the menu, PS1 games and many PSN titles do.
 
 To find out on the PS3, in this order: does the controller work in the menu, in games? Does port 9293 answer
 while Remote Play is open? Which games allow it (many do not)? Are AAC frames bare or with a header (both
@@ -271,14 +279,8 @@ signing it on the computer first.
   (`rec_plugin`, up to 720p at 30, also as MJPEG). To try by hand: record to the drive and read the file while it
   grows. Reading video memory is slow by nature (about 16 MB/s is the published figure): the menu's picture can give 17
   a second at best.
-- **Remote Play of games**: PS3HEN patches the three parts that refuse most games (`modulespatch.c`); Cobra 8.5 has
-  no such patch. Somebody else's test shows a forced game coming as MPEG-4 with ATRAC3 sound, and `premo.rs` cannot
-  play that sound: a decoder first. Since 2026-12-28 it takes a game's MPEG-4 (kind 0xFB), waits up to 45 s for a game to start,
-  and logs what a session sends ("Remote Play sends: ..."). Others had a forced game working on custom firmware (same project
-  as above): `ATTRIBUTE` 0x40085 in the PARAM.SFO of the game's update folder, where 0x40000 puts it above the disc's own;
-  0x85 are the devices it allows. Minecraft (BLES01976) has 0x200A5, so all of these, and works without forcing.
-  Not tried: forcing a game, and one with ATRAC3 (its packets reach the page as kind 7, which nothing plays yet). PS3HEN changes `premo_plugin`, `premo_game_plugin` and `game_ext_plugin`
-  in memory; whether the owner's firmware has the same changes was not looked at.
+- **Remote Play of games**: PS3HEN patches the three parts that refuse most games in memory (`premo_plugin`, `premo_game_plugin`, `game_ext_plugin`:
+  `modulespatch.c`). The owner's firmware lets all of them through: see "A game that does not allow it" above.
 - **RPCS3** runs signed `.sprx` files and the PS3's menu, but not Cobra's calls: good for trying install tasks
   (`/dev_hdd0/vsh/game_pkg`), not the loader.
 - **Pairing** has functions of its own in the PS3's menu (`savePremoPSPInformation`, xsetting 0xCE27E884). They would

@@ -4,8 +4,8 @@ import { defineConfig } from "vite";
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
-  // The test of mpeg4.ts reads one.
-  assetsInclude: ["**/*.m4v"],
+  // Samples of the tests.
+  assetsInclude: ["**/*.m4v", "**/*.at3", "**/*.f32"],
   // The engine's content policy allows no inline files but images.
   build: { assetsInlineLimit: 0 },
   server: {

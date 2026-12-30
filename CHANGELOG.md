@@ -9,9 +9,9 @@ What's new in PS3Upload, written for humans.
 The first version. So far it was tried on one real PS3 with custom firmware: opening it, updating it over the network,
 sending files and copying them back, copying and moving on the PS3 and to and from a USB drive in it, installing a package, the games list, temperatures, the
 fan target, starting with the PS3, seeing and controlling the menu, Remote Play in the menu and in one game (up to its first
-screen), closing that game, and its disc image; with made-up ones also backing up a save and putting it back, and a disc image over
+screen), starting that game from the app and closing it, and its disc image; with made-up ones also backing up a save and putting it back, and a disc image over
 4 GB on a USB drive, in parts. **Not tried yet: PS3HEN, playing a
-game for longer in Remote Play, starting games from the app, a real game's save, copying a disc game's folder, a game from a USB drive,
+game for longer in Remote Play, a real game's save, copying a disc game's folder, a game from a USB drive,
 updates of games, Smart cooling for longer than a minute, the phone apps with a real PS3 (they ran in simulators),
 and updating the app from inside itself on Windows and Linux. Please report what does not work there.**
 
@@ -30,6 +30,7 @@ and updating the app from inside itself on Windows and Linux. Please report what
 - Get a file from a link and send it on. Drives and network folders of your computer are one click away.
 - Updates also work where GitHub cannot be reached: the app gets them from SourceForge by itself, and only takes files with
   our signature. Tried on a Mac with a copy of the files on the same computer, not on Windows or Linux.
+- Remote Play plays the sound of games that were not made for it, and their smaller picture.
 - Health says whether the PS3 is too warm, too full, has a wrong clock or an empty battery, with a button for what helps.
 - Look at the photos and videos on the PS3, and copy them to your computer.
 - Every game has a page of its own: pictures, version, size, saves and data. There you can also look for updates on Sony's

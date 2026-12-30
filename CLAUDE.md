@@ -23,11 +23,11 @@ want PS3Upload to rely on them.
   to run. The loader says who it is on 9141.
 - Remote Play: `ps3upload-core/src/premo.rs`, `ps3upload-engine/src/play.rs`, `client/src/stream.ts`; the picture made larger:
   `picture.ts` (WebGL 2), the menu put together from thirds: `menu.ts`; the large pictures of
-  Remote Play (MPEG-4, 720x480) are decoded by `mpeg4.ts` in a worker, and `film.ts` draws one more between every two.
+  Remote Play (MPEG-4, 720x480) are decoded by `mpeg4.ts` in a worker, the ATRAC3 sound of some games by `play/atrac3.ts`, and `film.ts` draws one more between every two.
   What plays belongs to the window, not to the Play screen: `play/session.ts` (connection, picture, sound), shown by `play/Stage.tsx`
   or on other screens by `play/Mini.tsx`; settings in `play/Drawer.tsx`. Never
   write to the PS3's settings (`xRegistry`, pairing: `scripts/pair_ps3.py --pair`) without the owner at the PS3.
-  `tests/pretend_play.py`: the real engine, helper and plugin against console-testbed's pretend Remote Play, 50 s.
+  `tests/pretend_play.py`: the real engine, helper and plugin against Emutron's (`../emutron`, before `../console-testbed`) pretend Remote Play, 50 s.
 - What plays (keys, controllers, fingers, mouse) is in `client/src/play/`: `input.ts` makes the seven bytes of all of them, `settings.ts` keeps
   what the player chose, `ControlsSettings.tsx` shows it; `pauseInput(owner, on)` while a sheet is open over the game.
   `padTable.ts` is made by `scripts/gen-pad-mappings.mjs`. `tests/controls.cjs`: the real page in Chrome with made-up controllers and
@@ -45,7 +45,7 @@ want PS3Upload to rely on them.
 - Phones start the engine with a key (`start_private`, `access.rs`): every request needs its cookie, also Android's service.
 - Starting and closing games, disc images: `ps3/helper/source/games.h` and `ps3/common/disc.h` (`XGAME`, `XDISC`), `games.rs`, `discs.rs`,
   `ps3upload-core/src/iso.rs`; in the app `library.ts` (games and discs as one list), `starter.tsx`, `GamePage.tsx`. A game is asked
-  nothing in its first 8 seconds. Starting from the app was not tried on a real PS3: `scripts/first_test.py --discs --start <ID>`, with its owner.
+  nothing in its first 8 seconds. Starting a disc image from the app works on the real PS3 (2026-12-30); a game of the Game menu was not tried.
   Minecraft works there (2026-12-28), but start it only when the owner says so; its terms are theirs to accept.
 - Updates of games: `updates.rs` asks Sony's server, only when somebody presses the button, and checks its certificate against
   Sony's root. Archives and links: `unpack.rs`, `http.rs`. Backups of saves by themselves: `autosave.rs`. Tidying up: `games.rs`, `Storage.tsx`. Health: `Health.tsx`.
@@ -58,9 +58,9 @@ want PS3Upload to rely on them.
   while it is closed, `ps3` tries the real PS3 with nobody there (own files only, no game, no restart; refuses while it is busy or
   warm, and when this build has newer PS3 programs, unless somebody near the PS3 says `--renew`). Speeds: `output/ps3-history.jsonl`.
 - After changing `ps3/`, raise the `VERSION` in that program: only a newer one replaces what runs.
-- `tests/pretend_ps3.py`: the real engine against console-testbed's pretend PS3 (another project's, made
+- `tests/pretend_ps3.py`: the real engine against Emutron's pretend PS3 (another project's, made
   from webMAN's source on its own). Run it after changing transfers; about 45 s.
-- `tests/pretend_menu.py`: the real engine, helper and play plugin against console-testbed's PS3 menu (states and times as
+- `tests/pretend_menu.py`: the real engine, helper and play plugin against Emutron's PS3 menu (states and times as
   measured, disc images, power cuts, drives pulled out; what froze the real PS3 fails). 20 s. Run it after changing `ps3/`,
   `copy.rs`, `transfer.rs`, `games.rs` or `discs.rs`; new measurements from the real PS3 go to that project's session.
 - `docs/WEBMAN.md`: how webMAN really behaves. Read it before changing `ftp.rs` or `transfer.rs`.
