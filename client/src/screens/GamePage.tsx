@@ -1,4 +1,4 @@
-import { ArrowLeft, CircleArrowUp, CopyPlus, Disc3, Download, FolderTree, LockKeyhole, Play, Square, Trash2 } from "lucide-react";
+import { ArrowLeft, CircleArrowUp, CopyPlus, Disc3, Download, FolderTree, LockKeyhole, MonitorPlay, Play, Square, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, type Console, type Fetching, type GameDetails, type GameUpdate, type Save, type Status } from "../api";
 import { FolderDialog } from "../FolderDialog";
@@ -77,6 +77,8 @@ export function GamePage({
   const lies = inDrive(item, status);
   const film = item.system === "dvd" || item.system === "bd";
   const startable = !item.encrypted && !film && (disc || (details ? details.starts : item.group !== "data"));
+  /** What starts from here: an update cannot, but the disc it belongs to can. */
+  const player = startable ? item : details && !details.starts ? family.find((o) => o.group === "disc" && o.system === "ps3" && !o.encrypted) : undefined;
   const change = async (path: string | null) => {
     setMoving(true);
     await onDisc(path).finally(() => setMoving(false));
@@ -113,10 +115,16 @@ export function GamePage({
                   {t("game_close")}
                 </button>
               )}
-              {starter.can && !running && startable && (
-                <button type="button" className={BIG} disabled={!!starter.starting} onClick={() => starter.start(item)}>
+              {starter.can && !running && player && (
+                <button type="button" className={BIG} disabled={!!starter.starting} onClick={() => starter.start(player)}>
                   <Play size={16} fill="currentColor" aria-hidden />
-                  {t(starter.starting === item.path ? "start_busy" : "start")}
+                  {t(starter.starting === player.path ? "start_busy" : "start")}
+                </button>
+              )}
+              {starter.can && !running && player && (
+                <button type="button" className={GLASS} disabled={!!starter.starting} onClick={() => starter.startHere(player)}>
+                  <MonitorPlay size={16} aria-hidden />
+                  {t("start_here")}
                 </button>
               )}
               {starter.can && disc && !item.encrypted && !running && (

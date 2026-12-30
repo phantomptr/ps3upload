@@ -2,6 +2,8 @@ import { useRef, useState } from "react";
 import { api, type Console, errorText, type Running } from "./api";
 import type { Startable } from "./library";
 import { notify } from "./notices";
+import { go as show } from "./nav";
+import { remote } from "./play/session";
 import type { Live } from "./status";
 import { t } from "./strings";
 import { Confirm } from "./ui";
@@ -13,6 +15,8 @@ export interface Starter {
   starting: string | null;
   closing: boolean;
   start: (item: Startable) => void;
+  /** The same with its picture in this window. The PS3 shows a game here only when Remote Play was open before it started. */
+  startHere: (item: Startable) => void;
   /** Asks first. */
   close: () => void;
   dialog: React.ReactNode;
@@ -24,7 +28,7 @@ export function useStarter(console: Console | undefined, live: Live): Starter {
   const [starting, setStarting] = useState<Record<string, string | undefined>>({});
   const [closing, setClosing] = useState<Record<string, boolean | undefined>>({});
   /** Something runs already: it has to be closed first. `runs` is what the question named. */
-  const [asking, setAsking] = useState<{ on: string; next: Startable | null; runs: Running } | null>(null);
+  const [asking, setAsking] = useState<{ on: string; next: Startable | null; here: boolean; runs: Running } | null>(null);
   const running = live.status?.running ?? null;
   const id = console?.id;
   const shown = useRef({ id, live });
@@ -44,12 +48,17 @@ export function useStarter(console: Console | undefined, live: Live): Starter {
       if (shown.current.id === on) void shown.current.live.refresh();
     }
   };
-  const go = async (on: string, item: Startable) => {
+  const go = async (on: string, item: Startable, here = false) => {
     setStarting((all) => ({ ...all, [on]: item.path }));
     try {
+      if (here) {
+        show("play");
+        const why = await remote(console!);
+        if (why) throw new Error(why);
+      }
       await api.start(on, item.path);
       tell(on, { state: "game", id: null, title: item.title });
-      notify({ tone: "good", title: t("start_done", { name: item.title }), body: t("start_done_body"), to: "play" });
+      if (!here) notify({ tone: "good", title: t("start_done", { name: item.title }), body: t("start_done_body"), to: "play" });
     } catch (e) {
       notify({ tone: "bad", title: t("start_failed", { name: item.title }), body: errorText(e) });
     } finally {
@@ -57,17 +66,20 @@ export function useStarter(console: Console | undefined, live: Live): Starter {
     }
   };
 
+  const ask = (item: Startable, here: boolean) => {
+    if (!id || starting[id]) return;
+    if (running?.state === "game") setAsking({ on: id, next: item, here, runs: running });
+    else void go(id, item, here);
+  };
+
   const name = asking?.runs.title ?? t("now_unknown");
   return {
     can: !!running,
     starting: (id && starting[id]) || null,
     closing: !!id && !!closing[id],
-    start: (item) => {
-      if (!id || starting[id]) return;
-      if (running?.state === "game") setAsking({ on: id, next: item, runs: running });
-      else void go(id, item);
-    },
-    close: () => id && running && setAsking({ on: id, next: null, runs: running }),
+    start: (item) => ask(item, false),
+    startHere: (item) => ask(item, true),
+    close: () => id && running && setAsking({ on: id, next: null, here: false, runs: running }),
     dialog: asking && asking.on === id && (
       <Confirm
         title={asking.next ? t("start_close_ask", { name, next: asking.next.title }) : t("game_close_ask", { name })}
@@ -75,7 +87,7 @@ export function useStarter(console: Console | undefined, live: Live): Starter {
         yes={t(asking.next ? "start" : "game_close")}
         onYes={async () => {
           await close(asking.on, asking.runs.id);
-          if (asking.next) void go(asking.on, asking.next);
+          if (asking.next) void go(asking.on, asking.next, asking.here);
         }}
         onClose={() => setAsking(null)}
       />

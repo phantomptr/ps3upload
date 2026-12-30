@@ -85,6 +85,38 @@ const TESTS = {
     await wait(300);
     is("the page is still there", [await page.getByRole("heading", { name: "My Data" }).count(), errors], [1, []]);
   },
+  async "start and play here"(b, n) {
+    const game = { path: "/dev_hdd0/game/BLES00001", id: "BLES00001", title: "My Game", version: "01.00", kind: "game", modified: "2026-12-01 10:00" };
+    for (const picture of [true, false]) {
+      const { page, is, asked, button } = await open(b, n, "games", {
+        games: [game], game: { ...game, needs: null, category: "HG", content_id: null, starts: true, background: false }, picture: () => NO("none", 404),
+      });
+      let tell;
+      await page.routeWebSocket(/\/play\?/, (ws) => (tell = (m) => ws.send(JSON.stringify(m))));
+      const started = () => asked.filter(([what]) => what === "start").map(([, path]) => path);
+      await button("My Game").click();
+      await button("Start and play here").click();
+      await wait(500);
+      is("nothing starts before Remote Play is there", [started(), new URL(page.url()).hash], [[], "#/play"]);
+      tell({ type: "ready", picture, why: picture ? null : "Not paired yet" });
+      await wait(500);
+      if (picture) is("then the game starts", started(), [game.path]);
+      else is("without it the game does not start, and it says why", [started(), await see(page.getByText("Not paired yet"))], [[], true]);
+      await page.context().close();
+    }
+  },
+  async "an update starts the disc it belongs to"(b, n) {
+    const data = { path: "/dev_hdd0/game/BLES00001", id: "BLES00001", title: "My Update", version: "01.84", kind: "data", modified: "2026-12-01 10:00" };
+    const disc = { path: "/dev_hdd0/PS3ISO/a.iso", name: "a", system: "ps3", size: 5, modified: "2026-12-01 10:00", files: ["/dev_hdd0/PS3ISO/a.iso"] };
+    const { page, is, asked, button } = await open(b, n, "games", {
+      games: [data], discs: [disc], game: { ...data, needs: null, category: "GD", content_id: null, starts: false, background: false }, picture: () => NO("none", 404),
+      disc: ({ method }) => (method === "GET" ? { system: "ps3", id: "BLES00001", title: "My Disc", version: "01.00", encrypted: false } : {}),
+    });
+    await page.getByRole("button", { name: /^My Update/ }).first().click();
+    await button("Start").click();
+    await wait(300);
+    is("the disc is asked for", asked.filter(([what]) => what === "start").map(([, path]) => path), [disc.path]);
+  },
   async "the engine is gone"(b, n) {
     let gone = false;
     const { page, is, button, dialog } = await open(b, n, "files", { files: ({ path }) => (gone ? GONE : folder(path, file("x"), file("y", true))), delete: () => GONE });

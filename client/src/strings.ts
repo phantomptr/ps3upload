@@ -218,6 +218,7 @@ export const en = {
   updates_done: "The updates are here and on their way to the PS3. They are in Downloads, in PS3 updates.",
   game_family: "Its updates, data and discs",
   start: "Start",
+  start_here: "Start and play here",
   start_busy: "Starting…",
   start_done: "{name} is starting on the PS3",
   start_done_body: "Look at the TV, or open Play to use it from here.",

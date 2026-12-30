@@ -203,6 +203,7 @@
   "updates_done": "更新已下載，正在傳送到 PS3。檔案位於「下載」資料夾的 PS3 updates 中。",
   "game_family": "它的更新、資料和光碟",
   "start": "啟動",
+  "start_here": "啟動並在此遊玩",
   "start_busy": "啟動中…",
   "start_done": "{name} 正在 PS3 上啟動",
   "start_done_body": "請看電視，或開啟「暢玩」在這裡操作。",

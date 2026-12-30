@@ -203,6 +203,7 @@
   "updates_done": "アップデートを取得し、PS3 に送っています。ファイルは「ダウンロード」内の PS3 updates にあります。",
   "game_family": "アップデート、データ、ディスク",
   "start": "起動",
+  "start_here": "起動してここで遊ぶ",
   "start_busy": "起動中…",
   "start_done": "PS3 で {name} を起動しています",
   "start_done_body": "テレビを見るか、「プレイ」を開いてここから操作してください。",

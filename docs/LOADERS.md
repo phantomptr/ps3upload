@@ -224,6 +224,11 @@ picture 20 to 45 s into every session, so a new one starts every 19 s; a game's 
   1217 pictures and 1222 packets of it without a fault, the sound as FFmpeg does. So this firmware refuses no game. A PARAM.SFO of our own in
   `/dev_hdd0/game/BLES01976` (`GD`, `ATTRIBUTE` 0x40000 or 0x40085) changed nothing either way, also after the game was started once: not built.
   What decides is the disc's own file: an image made with 0x85 in it might get the large picture (not tried).
+- **Start and play here** (2026-12-30, that PS3): Remote Play opened first (also from closed), then `XGAME start`: the session breaks, and
+  the game's comes after 10 s. The other way round, a game that was started while Remote Play was closed cannot be reached; one started while it was
+  open can, also by a session that begins later.
+- Updates (2026-12-30, that PS3): Minecraft's seven, 1.56 GB, from Sony's server in 5 minutes, then installed oldest first in 14, 1.00 to 1.84. The list
+  then has the game twice, the disc and its update (`GD`): the update's page starts the disc.
 - Starting from the app (2026-12-30, that PS3): image loaded and game started in 4.7 s, `XGAME close` back in the menu in 15 s. Loading an
   image often starts the game by itself, not always.
 

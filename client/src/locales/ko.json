@@ -203,6 +203,7 @@
   "updates_done": "업데이트를 받았으며 PS3로 보내는 중입니다. 파일은 '다운로드' 안의 PS3 updates에 있습니다.",
   "game_family": "업데이트, 데이터, 디스크",
   "start": "시작",
+  "start_here": "시작하고 여기서 플레이",
   "start_busy": "시작하는 중…",
   "start_done": "PS3에서 {name}을(를) 시작하는 중입니다",
   "start_done_body": "TV를 보거나, '플레이'를 열어 여기서 조작하세요.",

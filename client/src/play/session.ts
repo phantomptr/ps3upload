@@ -73,6 +73,22 @@ export const forget = () => {
   tell();
 };
 
+/** Plays with the PS3's own Remote Play, unless it does already. Answers when its picture is on: nothing, or why there is none. */
+export function remote(console: Console): Promise<string | null> {
+  if (now?.console.id !== console.id || now.want !== "remote") start(console, "remote");
+  const mine = now?.console.id;
+  return new Promise((answer) => {
+    const look = () => {
+      if (now?.console.id === mine && now?.state !== "on") return;
+      listeners.delete(look);
+      if (now?.console.id !== mine) answer(ended ?? t("play_ended"));
+      else answer(now?.picture ? null : (now?.note ?? t("play_no_picture")));
+    };
+    listeners.add(look);
+    look();
+  });
+}
+
 /** `nowhere`: a place on the page for the picture until a screen takes it. */
 let nowhere_: HTMLElement | undefined;
 const nowhere = () => (nowhere_ ??= document.createElement("div"));

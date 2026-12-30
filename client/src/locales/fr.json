@@ -203,6 +203,7 @@
   "updates_done": "Les mises à jour sont là et en route vers la PS3. Elles sont dans Téléchargements, dans PS3 updates.",
   "game_family": "Ses mises à jour, données et disques",
   "start": "Lancer",
+  "start_here": "Lancer et jouer ici",
   "start_busy": "Lancement…",
   "start_done": "{name} se lance sur la PS3",
   "start_done_body": "Regardez la télé, ou ouvrez Jouer pour l'utiliser d'ici.",
