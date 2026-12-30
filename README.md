@@ -45,9 +45,9 @@
 > **Early version, not released yet.** So far it was tried on one real PS3, a Slim (CECH-2501A) with custom firmware 4.93: opening
 > PS3Upload, sending files and copying them back, copying and moving on the PS3 and to and from a USB drive in it, installing a package, the games list,
 > temperatures, the fan target, starting PS3Upload with the PS3, seeing and controlling the menu, Remote Play in the menu
-> and in one game (up to its first screen), closing that game, and its disc image; with a made-up one also backing up a save and putting it
-> back. **Not tried yet:** PS3HEN, playing a game for longer in Remote Play, starting games from the app, a real game's save, copying a disc game's folder,
-> updates of games, Smart cooling for longer than a minute, files over 4 GB on a USB drive, the phone apps
+> and in one game (up to its first screen), closing that game, and its disc image; with made-up ones also backing up a save and putting it
+> back, and a disc image over 4 GB on a USB drive, in parts. **Not tried yet:** PS3HEN, playing a game for longer in Remote Play, starting games from the app, a real game's save, copying a disc game's folder,
+> updates of games, Smart cooling for longer than a minute, a game from a USB drive, the phone apps
 > with a real PS3 (they ran in simulators), and updating the app from inside itself on Windows and Linux. Please report what
 > does not work there. Copy your saves somewhere safe first.
 

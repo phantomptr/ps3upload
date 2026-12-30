@@ -288,7 +288,10 @@ signing it on the computer first.
 
 It is `/dev_usb000`. Every byte compared: from the computer to it 1.5 MB/s with the full check, back 1.4 (Wi-Fi is the limit). On the PS3: to the
 stick 4.8 MB/s, moved there 3.8, from it 7.3 (internal drive to itself: 8.2). Renaming, and a made-up disc image in its `PS3ISO` folder: found, in
-the drive after 1.4 s, and out again. Not tried: files over 4 GB, which go there in parts.
+the drive after 1.4 s, and out again. **An image over 4 GB (2026-12-30, helper 0.0.16)**: a made-up one of 4,356,900,864
+bytes went there as `.iso.0` (0xFFFF0000 bytes) and `.iso.1`, 1.7 MB/s over Wi-Fi, 44 minutes with the check. In the drive the PS3 shows its one
+file of 4,356,833,280 bytes whole; every byte of it is right, also where the parts meet, read at 13.8 MB/s. Nothing started by
+itself. Not tried: a real game from there.
 
 ## Fan and clock (helper 0.0.16, loader 0.0.9; sources of 2026-12-27)
 

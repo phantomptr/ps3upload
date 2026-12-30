@@ -117,7 +117,8 @@ Copying a folder this way was not tried on a real PS3 yet.
 Yes: **Upload & Install > Choose a disc image**. PS3Upload finds out what it is and puts it into the folder for it (`PS3ISO`,
 `PS2ISO`, `PSXISO`, `DVDISO` or `BDISO`). In **Games** you then put it into the PS3's drive or start it. This needs custom
 firmware with Cobra; PS2 images do not work with PS3HEN. A copy that is still encrypted cannot start: PS3Upload says so. An
-image over 4 GB goes onto a USB drive in parts, which the PS3 takes as one. None of this was tried on a real PS3 yet.
+image over 4 GB goes onto a USB drive in parts, which the PS3 takes as one. On a real PS3 one
+PS3 game's image was tried from the internal drive, and a made-up image over 4 GB from a USB drive; not PS1 or PS2 images.
 
 ## Can it send files from my NAS?
 
@@ -139,6 +140,7 @@ the translations yet: tell us what reads wrong.
 ## Games larger than 4 GB
 
 USB drives for the PS3 are FAT32 and cannot hold a file over 4 GB. Send such files to the internal drive.
+Only disc images of PS3 games can go there: PS3Upload sends them in parts.
 
 ## How do I update PS3Upload?
 
