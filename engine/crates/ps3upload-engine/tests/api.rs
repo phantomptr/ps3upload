@@ -395,8 +395,10 @@ async fn assistants() {
         if !["consoles_find", "bug_report"].contains(&name) {
             let (_, said) = tool(at, name, args.into()).await;
             let said = said.to_string();
+            // The tests share one log: what the others were refused on purpose is in it.
             assert!(
-                !said.contains("No such a") && !said.contains("There is no GET"),
+                name == "engine_log"
+                    || !said.contains("No such a") && !said.contains("There is no GET"),
                 "{name}: {said}"
             );
         }
