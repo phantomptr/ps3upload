@@ -2814,6 +2814,7 @@ dependencies = [
  "dirs",
  "fs4",
  "getrandom 0.4.4",
+ "minisign-verify",
  "ps3upload-core",
  "ring",
  "rust-embed",

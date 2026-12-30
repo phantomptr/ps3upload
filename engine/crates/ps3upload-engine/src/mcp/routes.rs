@@ -198,6 +198,7 @@ pub const ROUTES: &[Route] = &[
         .asks(&[may("lines", Number(1, 1000), "How many, 200 when left out")]),
     route("POST", "/report", Changes, "Saves a bug report into the Downloads folder, without addresses, passwords and keys. Asks every PS3 on the list.", "path"),
     route("GET", "/update", Reads, "Whether this PS3Upload can update itself, and how far that is.", "can, running, done, total, error"),
+    route("GET", "/update/newest", Reads, "The newest PS3Upload on SourceForge, for when GitHub cannot be reached.", "version"),
     route("POST", "/update", Loses, "Installs the newest PS3Upload. The app starts again after it.", "can, running, done, total, error"),
     route("POST", "/captures", Changes, "Saves a picture or a clip of Play into the Downloads folder. The body is the file itself (PNG, MP4 or WebM).", "path")
         .closed("This is for the app's Play screen: it takes a picture, not JSON"),

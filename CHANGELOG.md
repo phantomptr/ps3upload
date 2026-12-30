@@ -27,6 +27,8 @@ and updating the app from inside itself on Windows and Linux. Please report what
   title and picture, and says when one is still encrypted. Put one into the PS3's drive or take it out with one press.
 - Send `.zip` and `.7z` files: they are unpacked on your computer first, and what is in them is sent the right way.
 - Get a file from a link and send it on. Drives and network folders of your computer are one click away.
+- Updates also work where GitHub cannot be reached: the app gets them from SourceForge by itself, and only takes files with
+  our signature. Tried on a Mac with a copy of the files on the same computer, not on Windows or Linux.
 - Health says whether the PS3 is too warm, too full, has a wrong clock or an empty battery, with a button for what helps.
 - Look at the photos and videos on the PS3, and copy them to your computer.
 - Every game has a page of its own: pictures, version, size, saves and data. There you can also look for updates on Sony's

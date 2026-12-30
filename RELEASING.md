@@ -34,6 +34,13 @@ installed with the setup, and on Linux as an AppImage, `.deb` or `.rpm`. The app
 release and takes a file only when it was signed with our key for exactly that version (`client/src-tauri/src/update.rs`).
 Phones, Docker and copies that run without installing are updated by hand.
 
+**From SourceForge when GitHub cannot be reached.** A job of phantomptr/phantomptr copies every promoted release to
+https://sourceforge.net/projects/phantomptr/files/PS3Upload/ within half an hour: all files into a folder of the version, then
+`latest.json.sig` and `latest.json` beside those folders. The app asks there when GitHub gives no list, or when its download
+breaks off or gets less than 20 KB a second (`update.rs`, and `newest.rs` in the engine). It believes that list only with our
+signature: `collect.sh` makes `latest.json.sig` with the key for updates and stops when the app would refuse it. So the names
+of the files, and `latest.json` itself, cannot change after the first release.
+
 ## When something fails
 
 - **ci failed because GitHub had no machine:** `ci-runner-retry.yml` starts those jobs again, up to twice.

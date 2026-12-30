@@ -303,7 +303,13 @@ jobs:
           path: artifacts
       # A dry run takes the notes that are still under "Unreleased"; for a tag they have their name already.
       - run: node scripts/release/changelog-release.mjs "$(cat VERSION)"
+      # Tauri's tool signs the list of updates. No scripts of packages: the key is used in this job.
+      - run: npm ci --ignore-scripts
+        working-directory: client
       - name: The files and the notes
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: scripts/release/collect.sh artifacts release notes.md
       - name: Virus scan
         run: |

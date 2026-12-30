@@ -1,10 +1,13 @@
-//! Installs a newer PS3Upload in the place of this one and starts it. The files come from our releases on GitHub,
-//! and only one that is signed with our key, for exactly the version it is offered as, is ever used
+//! Installs a newer PS3Upload in the place of this one and starts it. The files come from our releases on GitHub, or
+//! from their copies on SourceForge when GitHub cannot be reached, and only one that is signed with our key, for exactly the version it is offered as, is ever used
 //! (`plugins.updater` in tauri.conf.json: the key, and `requireSignedVersion`).
 
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::Mutex;
 use std::time::Duration;
 
+use ps3upload_engine::{log, newest};
 use tauri::AppHandle;
 use tauri_plugin_updater::UpdaterExt;
 
@@ -63,34 +66,77 @@ fn replaceable(exe: &Path, appimage: bool) -> bool {
     }
 }
 
-async fn install(
-    app: &AppHandle,
-    mut tell: Box<dyn FnMut(u64, u64) + Send>,
-) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    #[allow(unused_mut)]
-    let mut updater = app.updater_builder();
-    // To try it with files of this computer; not in a release.
-    #[cfg(debug_assertions)]
-    if let Some(from) = std::env::var("PS3UPLOAD_UPDATE_FROM")
-        .ok()
-        .and_then(|u| u.parse().ok())
-    {
+/// A place that says nothing for so long does not answer.
+const SILENCE: Duration = Duration::from_secs(20);
+/// A download that gets less in each minute is taken from the other place: 20 KB a second.
+const LEAST: u64 = 20 * 1024 * 60;
+const MINUTE: Duration = Duration::from_secs(60);
+
+type Failure = Box<dyn std::error::Error + Send + Sync>;
+
+/// To try it with files of this computer; not in a release.
+fn of_a_test(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|_| cfg!(debug_assertions))
+}
+
+/// GitHub first. When it does not answer, or its download breaks off or hardly moves, SourceForge has the same files
+/// (`newest.rs`). Wherever a file comes from: only one with our signature, for the version it is offered as, is used.
+async fn install(app: &AppHandle, tell: Box<dyn FnMut(u64, u64) + Send>) -> Result<(), Failure> {
+    let mut updater = app
+        .updater_builder()
+        .configure_client(|c| c.connect_timeout(SILENCE).read_timeout(SILENCE));
+    if let Some(from) = of_a_test("PS3UPLOAD_UPDATE_FROM").and_then(|u| u.parse().ok()) {
         updater = updater.endpoints(vec![from])?;
     }
-    let Some(update) = updater.build()?.check().await? else {
-        return Err("GitHub has no newer version for this computer".into());
+    if let Some(key) = of_a_test("PS3UPLOAD_UPDATE_KEY") {
+        updater = updater.pubkey(key);
+    }
+    let updater = updater.build()?;
+    let (found, github) = match updater.check().await {
+        Ok(found) => (found, true),
+        Err(why) => {
+            log::note(&format!("GitHub does not say what is new: {why}"));
+            let list = newest::list()
+                .await
+                .map_err(|other| format!("GitHub: {why}. SourceForge: {other}"))?;
+            (updater.restore_update(list)?, false)
+        }
     };
-    let mut done = 0;
-    update
-        .download_and_install(
-            move |n, total| {
-                done += n as u64;
-                tell(done, total.unwrap_or(0));
+    let Some(mut update) = found else {
+        return Err("There is no newer version for this computer".into());
+    };
+    let mut places = vec![("GitHub", update.download_url.clone())];
+    if let Some(copy) = newest::copy_of(update.download_url.as_str()) {
+        // The one that just answered comes first.
+        places.insert(usize::from(github), ("SourceForge", copy.parse()?));
+    }
+    let tell = Mutex::new(tell);
+    let mut failed = Vec::new();
+    let count = places.len();
+    for (n, (place, address)) in places.into_iter().enumerate() {
+        update.download_url = address;
+        let got = AtomicU64::new(0);
+        let work = update.download(
+            |part, total| {
+                let done = got.fetch_add(part as u64, Relaxed) + part as u64;
+                (tell.lock().unwrap())(done, total.unwrap_or(0));
             },
             || {},
-        )
-        .await?;
-    Ok(())
+        );
+        // Slow is better than nothing: the last one may take its time.
+        let least = if n + 1 < count { LEAST } else { 0 };
+        let why = match newest::unless_slow(work, &got, least, MINUTE).await {
+            Some(Ok(file)) => {
+                log::note(&format!("The update came from {place}"));
+                return Ok(update.install(file)?);
+            }
+            Some(Err(why)) => format!("{place}: {why}"),
+            None => format!("{place}: too slow"),
+        };
+        log::note(&format!("The update did not come from {why}"));
+        failed.push(why);
+    }
+    Err(failed.join(". ").into())
 }
 
 #[cfg(all(test, target_os = "macos"))]

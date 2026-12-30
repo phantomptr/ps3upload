@@ -35,7 +35,7 @@ use crate::store::{ftp_port, helper_port, http_port, loader_port, Console, Conso
 use crate::transfer::{address, connect};
 use crate::updates::{self, Updates};
 use crate::walk;
-use crate::{discs, games, inbox, library, log, mcp, report, unpack, update};
+use crate::{discs, games, inbox, library, log, mcp, newest, report, unpack, update};
 
 #[derive(Clone)]
 struct App {
@@ -177,6 +177,7 @@ pub fn router(
         .route("/inbox", post(inbox_add))
         .route("/report", post(bug_report))
         .route("/update", get(|| async { Json(update::view()) }).post(update_start))
+        .route("/update/newest", get(update_newest))
         .route("/captures", post(capture))
         .route("/transfers", get(transfers).post(transfer_add))
         .route("/transfers/{id}", axum::routing::delete(transfer_remove))
@@ -1709,6 +1710,12 @@ async fn game_package_start(
 
 async fn game_package(State(app): State<App>) -> Json<Option<builds::View>> {
     Json(app.builds.view())
+}
+
+/// For a page that cannot reach GitHub.
+async fn update_newest() -> Api<Value> {
+    let list = newest::list().await.map_err(|why| ApiError(StatusCode::BAD_GATEWAY, why))?;
+    Ok(Json(json!({ "version": list["version"] })))
 }
 
 /// The app starts again after it, which would break off whatever goes on.

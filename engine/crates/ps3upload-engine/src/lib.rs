@@ -19,6 +19,7 @@ pub mod jobs;
 pub mod library;
 pub mod log;
 pub mod mcp;
+pub mod newest;
 pub mod play;
 pub mod report;
 pub mod source;

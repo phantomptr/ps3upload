@@ -35,6 +35,9 @@ printf '%s\n' "$changes" > "$from/changes.md"
 python3 -I scripts/release/gen-altstore-source.py --ipa "$to/PS3Upload-$v-ios-unsigned.ipa" --tag "v$v" \
   --repo phantomptr/ps3upload --notes "$from/changes.md" --previous "$from/previous-altstore.json" --out "$to/altstore.json"
 scripts/release/gen-latest.py "$to" "$v" "$from/changes.md"
+# Installed apps believe the list from SourceForge only with this signature. Nothing may change the list after it.
+"${TAURI:-client/node_modules/.bin/tauri}" signer sign --app-version "$v" "$to/latest.json" >/dev/null
+node scripts/release/verify-list.mjs "$to/latest.json" "$to/latest.json.sig" "$v"
 
 missing=0
 while read -r name; do

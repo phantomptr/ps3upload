@@ -7,7 +7,7 @@ import { FIXED, href, SCREENS, SECTIONS } from "../nav";
 import { t } from "../strings";
 import { type Theme, THEMES } from "../theme";
 import { ActionError, Button, Card, Page, useAction } from "../ui";
-import { newerVersion, RELEASES } from "../update";
+import { COPIES, newerVersion, RELEASES } from "../update";
 
 const LINK = "text-(--accent) underline";
 
@@ -128,6 +128,10 @@ export function Help({ version, newer }: { version: string | null; newer: string
                 {t("update_found", { version: found })}{" "}
                 <a className={LINK} href={RELEASES} target="_blank" rel="noreferrer">
                   {t("update_get")}
+                </a>
+                {" · "}
+                <a className={LINK} href={COPIES} target="_blank" rel="noreferrer">
+                  SourceForge
                 </a>
               </p>
             )}

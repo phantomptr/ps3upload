@@ -138,7 +138,7 @@ to do when the PS3 does not start properly.
 - While PS3Upload runs on the PS3, every device on your home network can use it too: read and change files and
   run programs on the PS3. There is no password. Use it on a network you trust, and never open its ports
   to the internet.
-- The app listens on your own computer or phone only; the Docker image also answers the addresses you let in. Once a day it asks GitHub whether there is a newer version;
+- The app listens on your own computer or phone only; the Docker image also answers the addresses you let in. Once a day it asks GitHub (or SourceForge, when GitHub does not answer) whether there is a newer version;
   it sends nothing about you or your PS3. When you press **Look for updates** on a game's page, it asks Sony's update server
   for that game's ID, as the PS3 does.
 

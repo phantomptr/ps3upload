@@ -11,6 +11,7 @@ base64.workspace = true
 dirs.workspace = true
 fs4.workspace = true
 getrandom.workspace = true
+minisign-verify.workspace = true
 ps3upload-core.workspace = true
 ring.workspace = true
 rust-embed.workspace = true
@@ -29,3 +30,4 @@ zip.workspace = true
 
 [dev-dependencies]
 ps3upload-fake.workspace = true
+tokio = { workspace = true, features = ["test-util"] }

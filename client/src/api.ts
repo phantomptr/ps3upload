@@ -399,6 +399,8 @@ async function capture(png: Blob): Promise<{ path: string }> {
 
 export const api = {
   update: () => call<Update>("GET", "/update"),
+  /** What SourceForge has, signed by us. */
+  updateNewest: () => call<{ version: string }>("GET", "/update/newest"),
   updateInstall: () => call<Update>("POST", "/update"),
   capture,
   version: () => call<{ version: string; private: boolean }>("GET", "/version"),
