@@ -24,7 +24,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 let bad = 0;
 const SAVED = {};
 
-/** The film's pictures as the engine sends them: 6 and the time before a whole one, 5 before the others. */
+/** The film's pictures. The engine sends 6 and the time before a whole one, 5 before the others. */
 const PICTURES = (() => {
   const starts = [];
   for (let i = FILM.indexOf("000001", 0, "hex"); i >= 0; i = FILM.indexOf("000001", i + 3, "hex")) starts.push(i);
@@ -33,11 +33,14 @@ const PICTURES = (() => {
   for (const [n, at] of starts.entries()) {
     if (FILM[at + 3] !== 0xb6) continue;
     const end = starts[n + 1] ?? FILM.length;
-    all.push({ whole: FILM[at + 4] >> 6 === 0, data: FILM.subarray(from, end) });
+    all.push({ data: FILM.subarray(from, end) });
     from = end;
   }
   return all;
 })();
+
+/** Pictures from one that counts as whole to the next: about a second, and the film begins anew there. */
+const SECOND = PICTURES.length * Math.round(30 / PICTURES.length);
 
 async function run(browser, name, server) {
   const context = await browser.newContext({ viewport: { width: 1400, height: 950 }, reducedMotion: "reduce" });
@@ -50,7 +53,7 @@ async function run(browser, name, server) {
     console.log(`${ok ? "ok " : "BAD"} ${name}: ${what}${ok ? "" : `: ${JSON.stringify(got)}, not ${JSON.stringify(want)}`}`);
   };
   page.on("pageerror", (e) => is("no error on the page", e.message, ""));
-  let [sent, sockets, cut] = [[], 0, null];
+  let [sent, sockets, cut, wifi] = [[], 0, null, false];
   const saved = (SAVED[name] = []);
   await page.route((u) => u.origin !== server, (route) => (route.request().url().startsWith("blob:") ? route.continue() : route.fulfill({ json: { tag_name: "v0.0.1" } })));
   await page.route("**/api/**", (route) => {
@@ -70,10 +73,13 @@ async function run(browser, name, server) {
     const began = Date.now();
     let n = 0;
     const timer = setInterval(() => {
-      for (; n * 33.37 < Date.now() - began; n++) {
-        const { whole, data } = PICTURES[n % PICTURES.length];
+      // Over the PS3's Wi-Fi a whole picture takes long, once a second, and what comes after it waits.
+      const late = () => (wifi && n % SECOND === 0 ? 140 : 0);
+      for (; n * 33.37 + late() < Date.now() - began; n++) {
+        const { data } = PICTURES[n % PICTURES.length];
         const head = Buffer.alloc(5);
-        head[0] = whole ? 6 : 5;
+        // This film has more whole ones than the PS3 sends.
+        head[0] = n % SECOND === 0 ? 6 : 5;
         head.writeUInt32BE(n * 3003, 1);
         ws.send(Buffer.concat([head, data]));
       }
@@ -122,6 +128,31 @@ async function run(browser, name, server) {
       const p = g.getImageData(0, 0, 9, 1).data;
       return p[4 * 4] > 250 && p[4 * 4 + 1] > 250 && p[4 * 4 + 2] > 250 && (p[0] < 245 || p[1] < 245 || p[2] < 245);
     });
+  /** The longest time in which nothing on the picture changed, in the middle of some seconds: one busy moment of this computer is not it. */
+  const still = () =>
+    canvas.evaluate(async (c) => {
+      const g = Object.assign(document.createElement("canvas"), { width: 48, height: 27 }).getContext("2d", { willReadFrequently: true });
+      const seconds = [];
+      let [was, since] = ["", performance.now()];
+      for (let n = 0; n < 5; n++) {
+        let most = 0;
+        for (const end = performance.now() + 1000; performance.now() < end; ) {
+          const now = await new Promise(requestAnimationFrame);
+          g.drawImage(c, 0, 0, 48, 27);
+          const is = g.getImageData(0, 0, 48, 27).data.join();
+          if (is !== was) [was, since] = [is, now];
+          most = Math.max(most, now - since);
+        }
+        seconds.push(most);
+      }
+      return seconds.toSorted((a, b) => a - b)[2];
+    });
+  wifi = true;
+  await wait(1500);
+  const longest = await still();
+  wifi = false;
+  is("a late whole picture does not stop the film", longest < 110 || longest, true);
+  console.log(`    ${name}: stands still for ${longest.toFixed(0)} ms at most, over a slow Wi-Fi`);
   is("no line at first", await line(), false);
   await page.getByRole("switch", { name: "Compare" }).check();
   await wait(300);
@@ -232,7 +263,7 @@ async function plain(browser, name, server) {
     };
     const timer = setInterval(() => {
       if (old) return packet(2, Buffer.from("0000000167", "hex"), 0);
-      for (; n * 33.37 < Date.now() - began; n++) packet(PICTURES[n % PICTURES.length].whole ? 6 : 5, PICTURES[n % PICTURES.length].data, n * 3003);
+      for (; n * 33.37 < Date.now() - began; n++) packet(n % SECOND === 0 ? 6 : 5, PICTURES[n % PICTURES.length].data, n * 3003);
       for (; m * 21.33 < Date.now() - began; m++) packet(3, TONE[m % TONE.length], m * 1920);
     }, 5);
     ws.onClose(() => clearInterval(timer));

@@ -7,7 +7,7 @@
  *    Devices, LICENSES/FidelityFX-FSR-MIT.txt).
  *  - `off`: as it comes; the browser makes it larger.
  */
-import { Beat, BETWEEN, BLEND, CALM, SMOOTH } from "./film";
+import { BETWEEN, BLEND, CALM, Flow, FRAME, SMOOTH } from "./film";
 import type { MenuPicture } from "./menu";
 import network from "./shaders/upscale.glsl?raw";
 
@@ -693,6 +693,15 @@ function context(canvas: HTMLCanvasElement, { w, h }: Size) {
   return canvas.getContext("2d");
 }
 
+/** One of the PS3's large pictures. `moves`: since the one before; null when that is not known. `used`: its memory is free again. */
+export interface Shot {
+  picture: ImageData;
+  size: Size;
+  moves: Moves | null;
+  used: () => void;
+}
+const WAIT_AT_MOST = 12;
+
 /** A canvas that fills `host`, and what is drawn on it. Without WebGL 2 the picture is shown as it comes. */
 export class Screen {
   canvas: HTMLCanvasElement;
@@ -745,62 +754,89 @@ export class Screen {
 
   /** Pictures drawn so far. */
   drawn = 0;
-  private readonly beat = new Beat();
+  readonly flow = new Flow();
+  /** The PS3's large pictures that wait for their moment. */
+  private reel: (Shot & { time: number; hole: boolean })[] = [];
+  /** The times of the last two that the painter has; the newest last. */
+  private times: [number, number] = [0, 0];
   private between = false;
-  private shownPlace = -1;
+  private shown = "";
+  private drew = 0;
+  private came = 0;
   private turn = 0;
   private turned = 0;
   /** Milliseconds between two pictures of this screen. */
   private refresh = 1000 / 60;
 
-  /** One of the PS3's large pictures; what is between them comes from here. */
-  film(picture: ImageData, size: Size, moves: Moves | null) {
-    this.shape = shapeOf(size);
+  /** One of the PS3's large pictures: it is shown when it is its turn, and what is between them comes from here. */
+  film(shot: Shot, clock: number, whole: boolean, fresh: boolean) {
+    this.shape = shapeOf(shot.size);
     if (this.painter?.lost) this.canvas = this.fresh(true);
     this.place();
-    if (!this.painter) return this.show(picture, size);
-    const near = this.beat.came(performance.now());
-    try {
-      this.painter.take(picture, size, near ? moves : null, !near);
-    } catch {
-      this.painter.release();
-      this.canvas = this.fresh(false);
-      return this.show(picture, size);
+    if (!this.painter) {
+      this.show(shot.picture, shot.size);
+      return void shot.used();
     }
-    this.between = near && !!moves;
-    this.shownPlace = -1;
-    this.turned = 0;
+    this.came = performance.now();
+    this.reel.push({ ...shot, time: this.flow.came(this.came, clock, whole, fresh), hole: fresh || !shot.moves });
+    // Nobody looks: a hidden page draws nothing.
+    while (this.reel.length > WAIT_AT_MOST) {
+      this.reel.shift()!.used();
+      this.reel[0]!.hole = true;
+    }
     if (!this.turn) this.turn = requestAnimationFrame(this.onTurn);
   }
 
   /** With every picture of the screen: is there another one to draw? */
   private readonly onTurn = (at: number) => {
-    const { painter } = this;
-    if (!painter) return void (this.turn = 0);
+    this.turn = 0;
+    if (!this.painter) return;
     if (this.turned) {
       const gap = at - this.turned;
       if (gap > 3 && gap < 40) this.refresh += (gap - this.refresh) * 0.05;
     }
     this.turned = at;
-    const now = performance.now();
+    try {
+      this.next(this.painter, performance.now());
+    } catch {
+      this.painter.release();
+      this.canvas = this.fresh(false);
+      this.reel.splice(0).forEach((shot) => shot.used());
+      return;
+    }
+    // Nothing came for a while: it starts again with the next picture.
+    if (performance.now() - this.came < 600 || this.reel.length) this.turn = requestAnimationFrame(this.onTurn);
+  };
+
+  private next(painter: Painter, now: number) {
     // Two for each of the PS3's, four on a screen that shows 120 a second.
     const { pace } = painter;
     pace.steps = this.look.motion ? Math.min(pace.most, this.refresh < 10 ? 4 : 2) : 1;
-    const place = this.between ? this.beat.place(now, pace.steps) : 1;
-    if (place !== this.shownPlace || painter.holding) {
-      try {
-        painter.play(place, this.points(), this.look);
-        this.drawn += 1;
-        this.onDrawn?.();
-      } catch {
-        painter.release();
-        this.canvas = this.fresh(false);
-      }
-      this.shownPlace = place;
+    const newest = this.reel.at(-1)?.time ?? this.times[1];
+    const moment = this.look.motion ? this.flow.at(now, newest) : newest;
+    let jumped = this.look.motion && this.flow.jumped;
+    // A new session has a clock of its own, which may be behind the last one.
+    while (this.reel[0] && (this.reel[0].hole || moment > this.times[1])) {
+      const { picture, size, moves, used, time, hole } = this.reel.shift()!;
+      const cut = hole || jumped;
+      painter.take(picture, size, cut ? null : moves, cut);
+      used();
+      this.between = !cut;
+      this.times = [this.times[1], time];
+      jumped = false;
     }
-    // Nothing came for a while: it starts again with the next picture.
-    this.turn = this.beat.quiet(now) ? 0 : requestAnimationFrame(this.onTurn);
-  };
+    const [from, to] = this.times;
+    const far = this.between && pace.steps > 1 ? (moment - from) / (to - from) : 1;
+    const when = far > 0.95 ? 1 : Math.max(0, far);
+    const shown = `${to} ${when}`;
+    // A device that has no time for more on a quick screen gets every second turn.
+    const rests = when < 1 && now - this.drew < FRAME / pace.steps - this.refresh / 2;
+    if ((shown === this.shown || rests) && !painter.holding) return;
+    painter.play(when, this.points(), this.look);
+    [this.shown, this.drew] = [shown, now];
+    this.drawn += 1;
+    this.onDrawn?.();
+  }
 
   show(picture: VideoFrame | ImageData, size: Size, menu?: MenuPicture) {
     this.drawn += 1;

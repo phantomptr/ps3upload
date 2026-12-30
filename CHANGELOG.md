@@ -22,6 +22,8 @@ and updating the app from inside itself on Windows and Linux. Please report what
 - Copy the folder of a disc game into the PS3's Game menu, or save it on the computer as a `.pkg`. You see how far it
   is and can stop it, and PS3Upload asks before it replaces a game that is there. Updates and add-ons in the folder can
   be chosen along with it. A game whose program only starts from a disc needs a package that replaces the program.
+- Remote Play is smoother: short stops of the PS3's Wi-Fi are hidden, and a tap on a button is answered at once. A network
+  cable to the PS3 should make it better still.
 - Start and close games on the PS3 from the app. Home shows what is running.
 - Make a disc image of a disc game's folder, for games that only start from a disc.
 - Send disc images of PS3, PS2 and PS1 games. PS3Upload finds out what each one is, puts it into the right folder, shows its

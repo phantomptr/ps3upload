@@ -214,6 +214,13 @@ messages are locked is not fully known, so that way is closed for now.
 What others measured on a real PS3, built into `premo.rs` and `play.rs`: no session without a search just before
 it; the good-bye must be signed; the first requests for picture and sound are often dropped; some PS3s damage the
 picture 20 to 45 s into every session, so a new one starts every 19 s; a game's start ends the session.
+- **Smooth** (2026-12-30, that PS3, on Wi-Fi: a round trip takes 37 to 44 ms, to the router only 5). In the menu only the first
+  whole picture of a session has the decoder's settings; the ones in `PREMO-Video-Config` are of another size there. Put before
+  the later ones (from 2026-12-28 on) they stopped the picture after one second. Now they are only used where the PS3 sends none.
+  Whole pictures come once a second, 20 to 80 KB. With 128 KB on their way at once some got lost, and it stood still for 0.3 to
+  2.5 s; with 40 KB that is rare. A new session needs its search first (refused 8 of 8 without) and takes 0.75 s; asking for
+  things side by side does not make it shorter. In the menu, in Chrome: 59 pictures a second drawn, a tap is seen after
+  80 to 100 ms. Not measured in a game, nor with a cable.
 - **A game** (2026-12-28, that PS3, Minecraft BLES01976 from its disc image, started with Cross inside Remote Play): the PS3 hangs up,
   refuses connections, and is back after about 9 s with `PREMO-Exec-Mode: GAME`, still M4HD 720x480 and M4A. Closed: back in the menu
   after about 14 s. A new connection to a game that runs works too. Its detailed pictures have 80 KB: the length in a packet's

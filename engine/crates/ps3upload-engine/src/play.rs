@@ -626,6 +626,11 @@ impl Buttons {
         }
     }
 
+    /// The next packet has something new.
+    fn is_due(&self) -> bool {
+        self.sent >= Self::LASTS && !self.next.is_empty()
+    }
+
     fn for_packet(&mut self) -> [u8; 3] {
         if self.sent >= Self::LASTS {
             if let Some(next) = self.next.pop_front() {
@@ -641,13 +646,21 @@ type Pressed = Arc<std::sync::Mutex<Buttons>>;
 
 async fn premo_pad(
     mut pad: premo::Pad,
-    state: watch::Receiver<PadState>,
+    mut state: watch::Receiver<PadState>,
     pressed: Pressed,
 ) -> String {
     let mut every = interval(PAD_EVERY);
     every.set_missed_tick_behavior(MissedTickBehavior::Delay);
     loop {
-        every.tick().await;
+        tokio::select! {
+            _ = every.tick() => {}
+            // A button goes at once. Sticks, which move all the time, wait for their turn, and so does what follows a
+            // press that did not last yet.
+            Ok(()) = state.changed() => match pressed.lock().unwrap().is_due() {
+                true => every.reset(),
+                false => continue,
+            },
+        }
         let mut now = *state.borrow();
         now[..3].copy_from_slice(&pressed.lock().unwrap().for_packet());
         if let Err(e) = pad.send(&now).await {
@@ -894,6 +907,15 @@ mod button_tests {
         }
         let got: Vec<u8> = (0..12).map(|_| b.for_packet()[0]).collect();
         assert_eq!(got, [0x40, 0x40, 0x40, 0, 0, 0, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20]);
+        // Only what is new and may go now is worth a packet of its own.
+        assert!(!b.is_due());
+        b.change(&[0x20, 0, 0, 255, 128, 128, 128]);
+        assert!(!b.is_due());
+        b.change(&[0, 0, 0, 128, 128, 128, 128]);
+        assert!(b.is_due());
+        b.for_packet();
+        b.change(&[0x20, 0, 0, 128, 128, 128, 128]);
+        assert!(!b.is_due());
         // Far too many: what counts in the end is how it is now.
         for i in 0..200u8 {
             b.change(&[i, 0, 0, 128, 128, 128, 128]);

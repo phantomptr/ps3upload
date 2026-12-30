@@ -98,28 +98,102 @@ void main() {
   o = vec4(mix(at(before, q), at(t, q), when), 1.0);
 }`;
 
-/** When to show what: a picture comes 30 times a second, a screen shows 60 or more. */
-export class Beat {
-  private last = 0;
-  /** Milliseconds from one picture to the next, as they come. */
-  every = 1000 / 30;
+/** Milliseconds from one of the PS3's pictures to the next. */
+export const FRAME = 1001 / 30;
+/** The film is never less than this behind the newest picture that could be here: what comes 30 times a second is a moment old. */
+const BEHIND = 26;
+/** The film runs so much slower or faster, at most. */
+const SLOWEST = 0.62;
+const FASTEST = 1.45;
+/** This far behind it does not hurry any more: it goes on where it should be. */
+const LOST = 250;
+/** Held for longer, something is played with; shorter it is a tap, as in the menu. */
+const TAP = 500;
+const AFTER_TAP = 1200;
 
-  /** A picture came. False: the one before is too long ago to draw something between them. */
-  came(now: number): boolean {
-    const gap = now - this.last;
-    this.last = now;
-    if (gap < 12 || gap > 90) return false;
-    this.every += (Math.min(50, Math.max(25, gap)) - this.every) * 0.1;
-    return true;
+/** Which moment of the PS3's film is shown when.
+ *
+ *  Once a second the PS3 sends a whole picture, of 20 to 80 KB. Over its Wi-Fi that takes up to a tenth of a second and more, and what comes
+ *  after it waits. Shown as they come, the pictures stand still once a second and jump after it. So the film runs a little behind,
+ *  most of all where the next whole picture is due: slower on the way there, faster after it. How much that takes, the last
+ *  whole pictures tell; over a cable it is next to nothing.
+ *  Worked out from when a real PS3's pictures of 80 KB came over Wi-Fi (2026-12-30): 1.1 stops a second became 0.3, for 60 ms. After a tap it runs with as little
+ *  delay as it can: then the answer counts. */
+export class Flow {
+  /** When pictures came, against the PS3's clock: the quickest of the last seconds is the way without any waiting. */
+  private ways: { at: number; way: number }[] = [];
+  private way = 0;
+  /** The time of the last picture that came. */
+  private last: number | null = null;
+  private moment: number | null = null;
+  private turned = 0;
+  /** The last whole picture, how far they are apart, and how late they come. */
+  private whole: number | null = null;
+  private every = 1000;
+  private late = 60;
+  private held = false;
+  private heldFrom = 0;
+  private touched = -Infinity;
+  /** What was held last was no tap. */
+  private long = false;
+  /** The last answer of `at` left something out. */
+  jumped = false;
+
+  /** A picture came. Answers its time: the PS3 counts in steps of 21 ms, which would make its even pictures uneven. `fresh`: of a
+   *  new session, whose clock has nothing to do with the one before. */
+  came(now: number, clock: number, whole: boolean, fresh: boolean): number {
+    const step = this.last === null ? 0 : clock - this.last;
+    const anew = fresh || this.last === null || step < -100 || step > 2000;
+    let time = clock;
+    if (anew) {
+      this.ways = [];
+      this.whole = this.moment = null;
+    } else {
+      time = this.last! + FRAME * Math.max(1, Math.round(step / FRAME));
+      time += (clock - time) * 0.05;
+    }
+    this.last = time;
+    this.ways = [...this.ways.filter((w) => now - w.at < 4000), { at: now, way: now - time }];
+    this.way = Math.min(...this.ways.map((w) => w.way));
+    if (whole) {
+      if (this.whole !== null && time - this.whole > 300) this.every = Math.min(2500, time - this.whole);
+      this.whole = time;
+      if (!anew) {
+        const late = Math.min(200, now - time - this.way);
+        this.late += (late - this.late) * (late > this.late ? 0.35 : 0.15);
+      }
+    }
+    return time;
   }
 
-  quiet(now: number) {
-    return now - this.last > 600;
+  /** Something is held on the controller, or nothing any more. */
+  press(now: number, held: boolean) {
+    if (held && !this.held) this.heldFrom = now;
+    if (!held && this.held) this.long = now - this.heldFrom > TAP;
+    this.held = held;
+    this.touched = now;
+  }
+  private quick(now: number) {
+    return this.held ? now - this.heldFrom <= TAP : !this.long && now - this.touched < AFTER_TAP;
   }
 
-  /** How far the way to the newest picture is at this moment: 1 is there. `steps`: how many to show for each that comes. */
-  place(now: number, steps: number): number {
-    const n = Math.floor(((now - this.last) / this.every) * steps + 0.25) + 1;
-    return Math.min(1, n / steps);
+  /** The moment to show now. `newest`: the time of the last picture there is. */
+  at(now: number, newest: number): number {
+    const gone = Math.min(100, now - this.turned);
+    this.turned = now;
+    this.jumped = false;
+    if (this.moment === null) return (this.moment = newest);
+    let [behind, slower] = [BEHIND, 0];
+    if (this.whole !== null && !this.quick(now)) {
+      const more = Math.max(0, this.late + FRAME - BEHIND);
+      const since = (((this.moment - this.whole) % this.every) + this.every) % this.every;
+      const [before, after] = [this.every * 0.5, this.every * 0.4];
+      if (this.every - since < before) [behind, slower] = [BEHIND + more * (1 - (this.every - since) / before), more / before];
+      else if (since < after) [behind, slower] = [BEHIND + more * (1 - since / after), -more / after];
+    }
+    const off = now - this.way - behind - this.moment;
+    this.jumped = off > LOST;
+    this.moment += this.jumped ? off : gone * Math.min(FASTEST, Math.max(SLOWEST, 1 - slower + off / 100));
+    return (this.moment = Math.min(newest, this.moment));
   }
 }

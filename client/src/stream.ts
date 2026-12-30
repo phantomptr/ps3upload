@@ -9,17 +9,19 @@ export interface Packet {
   kind: "part" | "whole" | "sound" | "atrac3" | "large";
   /** Microseconds; the PS3 counts in 1/90000 s. */
   time: number;
+  /** A picture that needs no other one before it. */
+  alone: boolean;
   data: Uint8Array<ArrayBuffer>;
 }
 
 export function readPacket(raw: ArrayBuffer): Packet | null {
   if (raw.byteLength < 6) return null;
   const view = new DataView(raw);
-  // 4 is the menu's picture, for readMenu. The large ones say by themselves which are whole.
+  // 4 is the menu's picture, for readMenu.
   const kind = ([null, "part", "whole", "sound", null, "large", "large", "atrac3"] as const)[view.getUint8(0)];
   if (!kind) return null;
   const time = Math.round((view.getUint32(1) * 100) / 9);
-  return { kind, time, data: new Uint8Array(raw, 5) };
+  return { kind, time, alone: [2, 6].includes(view.getUint8(0)), data: new Uint8Array(raw, 5) };
 }
 
 export interface Menu extends Field {
@@ -102,6 +104,8 @@ export class Player {
   private video: VideoDecoder | null = null;
   /** For the large pictures, which no browser plays. */
   private large: Worker | null = null;
+  /** The next large picture is the first one of a new session. */
+  private fresh = true;
   private audio: AudioDecoder | null = null;
   /** For the sound of some games, which no browser plays. */
   private old: Atrac3 | null = null;
@@ -229,8 +233,14 @@ export class Player {
     this.drawing = false;
   }
 
+  /** What is held on the controller changed. */
+  pressed(held: boolean) {
+    this.screen.flow.press(performance.now(), held);
+  }
+
   /** The PS3 starts anew: wait for the next whole picture. */
   reset() {
+    this.fresh = true;
     if (this.video?.state !== "closed") this.video?.close();
     this.video = null;
   }
@@ -248,23 +258,24 @@ export class Player {
     this.sound = null;
   }
 
-  private takeLarge({ data }: Packet) {
+  private takeLarge({ data, time, alone }: Packet) {
     if (!this.large) {
       const worker = new Worker(new URL("./mpeg4.worker.ts", import.meta.url), { type: "module" });
       worker.onmessage = ({ data }: MessageEvent<FromWorker>) => {
         if (this.stopped) return;
         if ("damaged" in data) return this.onDamaged();
-        const { width: w, height: h, pixels, moves } = data;
+        const { width: w, height: h, pixels, moves, clock, whole, fresh } = data;
         this.came.decoding += data.took;
         this.came.kind = "MPEG-4";
-        this.screen.film(new ImageData(new Uint8ClampedArray(pixels), w, h), { w, h }, moves);
+        const used = () => !this.stopped && worker.postMessage({ used: pixels } satisfies ToWorker, [pixels]);
+        this.screen.film({ picture: new ImageData(new Uint8ClampedArray(pixels), w, h), size: { w, h }, moves, used }, clock, whole, fresh);
         this.sized(w, h);
-        worker.postMessage({ used: pixels } satisfies ToWorker, [pixels]);
       };
       this.large = worker;
     }
     // A packet is a view of a message that nobody else needs.
-    this.large.postMessage({ data } satisfies ToWorker, [data.buffer]);
+    this.large.postMessage({ data, clock: time / 1000, whole: alone, fresh: this.fresh } satisfies ToWorker, [data.buffer]);
+    this.fresh = false;
   }
 
   private takePicture({ kind, time, data }: Packet) {

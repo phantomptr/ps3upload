@@ -167,6 +167,8 @@ let told = "";
 /** What the controller is like now. */
 export function send(state: Uint8Array) {
   last = state;
+  // The buttons, and then the sticks, which are at 128 when nobody touches them.
+  player?.pressed(state.some((v, i) => (i < 3 ? v > 0 : Math.abs(v - 128) > 24)));
   if (socket?.readyState !== WebSocket.OPEN || now?.state !== "on") return;
   if (state.join() === told) return;
   told = state.join();

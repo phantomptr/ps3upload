@@ -589,7 +589,7 @@
   "look_slow": "Dieses Gerät ist zu langsam für „Schlau“, du siehst deshalb „Scharf“.",
   "look_plain": "Der Grafikchip lässt sich hier nicht nutzen, deshalb wird das Bild so gezeigt, wie es ankommt.",
   "look_motion": "Fließende Bewegung",
-  "look_motion_about": "Zeichnet eigene Bilder zwischen denen der PS3: 60 statt 30 pro Sekunde, oder 120 auf einem Bildschirm, der sie zeigen kann. Das Bild kommt einen Moment später.",
+  "look_motion_about": "Zeichnet eigene Bilder zwischen denen der PS3, bis zu 120 pro Sekunde, und verdeckt kurze Aussetzer des WLANs der PS3. Das Bild kommt einen Moment später.",
   "look_sharpen": "Schärfe",
   "look_brightness": "Helligkeit",
   "look_contrast": "Kontrast",

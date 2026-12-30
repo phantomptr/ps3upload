@@ -191,6 +191,8 @@ export class Input {
       this.look();
     };
     everyFrame();
+    // A controller is asked, it does not tell: more often than there are pictures, or a press waits for the next one.
+    const often = setInterval(() => this.world.devices().length > 0 && this.look(), 4);
     // A key let go in another window is never heard of, and frames stop in a hidden one.
     const away = () => {
       this.clear();
@@ -206,6 +208,7 @@ export class Input {
     if (picture) this.catchMouse(picture, signal);
     return () => {
       cancelAnimationFrame(frame);
+      clearInterval(often);
       end.abort();
       this.send = null;
       this.picture = null;

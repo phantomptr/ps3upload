@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { Beat } from "./film";
+import { Flow } from "./film";
+import wifi from "./fixtures/wifi.json";
 import { drawnSize, Pace, PLAIN, readLook, steps, placeIn } from "./picture";
 import network from "./shaders/upscale.glsl?raw";
 
@@ -66,19 +67,79 @@ test("the passes of the network", () => {
   expect(all.at(-1)!.writes).toBe("MAIN");
 });
 
-test("when a picture between two others is due", () => {
-  const beat = new Beat();
-  expect(beat.came(1000)).toBe(false); // the first one
-  expect(beat.came(1033)).toBe(true);
-  expect(beat.place(1033, 2)).toBe(0.5);
-  expect(beat.place(1043, 2)).toBe(0.5);
-  expect(beat.place(1050, 2)).toBe(1);
-  expect(beat.place(2000, 2)).toBe(1);
-  expect([1033, 1041, 1050, 1058].map((now) => beat.place(now, 4))).toEqual([0.25, 0.5, 0.75, 1]);
-  expect(beat.place(1033, 1)).toBe(1);
-  expect(beat.quiet(1500)).toBe(false);
-  expect(beat.quiet(1700)).toBe(true);
-  expect(beat.came(1700)).toBe(false); // a hole before it
+/** What a screen with 60 pictures a second shows of pictures that came at these times. */
+function watched(came: [clock: number, now: number, whole: boolean][], flow = new Flow(), taps: number[] = []) {
+  const out: { now: number; moment: number }[] = [];
+  const times: number[] = [];
+  let n = 0;
+  for (let now = came[0]![1]; now < came.at(-1)![1]; now += 1000 / 60) {
+    for (; n < came.length && came[n]![1] <= now; n++) times.push(flow.came(came[n]![1], came[n]![0], came[n]![2], n === 0));
+    if (taps[0] !== undefined && taps[0] <= now) {
+      flow.press(taps[0], true);
+      flow.press(taps.shift()! + 80, false);
+    }
+    out.push({ now, moment: flow.at(now, times.at(-1)!) });
+  }
+  const steps = out.slice(1).map((o, i) => o.moment - out[i]!.moment);
+  const seconds = out.length / 60;
+  let [stops, still] = [0, 0];
+  for (const s of steps) {
+    if (s < 1) still += 1;
+    else {
+      if (still >= 4) stops += 1;
+      still = 0;
+    }
+  }
+  return { out, back: steps.filter((s) => s < 0).length, stops: stops / seconds, jumps: steps.filter((s) => s > 50).length / seconds };
+}
+const mean = (all: number[]) => all.reduce((a, b) => a + b, 0) / all.length;
+
+test("a real PS3's film over Wi-Fi goes on where it stood still once a second", () => {
+  const came = (wifi as [number, number, number][]).map(([clock, now, whole]): [number, number, boolean] => [clock, now, whole === 1]);
+  const { back, stops, jumps } = watched(came);
+  expect(back).toBe(0);
+  expect(stops).toBeLessThan(0.5);
+  expect(jumps).toBeLessThan(0.15);
+});
+
+test("over a cable the film is hardly behind", () => {
+  // The PS3's clock counts in steps of 21.33 ms.
+  const came = Array.from({ length: 600 }, (_, n): [number, number, boolean] => [Math.floor((n * 1001) / 30 / 21.333) * 21.333, 500 + (n * 1001) / 30 + (n % 30 ? n % 3 : 8), n % 30 === 0]);
+  const { out, back, stops, jumps } = watched(came);
+  expect([back, stops, jumps]).toEqual([0, 0, 0]);
+  expect(mean(out.slice(120).map((o) => o.now - 500 - o.moment))).toBeLessThan(50);
+  const steps = out.slice(120).map((o, i) => o.moment - out[119 + i]!.moment);
+  expect(mean(steps.map((s) => Math.abs(s - 1000 / 60)))).toBeLessThan(3);
+});
+
+test("after a tap the film catches up, and what is held is no tap", () => {
+  const late = (n: number) => Math.max(0, 140 - (n % 30) * 33);
+  const came = Array.from({ length: 900 }, (_, n): [number, number, boolean] => [(n * 1001) / 30, 500 + (n * 1001) / 30 + late(n), n % 30 === 0]);
+  const behind = (o: { now: number; moment: number }) => o.now - 500 - o.moment;
+  // In the middle between two whole pictures and later there is time for both.
+  const tap = 500 + 600 * 33.37 + 640;
+  const at = (all: { now: number; moment: number }[], now: number) => all.find((o) => o.now >= now)!;
+  const usual = watched(came).out;
+  const tapped = watched(came, new Flow(), [tap]).out;
+  expect(behind(at(usual, tap + 250))).toBeGreaterThan(100);
+  expect(behind(at(tapped, tap + 250))).toBeLessThan(70);
+  const flow = new Flow();
+  flow.press(tap - 4000, true);
+  expect(behind(at(watched(came, flow).out, tap + 250))).toBeGreaterThan(100);
+});
+
+test("a new session has a clock of its own, and after a long stop the film does not hurry for seconds", () => {
+  const flow = new Flow();
+  for (let n = 0; n < 60; n++) flow.at(1000 + n * 33.37, flow.came(1000 + n * 33.37, n * 33.37, n % 30 === 0, n === 0));
+  const first = flow.came(4000, 90_000, true, true);
+  expect(flow.at(4001, first)).toBe(90_000);
+  let time = first;
+  for (let n = 1; n < 20; n++) flow.at(4000 + n * 33.37, (time = flow.came(4000 + n * 33.37, 90_000 + n * 33.37, false, false)));
+  // A second in which nothing came, then all of it.
+  for (let n = 20; n < 50; n++) time = flow.came(5700, 90_000 + n * 33.37, n === 30, false);
+  const moment = flow.at(5701, time);
+  expect(flow.jumped).toBe(true);
+  expect(time - moment).toBeLessThan(200);
 });
 
 test("pictures of our own go before the sharp letters do", () => {

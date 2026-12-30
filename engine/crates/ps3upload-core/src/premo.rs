@@ -20,7 +20,7 @@ use aes::Aes128;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::net::{TcpStream, UdpSocket};
+use tokio::net::{TcpSocket, TcpStream, UdpSocket};
 use tokio::time::{sleep, timeout};
 
 pub const PORT: u16 = 9293;
@@ -34,6 +34,12 @@ const SEARCH_WAIT: Duration = Duration::from_millis(500);
 const STREAM_TRIES: u32 = 4;
 const STREAM_AGAIN: Duration = Duration::from_secs(1);
 const MAX_HEADER: u64 = 16 * 1024;
+/// How much of its picture the PS3 may send before it hears that something of it arrived. Once a second it sends a whole
+/// picture of 80 KB, faster than its own Wi-Fi takes it; what got lost there it sends again only after half a second to
+/// two. Seen on a PS3 with Wi-Fi (2026-12-30), stalls of more than 0.3 s: 25 in 106 s with the usual 128 KB, 4 in 19 s with
+/// 64 KB, 3 in 107 s with 40 KB; with 24 KB a whole picture takes longer. A cable answers within a millisecond: there this
+/// is still far more than the PS3 sends.
+const PICTURE_WINDOW: u32 = 40 * 1024;
 const MAX_CHUNK: usize = 1 << 20;
 const PACKET_HEADER: usize = 32;
 /// After this many states of the controller the PS3 answers and wants a new request.
@@ -247,8 +253,22 @@ pub struct Session {
 }
 
 async fn request(at: SocketAddr, head: &str) -> Result<(BufReader<TcpStream>, Answer)> {
+    request_within(at, head, None).await
+}
+
+/// `window`: the most that may be on its way here at once. Only a new connection can be told.
+async fn request_within(
+    at: SocketAddr,
+    head: &str,
+    window: Option<u32>,
+) -> Result<(BufReader<TcpStream>, Answer)> {
     timeout(WAIT, async {
-        let mut stream = TcpStream::connect(at).await.map_err(PremoError::NotRunning)?;
+        let socket = if at.is_ipv4() { TcpSocket::new_v4()? } else { TcpSocket::new_v6()? };
+        if let Some(window) = window {
+            // Refused, it only is as it was.
+            let _ = socket.set_recv_buffer_size(window);
+        }
+        let mut stream = socket.connect(at).await.map_err(PremoError::NotRunning)?;
         stream.set_nodelay(true)?;
         stream.write_all(head.as_bytes()).await?;
         let mut stream = BufReader::new(stream);
@@ -349,14 +369,14 @@ impl Session {
         self.video_codec == LARGE || self.video_codec == "M4V"
     }
 
-    async fn stream(&self, what: &str, more: &str) -> Result<Stream> {
+    async fn stream(&self, what: &str, more: &str, window: Option<u32>) -> Result<Stream> {
         let head = format!(
             "GET /sce/premo/session/{what} HTTP/1.1\r\nHost: {}\r\n{AGENT}Accept: */*;q=0.01\r\n{more}\
              PREMO-Auth: {}\r\nSessionID: {}\r\nConnection: Keep-Alive\r\n\r\n",
             self.at, self.auth, self.id
         );
         for turn in 1.. {
-            match request(self.at, &head).await {
+            match request_within(self.at, &head, window).await {
                 Ok((stream, answer)) => {
                     answer.ok()?;
                     return Ok(Stream {
@@ -377,13 +397,13 @@ impl Session {
             "PREMO-Video-Codec: {}\r\nPREMO-Video-Resolution: {}\r\n",
             self.video_codec, self.resolution
         );
-        self.stream("video", &more).await
+        self.stream("video", &more, Some(PICTURE_WINDOW)).await
     }
 
     pub async fn audio(&self) -> Result<Stream> {
         let more =
             format!("PREMO-Audio-Codec: {}\r\nPREMO-Audio-Bitrate: 128000\r\n", self.audio_codec);
-        self.stream("audio", &more).await
+        self.stream("audio", &more, None).await
     }
 
     pub async fn pad(&self) -> Result<Pad> {
@@ -396,7 +416,7 @@ impl Session {
         );
         let start = tokio::time::Instant::now();
         let stream = Pad::connect(self.at).await?;
-        Ok(Pad { at: self.at, stream, head, sent: 0, events: 0, last: [0; 7], start })
+        Ok(Pad { at: self.at, stream, head, sent: 0, events: 0, ticks: 0, last: [0; 7], start })
     }
 
     /// Asks for the best small picture the PS3 makes: it offers 128 to 1024 kbit/s and starts with 512. Seen on a PS3
@@ -475,6 +495,7 @@ pub enum Packet {
 pub struct Stream {
     stream: BufReader<TcpStream>,
     keys: Keys,
+    /// For pictures that come without any settings. Empty once the PS3 sent its own among them.
     config: Vec<u8>,
 }
 
@@ -489,9 +510,11 @@ impl Stream {
             let mut data = chunk.split_off(PACKET_HEADER);
             data.truncate(true_length(length, data.len()));
             Ok(match open_packet(&chunk, data, &self.keys) {
-                Packet::Mpeg4 { clock, whole: true, data } if !has_settings(&data) => {
-                    Packet::Mpeg4 { clock, whole: true, data: [&self.config[..], &data].concat() }
-                }
+                Packet::Mpeg4 { clock, whole: true, data } => Packet::Mpeg4 {
+                    clock,
+                    whole: true,
+                    data: with_settings(&mut self.config, data),
+                },
                 other => other,
             })
         })
@@ -555,6 +578,20 @@ fn has_settings(data: &[u8]) -> bool {
     data.windows(4).any(|w| w[..3] == [0, 0, 1] && w[3] >> 4 == 2)
 }
 
+/// A whole picture with the settings it needs. In the menu the first one brings its own, which count for all after it, and
+/// the ones in the PS3's answer are for a picture of another size: put before the second one, they made everything
+/// after it unreadable, and the picture stood still from the first second on (seen 2026-12-30).
+fn with_settings(config: &mut Vec<u8>, data: Vec<u8>) -> Vec<u8> {
+    if has_settings(&data) {
+        config.clear();
+    }
+    if config.is_empty() {
+        data
+    } else {
+        [&config[..], &data].concat()
+    }
+}
+
 /// The settings out of the PS3's answer. How it writes them was not seen yet: hexadecimal or base64, and only what
 /// really is such data counts.
 fn video_config(text: &str) -> Vec<u8> {
@@ -610,6 +647,8 @@ pub struct Pad {
     head: String,
     sent: u32,
     events: u32,
+    /// The time in the last packet: each has a later one, also two that go right after each other.
+    ticks: u32,
     last: PadState,
     start: tokio::time::Instant,
 }
@@ -631,7 +670,8 @@ impl Pad {
             (self.last, self.events) = (*state, self.events.wrapping_add(1));
         }
         let ticks = (self.start.elapsed().as_millis() / 16) as u32;
-        let packet = if home { home_packet() } else { pad_packet(state, ticks, self.events) };
+        self.ticks = ticks.max(self.ticks.wrapping_add(1));
+        let packet = if home { home_packet() } else { pad_packet(state, self.ticks, self.events) };
         if self.put(&packet).await.is_ok() {
             return Ok(());
         }
@@ -697,6 +737,23 @@ mod tests {
         assert_eq!(true_length(2812, 2 * 65_536 + 2816), 2 * 65_536 + 2812);
         assert_eq!(true_length(0, 70_000), 70_000);
         assert_eq!(true_length(20, 10), 10);
+    }
+
+    #[test]
+    fn settings_are_only_added_where_the_ps3_sends_none() {
+        let (own, answer) = ([0, 0, 1, 0x20, 1], vec![0, 0, 1, 0x20, 2]);
+        let picture = vec![0, 0, 1, 0xB6, 0x10];
+        // The menu: the first whole picture has them, the others do not.
+        let mut config = answer.clone();
+        let first = [&own[..], &picture].concat();
+        assert_eq!(with_settings(&mut config, first.clone()), first);
+        assert_eq!(with_settings(&mut config, picture.clone()), picture);
+        // Some games: never.
+        let mut config = answer.clone();
+        for _ in 0..2 {
+            let both = [&answer[..], &picture].concat();
+            assert_eq!(with_settings(&mut config, picture.clone()), both);
+        }
     }
 
     #[test]
