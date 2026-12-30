@@ -386,7 +386,7 @@ class Helper(unittest.TestCase):
         self.assertTrue(file.exists())
         (self.root / "heat").write_text("77")
         self.until(lambda: self.err[-1:] == ["SPEED 0 2 248\n"])  # everything, until Cobra looks itself
-        self.assertEqual(self.err, ["FAN 3\n", "FAN 1\n", "FAN 3\n", "SPEED 0 2 248\n"])
+        self.said("FAN 3\n", "FAN 1\n", "FAN 3\n", "SPEED 0 2 248\n")
         self.assertEqual(self.info(f)["keep"], 65)
         self.until(lambda: not (file.parent / "trying").exists())  # it went well
         # It is still chosen after a restart, and then the PS3 has the fan at first.
@@ -503,6 +503,7 @@ class Helper(unittest.TestCase):
         self.assertEqual((self.root / "dev_hdd0/tmp/ps3upload/clock.txt").read_text(), "on 60")
         self.until(lambda: self.info(f)["mended"] == 1, 40)
         self.assertLess(abs(self.info(f)["time"] + 3600 - time.time()), 4)  # so that the menu shows the right time
+        self.until(lambda: len(self.err) > 1)
         self.assertEqual([e for e in self.err if e != "CLOCK\n"], ["TV: PS3Upload set the clock: the PS3 had lost the time.\n"])
         self.assertEqual(self.err.count("CLOCK\n"), 1)
         self.until(lambda: not (self.root / "dev_hdd0/tmp/ps3upload/trying").exists())
@@ -546,7 +547,7 @@ class Helper(unittest.TestCase):
             with self.assertRaises(ftplib.error_perm):
                 f.sendcmd(f"XINSTALL {bad}")
         self.assertEqual(f.sendcmd("XINSTALL /dev_hdd0/packages/a b.PKG"), "200 OK")
-        self.assertEqual(self.err, ["PAGE\n", "INSTALL /dev_hdd0/packages/a b.PKG\n"])
+        self.said("PAGE\n", "INSTALL /dev_hdd0/packages/a b.PKG\n")
 
     def test_other_peoples_plugins_are_never_lost(self):
         """After a bad start on a full drive the whole list is put aside. Then somebody turns our start on again."""
@@ -612,8 +613,8 @@ class Helper(unittest.TestCase):
         self.assertEqual(f.sendcmd("XGAME close"), "200 menu")
         self.assertEqual(self.err, [])
         self.assertEqual(f.sendcmd("XGAME start /dev_hdd0/game/BLUS30000"), "200 started")
-        self.assertEqual(self.err, ["MAP /app_home -\n", "MAP /app_home/PS3_GAME -\n", "MAP /app_home/PS3_GAME /dev_hdd0/game/BLUS30000\n", "MENU close_all_list\n",
-                                    "MENU focus_category game\n", "MENU focus_segment_index seg_gamedebug\n", "MENU exec_push\n"])
+        self.said("MAP /app_home -\n", "MAP /app_home/PS3_GAME -\n", "MAP /app_home/PS3_GAME /dev_hdd0/game/BLUS30000\n", "MENU close_all_list\n",
+                                    "MENU focus_category game\n", "MENU focus_segment_index seg_gamedebug\n", "MENU exec_push\n")
         # Nothing is asked of a game that has only just started.
         (self.root / "game_plugin").touch()
         self.err.clear()
@@ -625,10 +626,10 @@ class Helper(unittest.TestCase):
         time.sleep(8.1)
         for _ in range(3):
             self.assertEqual(f.sendcmd("XGAME ask"), "200 game BLUS30000 A Game in two lines")
-        self.assertEqual(self.err, ["INFO\n"])  # once
+        self.said("INFO\n")  # once
         self.no(f, "XGAME close BLES99999", "Another game runs by now: A Game")
         self.assertEqual(f.sendcmd("XGAME close BLUS30000"), "200 menu")
-        self.assertEqual(self.err, ["INFO\n", "EXIT 0\n"])
+        self.said("INFO\n", "EXIT 0\n")
         self.assertEqual(f.sendcmd("XGAME ask"), "200 menu")
         (self.root / "no_start").touch()
         self.no(f, "XGAME start /dev_hdd0/game/BLUS30000", "did not start it")
@@ -674,16 +675,16 @@ class Helper(unittest.TestCase):
         self.assertEqual(self.err, [])
         self.assertEqual(f.sendcmd("XDISC ps3 /dev_hdd0/PS3ISO/a b.iso"), "200 loaded")
         unmapped = ["MAP /dev_bdvd/PS3_GAME -\n", "MAP /dev_bdvd -\n", "MAP //dev_bdvd -\n"]
-        self.assertEqual(self.err, [*unmapped, "EVENT 4 0\n", "EVENT 8 0\n", "DISC 7024 /dev_hdd0/PS3ISO/a b.iso\n", "EVENT 7 0\n", "EVENT 3 0\n"])
+        self.said(*unmapped, "EVENT 4 0\n", "EVENT 8 0\n", "DISC 7024 /dev_hdd0/PS3ISO/a b.iso\n", "EVENT 7 0\n", "EVENT 3 0\n")
         self.assertFalse((icon / "ICON0.PNG").exists())  # the one of the disc before
         self.assertEqual(f.sendcmd("XDISC ask"), "200 ps3 /dev_hdd0/PS3ISO/a b.iso")
         # Another one takes its place; a large one is in parts.
         self.assertEqual(f.sendcmd("XDISC ps3 /dev_usb000/PS3ISO/big.iso.0"), "200 loaded")
-        self.assertIn("DISC 7024 /dev_usb000/PS3ISO/big.iso.0 /dev_usb000/PS3ISO/big.iso.1 /dev_usb000/PS3ISO/big.iso.2\n", self.err)
+        self.until(lambda: "DISC 7024 /dev_usb000/PS3ISO/big.iso.0 /dev_usb000/PS3ISO/big.iso.1 /dev_usb000/PS3ISO/big.iso.2\n" in self.err)
         (icon / "ICON0.PNG").touch()
         self.err.clear()
         self.assertEqual(f.sendcmd("XGAME disc"), "200 started")
-        self.assertEqual(self.err, ["MENU close_all_list\n", "MENU focus_category game\n", "MENU focus_segment_index seg_device\n", "MENU exec_push\n"])
+        self.said("MENU close_all_list\n", "MENU focus_category game\n", "MENU focus_segment_index seg_device\n", "MENU exec_push\n")
         (self.root / "started").unlink()
         # Music tracks; the PS2.
         self.assertEqual(f.sendcmd("XDISC ps1 0,1200,80000 /dev_hdd0/PS3ISO/a b.iso"), "200 loaded")
@@ -692,7 +693,7 @@ class Helper(unittest.TestCase):
         (self.root / "started").unlink()
         many = ",".join(str(i * 4000) for i in range(99))
         self.assertEqual(f.sendcmd(f"XDISC ps1 {many} /dev_hdd0/PS3ISO/a b.iso"), "200 loaded")
-        self.assertIn(" 99/10/392000\n", self.err[-3])
+        self.until(lambda: len(self.err) > 2 and " 99/10/392000\n" in self.err[-3])
         self.assertEqual(f.sendcmd("XDISC ps2 /dev_hdd0/PS3ISO/a b.iso"), "200 loaded")
         self.assertEqual([x for x in self.err if x.startswith("DISC") and " 99/10/" not in x], ["DISC 7027 /dev_hdd0/PS3ISO/a b.iso 1/14/0 2/10/1200 3/10/80000\n", "DISC 7028 /dev_hdd0/PS3ISO/a b.iso 1/14/0\n"])
         self.assertEqual(f.sendcmd("XDISC out"), "200 out")
@@ -713,7 +714,7 @@ class Helper(unittest.TestCase):
         self.p.stdin.close()
         self.assertEqual(self.p.wait(14), 0)
         self.reader.join()
-        self.assertEqual(self.err, ["STAYS\n", "PAGE\n", "INSTALL /dev_hdd0/packages/a.pkg\n"])
+        self.said("STAYS\n", "PAGE\n", "INSTALL /dev_hdd0/packages/a.pkg\n")
 
     def test_a_newer_loader_takes_its_place(self):
         f, app = self.ftp(), self.root / "dev_hdd0/game/PSUP00001/USRDIR/loader.sprx"
@@ -731,7 +732,7 @@ class Helper(unittest.TestCase):
         self.assertEqual(self.err, [])
         (self.root / "game_plugin").unlink()
         self.assertEqual(f.sendcmd("XLOADER"), "200 slot 6")
-        self.assertEqual(self.err, ["UNLOAD 1\n", "LOAD /dev_hdd0/game/PSUP00001/USRDIR/loader.sprx\n"])
+        self.said("UNLOAD 1\n", "LOAD /dev_hdd0/game/PSUP00001/USRDIR/loader.sprx\n")
 
     def test_stops_while_a_computer_does_not_read(self):
         (self.root / "dev_hdd0/packages/big").write_bytes(bytes(30 << 20))
@@ -774,6 +775,7 @@ class Helper(unittest.TestCase):
         self.assertEqual(f.sendcmd("XPLAY start"), "200 slot 6")  # the old one is stopped first
         self.assertEqual(f.sendcmd("XPLAY stop"), "200 OK")
         time.sleep(0.1)
+        self.until(lambda: len(self.err) > 4)
         self.assertEqual([x.split()[0] for x in self.err], ["LOAD", "LOAD", "UNLOAD", "LOAD", "UNLOAD"])
         # Somebody's own plugin beside it: each has a place of its own.
         self.assertEqual(f.sendcmd("XPLAY start"), "200 slot 6")
@@ -875,6 +877,7 @@ class Helper(unittest.TestCase):
                 ask("POST", f"/consoles/{c}/notify", {"message": "Hi"})
                 ask("POST", f"/consoles/{c}/power", {"action": "restart"})
                 time.sleep(0.3)
+                self.until(lambda: any(e.startswith("POWER") for e in self.err))
                 self.assertEqual([e for e in self.err if e.startswith(("TV", "POWER"))], ["TV: Hi\n", "POWER 0x8201\n"])
             finally:
                 p.kill()
