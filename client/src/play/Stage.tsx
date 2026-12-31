@@ -1,7 +1,7 @@
 import { Camera, Circle, Maximize, Minimize, SlidersHorizontal, Square, Volume2, VolumeX } from "lucide-react";
-import { type ComponentProps, type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { api, errorText } from "../api";
-import { type DrawnController, TouchController, useUpright } from "../Controller";
+import { type Pad, TouchController, useUpright } from "../Controller";
 import { android, apple, keepScreenOn } from "../device";
 import { duration, place } from "../format";
 import { notify } from "../notices";
@@ -46,7 +46,7 @@ export function Stage({
   /** What plays is of the PS3 this page is about. */
   mine: boolean;
   /** For fingers: the controller is drawn on the full screen. */
-  pad: ComponentProps<typeof DrawnController> | null;
+  pad: Pad | null;
   controls?: ReactNode;
   children: ReactNode;
 }) {
@@ -266,12 +266,12 @@ export function Stage({
     <div
       ref={box}
       // As wide as the page, unless it gets too high for the window.
-      style={full ? undefined : { aspectRatio: playing ? (player?.shape ?? 16 / 9) : 16 / 9, width: `min(100%, calc(75dvh * ${playing ? (player?.shape ?? 16 / 9) : 16 / 9}))` }}
+      style={full || !on ? undefined : { aspectRatio: playing ? (player?.shape ?? 16 / 9) : 16 / 9, width: `min(100%, calc(75dvh * ${playing ? (player?.shape ?? 16 / 9) : 16 / 9}))` }}
       // Under fingers that play, the bar would come up all the time: there a button opens it.
       onPointerMove={byTouch ? undefined : wake}
       onPointerDown={byTouch ? undefined : wake}
       onDoubleClick={(e) => playing && !byTouch && !(e.target as Element).closest("button, input, [role=dialog]") && toggleFull()}
-      className={`overflow-hidden ${full ? "fixed inset-0 z-50 bg-black" : `relative mx-auto border border-(--glass-edge) ${playing ? "rounded-lg" : "min-h-64 w-full rounded-(--radius-panel)"}`} ${playing ? "bg-black" : "waves"} ${playing && !up ? "cursor-none" : ""} ${on ? "" : "grid place-items-center max-sm:aspect-auto!"}`}
+      className={`overflow-hidden ${full ? "fixed inset-0 z-50" : on ? "relative mx-auto rounded-lg border border-(--glass-edge)" : "card w-full"} ${on ? "bg-black" : ""} ${playing && !up ? "cursor-none" : ""}`}
     >
       <div ref={screen} className={`absolute inset-x-0 overflow-hidden ${under ? "top-(--safe-top) h-[56.667vw]" : "inset-y-0"} ${playing ? "" : "invisible"}`} />
       {under ? <div className="absolute inset-x-0 top-(--safe-top) h-[56.667vw]">{children}</div> : children}

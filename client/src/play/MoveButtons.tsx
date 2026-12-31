@@ -35,7 +35,7 @@ export function MoveButtons({ onClose }: { onClose: () => void }) {
       }}
       className="fixed inset-0 m-0 size-full max-h-none max-w-none overflow-hidden bg-[#0b0d12] text-white"
     >
-      <div className={`waves absolute inset-x-0 opacity-60 ${upright ? "top-(--safe-top) h-[56.667vw]" : "inset-y-0"}`} />
+      <div className={`bg-neutral-900 absolute inset-x-0 opacity-60 ${upright ? "top-(--safe-top) h-[56.667vw]" : "inset-y-0"}`} />
       <div
         className={`absolute left-1/2 z-20 flex -translate-x-1/2 flex-col items-center gap-2 text-center ${upright ? "top-(--safe-top) h-[56.667vw] w-[min(100%,26rem)] justify-center px-4" : "top-[max(0.75rem,var(--safe-top))] w-[min(30vw,24rem)]"}`}
       >

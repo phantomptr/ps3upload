@@ -19,7 +19,7 @@ import {
 import type { Console } from "../api";
 import { size } from "../format";
 import { go, href, type Screen } from "../nav";
-import { knownItems, sameGame } from "../library";
+import { knownItems, libraryCards, sameGame } from "../library";
 import type { Starter } from "../starter";
 import type { Live } from "../status";
 import { t } from "../strings";
@@ -69,19 +69,19 @@ export function Home({
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_21rem]">
         <div className="min-w-0 space-y-6">
           {up && status.running?.state === "game" && <Now console={console.id} live={live} starter={starter} />}
-          <section className="card waves relative overflow-hidden p-6 text-white">
-            <div className="relative z-10 flex items-start gap-4">
-              <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-white/15">
+          <section className="card p-5">
+            <div className="flex items-center gap-4">
+              <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-(--color-accent-soft) text-(--accent)">
                 <MonitorPlay size={22} aria-hidden />
               </span>
               <div className="min-w-0">
                 <h2 className="text-lg font-semibold tracking-[-0.01em]">{t("nav_play")}</h2>
-                <p className="mt-0.5 max-w-xl text-white/80">{t("home_play_body", { name: console.name })}</p>
+                <p className="mt-0.5 text-sm text-(--muted)">{t("home_play_body", { name: console.name })}</p>
               </div>
             </div>
             <a
               href={href("play")}
-              className="relative z-10 mt-5 inline-flex min-h-11 items-center gap-2 rounded-full bg-white px-6 text-sm font-semibold text-[#0d2f66] hover:bg-white/90"
+              className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-full bg-(--color-accent-solid) px-5 text-sm font-medium text-white hover:brightness-110"
             >
               <PlayIcon size={16} aria-hidden fill="currentColor" />
               {t("nav_play")}
@@ -199,11 +199,11 @@ export function Home({
 /** What runs on the PS3, and the way to end it. */
 function Now({ console, live, starter }: { console: string; live: Live; starter: Starter }) {
   const running = live.status!.running!;
-  const item = knownItems(console).find((i) => i.group !== "data" && (sameGame(i.id, running.id) || (!running.id && i.title === running.title)));
+  const item = libraryCards(knownItems(console)).find((i) => i.group !== "data" && (sameGame(i.id, running.id) || (!running.id && i.title === running.title)));
   return (
     <section className="card flex flex-wrap items-center gap-4 p-4" aria-label={t("now_title")}>
       <div className="grid aspect-[320/176] w-32 shrink-0 place-items-center overflow-hidden rounded-xl bg-(--color-surface-3)">
-        {item ? <Picture key={item.picture} cover src={item.picture} disc={item.group === "disc"} /> : <Gamepad2 size={28} aria-hidden className="text-(--muted)" />}
+        {item ? <Picture key={item.picture} cover src={item.picture} or={item.orPicture} disc={item.group === "disc"} /> : <Gamepad2 size={28} aria-hidden className="text-(--muted)" />}
       </div>
       <div className="min-w-40 flex-1">
         <p className="flex items-center gap-2 text-xs font-medium text-(--good)">

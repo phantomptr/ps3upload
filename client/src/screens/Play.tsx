@@ -1,7 +1,7 @@
 import { Gamepad2, Info, Keyboard, LayoutGrid, Link2, MonitorPlay } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { api, type Console, errorText, type RemotePairing } from "../api";
-import { DrawnController, useTouchScreen } from "../Controller";
+import { useTouchScreen } from "../Controller";
 import { REST } from "../pad";
 import { ControlsSettings } from "../play/ControlsSettings";
 import { input } from "../play/input";
@@ -74,26 +74,24 @@ export function Play({ console }: { console: Console }) {
 
         <Stage box={stage} mine={mine} pad={fingers && on ? pad : null} controls={<ControlsSettings />}>
           {!on ? (
-            <div className="relative z-10 flex flex-col items-center gap-6 px-5 py-10 text-center text-white">
+            <div className="flex flex-col gap-4 p-5">
               <div>
-                <p className="text-2xl font-bold tracking-[-0.02em] sm:text-3xl">{console.name}</p>
-                <p className="mt-1.5 text-white/75">{t(`play_way_${best}`)}</p>
+                <p className="text-lg font-semibold">{console.name}</p>
+                <p className="mt-1 text-sm text-(--muted)">{t(`play_way_${best}`)}</p>
               </div>
-              <div className="flex flex-wrap justify-center gap-2.5">
+              <div className="flex flex-wrap gap-2.5">
                 {ways
                   .toSorted((a, b) => Number(b.want === best) - Number(a.want === best))
                   .map((w) => (
-                    <button
+                    <Button
                       key={w.want}
-                      type="button"
+                      look={w.want === best ? "primary" : "plain"}
+                      icon={<w.icon size={17} aria-hidden />}
                       onClick={() => start(console, w.want)}
-                      className={`inline-flex min-h-11 items-center gap-2.5 rounded-full px-6 font-semibold transition-colors ${
-                        w.want === best ? "bg-white text-[#0d2f66] hover:bg-white/90" : "bg-white/15 hover:bg-white/25"
-                      }`}
+                      className="min-h-11"
                     >
-                      <w.icon size={17} aria-hidden />
                       {w.label}
-                    </button>
+                    </Button>
                   ))}
               </div>
             </div>
@@ -111,19 +109,17 @@ export function Play({ console }: { console: Console }) {
         </Stage>
 
         <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-          <section className="card flex flex-col items-center gap-4 p-5 xl:sticky xl:top-5">
-            {fingers ? (
-              <p className="flex items-center gap-3 self-start text-(--muted)">
-                <Gamepad2 size={20} aria-hidden className="shrink-0" />
-                {t("play_touch_hint")}
-              </p>
-            ) : (
-              <>
-                <DrawnController {...pad} />
-                <PadNote />
-              </>
-            )}
-          </section>
+          <div className="flex min-w-0 flex-col gap-5">
+            <Card icon={Gamepad2} title={t("ctl_title")}>
+              {state === "off" && <ControlsSettings />}
+              <div className={state === "off" ? "mt-4" : undefined}>
+                {fingers && !on ? <p className="text-sm text-(--muted)">{t("play_touch_hint")}</p> : <PadNote />}
+              </div>
+            </Card>
+            <Card icon={Keyboard} title={t("play_keys")}>
+              <KeyList />
+            </Card>
+          </div>
 
           <div className="flex min-w-0 flex-col gap-5">
             {state === "off" && (
@@ -168,14 +164,6 @@ export function Play({ console }: { console: Console }) {
                 )}
               </Card>
             )}
-            {state === "off" && (
-              <Card icon={Gamepad2} title={t("ctl_title")}>
-                <ControlsSettings />
-              </Card>
-            )}
-            <Card icon={Keyboard} title={t("play_keys")}>
-              <KeyList />
-            </Card>
             <Card icon={Info} title={t("play_ways")}>
               <div className="space-y-2 text-xs leading-relaxed text-(--muted)">
                 <p>{t("play_picture_hint")}</p>
