@@ -20,7 +20,7 @@ import { useDeferredValue, useEffect, useLayoutEffect, useRef, useState } from "
 import { api, type Console, errorText } from "../api";
 import { FolderDialog } from "../FolderDialog";
 import { size, stamp } from "../format";
-import { find, libraryCards, type Group, type Item, SYSTEMS, useItems, useSizes, withParts } from "../library";
+import { find, type Group, type Item, libraryBytes, libraryCards, runs, SYSTEMS, useItems, useSizes, withParts } from "../library";
 import { asked, go } from "../nav";
 import { lookForAll, useNewer } from "../newer";
 import { notify } from "../notices";
@@ -29,7 +29,7 @@ import type { Starter } from "../starter";
 import type { Live } from "../status";
 import { t } from "../strings";
 import { Button, Check, Chip, Confirm, Empty, IconButton, Menu, type MenuItem, Notice, Page, Skeletons, Spinner } from "../ui";
-import { GamePage, inDrive, runs } from "./GamePage";
+import { GamePage, inDrive } from "./GamePage";
 
 /** A picture out of the PS3, or an icon in its place. `cover`: it fills its frame. */
 export function Picture({ src, or, cover = false, disc = false }: { src: string; or?: string; cover?: boolean; disc?: boolean }) {
@@ -122,7 +122,7 @@ export function Games({
       : of(filter).toSorted((a, b) =>
           sort === "size" ? (allOf(b) ?? -1) - (allOf(a) ?? -1) : b.modified.localeCompare(a.modified),
         );
-  const total = shown.reduce((sum, g) => sum + (allOf(g) ?? Number.NaN), 0);
+  const total = libraryBytes(shown, sizeOf);
   const look = (next: boolean) => {
     setGrid(next);
     localStorage.setItem(LOOK, next ? "grid" : "list");
@@ -158,7 +158,7 @@ export function Games({
     <Menu
       label={t("more_for", { name: g.title })}
       items={[
-        ...(canStart(g) ? [{ label: t("start"), icon: Play, onClick: () => starter.start(g) }] : []),
+        ...(canStart(g) && !runs(g, status) ? [{ label: t("start"), icon: Play, onClick: () => starter.choose(g) }] : []),
         ...discItems(g),
         { label: t("copy_here"), icon: Download, onClick: () => setOpen({ what: "copy", game: g }) },
         { label: t("copy_to"), icon: CopyPlus, onClick: () => setOpen({ what: "place", game: g }) },
@@ -309,7 +309,7 @@ export function Games({
             ))}
           </div>
           <div className="ms-auto flex items-center gap-1">
-            {total > 0 && <span className="me-2 text-xs whitespace-nowrap text-(--muted) tabular-nums max-sm:hidden">{t("games_total", { size: size(total) })}</span>}
+            {total !== undefined && total > 0 && <span className="me-2 text-xs whitespace-nowrap text-(--muted) tabular-nums max-sm:hidden">{t("games_total", { size: size(total) })}</span>}
             <select
               className="field me-1 w-auto! rounded-full! py-1!"
               aria-label={t("games_sort")}

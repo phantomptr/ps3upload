@@ -178,6 +178,11 @@ export class Input {
     this.atButtons = false;
   }
 
+  /** Only dismiss a notice when nobody is pressing anything or using the page. */
+  get idle() {
+    return !!this.send && !this.atButtons && !paused.size && !this.world.busy() && this.last.every((b, i) => b === REST[i]);
+  }
+
   /** A button of the page itself, held or let go. */
   hold(button: Button, on: boolean) {
     if (on) this.page.add(button);

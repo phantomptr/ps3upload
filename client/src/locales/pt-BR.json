@@ -930,6 +930,7 @@
   "capture_device": "Dispositivo",
   "capture_failed": "O dispositivo não deu imagem. Talvez outro programa esteja usando.",
   "where_tv": "Na TV",
+  "play_sound_only": "No Uso remoto, este jogo pode transmitir apenas o som. Use a TV ou um dispositivo de captura para ver a imagem.",
   "where_body": "Jogar nesta tela ou só na TV?",
   "runs_title": "{name} já está rodando",
   "runs_body": "O PS3 só mostra um jogo aqui se o Remote Play estava aberto antes de o jogo começar. O PS3Upload pode fechar o jogo e iniciá-lo de novo aqui.",

@@ -94,6 +94,28 @@ const TESTS = {
     await button("Add").click();
     is("a time", [await see(page.getByText("02:30")), list, errors], [true, [{ id: "x", what: "off", at: 150, days: [4] }], []]);
   },
+  async "sound with no picture across repeated Remote Play sessions"(b, n) {
+    const { page, is, button, errors } = await open(b, n, "play", {
+      "remote-play/pairing": { slots: [], paired: 1, free: 5, missing: 0 },
+    });
+    let send;
+    await page.routeWebSocket(/\/play\?/, (ws) => {
+      send = () => {
+        for (let i = 0; i < 210; i++) ws.send(Buffer.from([7, 0, 0, 0, 0, 0]));
+        ws.send(JSON.stringify({ type: "reset" }));
+      };
+      ws.send(JSON.stringify({ type: "ready", picture: true, why: null }));
+    });
+    await button("Remote Play").click();
+    await see(page.getByText("Waiting for the picture..."));
+    send();
+    await wait(250);
+    is("one reset during startup is normal", await button("Remote Play").count(), 0);
+    send();
+    send();
+    is("after repeated sound alone it explains the TV option", [await see(page.getByText(/may send sound without video/)), errors], [true, []]);
+    await page.context().close();
+  },
   async "remote play while a game runs"(b, n) {
     const game = { path: "/dev_hdd0/game/BLES00001", id: "BLES00001", title: "My Game", version: "01.00", kind: "game", modified: "20261201100000" };
     let running = { state: "game", id: "BLES00001", title: "My Game" };
@@ -304,6 +326,21 @@ const TESTS = {
     await page.getByRole("button", { name: /My Data/ }).click();
     await wait(300);
     is("the page is still there", [await page.getByRole("heading", { name: "My Data" }).count(), errors], [1, []]);
+  },
+  async "a disc that can send sound alone offers the TV before starting"(b, n) {
+    const path = "/dev_hdd0/PS3ISO/BCUS98362.iso";
+    const disc = { path, name: "a", system: "ps3", size: 5, modified: "2026-12-01 10:00", files: [path] };
+    const { page, is, button, dialog, asked } = await open(b, n, "games", {
+      games: [], discs: [disc], picture: () => NO("none", 404),
+      disc: { system: "ps3", id: "BCUS98362", title: "My Disc", version: "01.00", encrypted: false },
+    });
+    await button("My Disc").click();
+    await button("Start and play here").click();
+    is("the warning appears before launch", [await see(dialog.getByText(/may send sound without video/)), asked.some(([what]) => what === "start")], [true, false]);
+    await dialog.getByRole("button", { name: "On the TV" }).click();
+    await wait(300);
+    is("the TV choice starts that disc", asked.filter(([what]) => what === "start").map(([, p]) => p), [path]);
+    await page.context().close();
   },
   async "start and play here"(b, n) {
     const game = { path: "/dev_hdd0/game/BLES00001", id: "BLES00001", title: "My Game", version: "01.00", kind: "game", modified: "2026-12-01 10:00" };

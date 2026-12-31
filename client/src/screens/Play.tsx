@@ -6,13 +6,14 @@ import { REST } from "../pad";
 import { canCapture, stopCapture, useCapture } from "../play/capture";
 import { CaptureDialog, CapturePicture } from "../play/CaptureDialog";
 import { ControlsSettings } from "../play/ControlsSettings";
+import { disabledNotice, NoticeDismissal } from "../play/disabledNotice";
 import { input } from "../play/input";
 import { KeyList } from "../play/KeySettings";
 import { PhoneCard } from "../play/PhoneCard";
 import { PadNote } from "../play/PadNote";
 import { GameRuns } from "../play/GameRuns";
 import { GamePanel } from "../play/GamePanel";
-import { forget, lastWant, playing, send, start, stateText, stop, useSession, type Want } from "../play/session";
+import { currentPlayer, forget, lastWant, playing, send, start, stateText, stop, useSession, type Want } from "../play/session";
 import { setGame } from "../play/settings";
 import { SetUp } from "../play/SetUp";
 import { Stage } from "../play/Stage";
@@ -76,6 +77,27 @@ export function Play({ console, live, starter }: { console: Console; live: Live;
     };
   }, [state]);
 
+  const player = on?.want === "remote" && state === "on" ? currentPlayer() : null;
+  useEffect(() => {
+    if (!player || !inGame || running.id !== "BLES01976") return;
+    const notice = new NoticeDismissal();
+    let release: ReturnType<typeof setTimeout> | undefined;
+    player.inspectFrame = (rgba, w, h) => {
+      const matches = !document.hidden && disabledNotice(rgba, w, h) && input.idle;
+      if (!notice.check(performance.now(), matches)) return;
+      player.inspectFrame = undefined;
+      input.hold("circle", true);
+      release = setTimeout(() => input.hold("circle", false), 150);
+    };
+    return () => {
+      player.inspectFrame = undefined;
+      if (release !== undefined) {
+        clearTimeout(release);
+        input.hold("circle", false);
+      }
+    };
+  }, [player, inGame, running?.id]);
+
   const pad = { state: sent, touch: input.touch, tell: input.look, off: state !== "on" };
   const fingers = useTouchScreen(pads.length > 0);
   const ways = [
@@ -84,19 +106,20 @@ export function Play({ console, live, starter }: { console: Console; live: Live;
     { want: "control", icon: Gamepad2, label: t("play_control") },
   ] as const satisfies { want: Want; icon: unknown; label: string }[];
   // The best that works here comes first.
-  const best = pairing?.paired ? "remote" : "menu";
+  const noVideo = ended === t("play_sound_only");
+  const best = noVideo ? "control" : pairing?.paired ? "remote" : "menu";
 
   return (
     <Page icon={MonitorPlay} title={t("nav_play")} about={t("play_body")}>
       <div className="flex flex-col gap-5">
-        {note && <Notice action={ended && !on ? <Button onClick={() => start(console, lastWant())}>{t("retry")}</Button> : undefined}>{note}</Notice>}
+        {note && <Notice action={ended && !on && !noVideo ? <Button onClick={() => start(console, lastWant())}>{t("retry")}</Button> : undefined}>{note}</Notice>}
 
         <Stage box={stage} mine={mine} pad={fingers && on ? pad : null} controls={<ControlsSettings />} game={(capture) => <GamePanel console={console} live={live} starter={starter} capture={capture} />}>
           {!on ? (
             <div className="flex flex-col gap-4 p-5">
               <div>
                 <p className="text-lg font-semibold">{console.name}</p>
-                <p className="mt-1 text-sm text-(--muted)">{t(`play_way_${best}`)}</p>
+                <p className="mt-1 text-sm text-(--muted)">{t(best === "control" ? "runs_control" : `play_way_${best}`)}</p>
               </div>
               <div className="flex flex-wrap gap-2.5">
                 {ways.map((w) => (

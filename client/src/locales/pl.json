@@ -930,6 +930,7 @@
   "capture_device": "Urządzenie",
   "capture_failed": "Urządzenie nie dało obrazu. Może używa go inny program.",
   "where_tv": "Na telewizorze",
+  "play_sound_only": "W grze zdalnej ta gra może przesyłać sam dźwięk. Aby zobaczyć obraz, użyj telewizora lub urządzenia do przechwytywania wideo.",
   "where_body": "Grać na tym ekranie czy tylko na telewizorze?",
   "runs_title": "{name} już działa",
   "runs_body": "PS3 może pokazać tu grę tylko wtedy, gdy Remote Play był otwarty przed jej startem. PS3Upload może zamknąć grę i uruchomić ją tutaj.",

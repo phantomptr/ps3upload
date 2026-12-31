@@ -930,6 +930,7 @@
   "capture_device": "Thiết bị",
   "capture_failed": "Thiết bị không cho hình ảnh. Có thể chương trình khác đang dùng.",
   "where_tv": "Trên TV",
+  "play_sound_only": "Trò chơi này có thể chỉ phát âm thanh khi dùng Remote Play. Hãy sử dụng TV hoặc thiết bị thu hình để xem hình ảnh.",
   "where_body": "Chơi trên màn hình này, hay chỉ trên TV?",
   "runs_title": "{name} đang chạy rồi",
   "runs_body": "PS3 chỉ hiển thị game ở đây nếu Remote Play đã mở trước khi game bắt đầu. PS3Upload có thể đóng game và khởi động lại ở đây.",

@@ -1,10 +1,10 @@
 import { MonitorPlay, Tv } from "lucide-react";
 import { useRef, useState } from "react";
 import { api, type Console, errorText, type Running } from "./api";
-import type { Startable } from "./library";
+import { mayLackVideo, type Startable } from "./library";
 import { notify } from "./notices";
 import { go as show } from "./nav";
-import { gameStarts, remote } from "./play/session";
+import { gameStarts, leaveRemote, remote } from "./play/session";
 import type { Live } from "./status";
 import { t } from "./strings";
 import { Button, Confirm, Dialog } from "./ui";
@@ -61,7 +61,7 @@ export function useStarter(console: Console | undefined, live: Live): Starter {
         show("play");
         const why = await remote(console!);
         if (why) throw new Error(why);
-      }
+      } else await leaveRemote(on);
       gameStarts();
       await api.start(on, item.path);
       tell(on, { state: "game", id: null, title: item.title });
@@ -79,13 +79,14 @@ export function useStarter(console: Console | undefined, live: Live): Starter {
     else void go(id, item, here);
   };
 
+  const preferTV = mayLackVideo(where?.id);
   const name = asking?.runs.title ?? t("now_unknown");
   return {
     can: !!running,
     starting: (id && starting[id]) || null,
     closing: !!id && !!closing[id],
     start: (item) => ask(item, false),
-    startHere: (item) => ask(item, true),
+    startHere: (item) => mayLackVideo(item.id) ? setWhere(item) : ask(item, true),
     choose: setWhere,
     again: async (item) => {
       if (!id) return;
@@ -99,16 +100,16 @@ export function useStarter(console: Console | undefined, live: Live): Starter {
         onClose={() => setWhere(null)}
         footer={
           <>
-            <Button icon={<Tv size={16} />} onClick={() => (setWhere(null), ask(where, false))}>
+            <Button look={preferTV ? "primary" : "plain"} autoFocus={preferTV} icon={<Tv size={16} />} onClick={() => (setWhere(null), ask(where, false))}>
               {t("where_tv")}
             </Button>
-            <Button look="primary" autoFocus icon={<MonitorPlay size={16} />} onClick={() => (setWhere(null), ask(where, true))}>
+            <Button look={preferTV ? "plain" : "primary"} autoFocus={!preferTV} icon={<MonitorPlay size={16} />} onClick={() => (setWhere(null), ask(where, true))}>
               {t("start_here")}
             </Button>
           </>
         }
       >
-        <p className="text-(--muted)">{t("where_body")}</p>
+        <p className="text-(--muted)">{t(preferTV ? "play_sound_only" : "where_body")}</p>
       </Dialog>
     ) : asking && asking.on === id && (
       <Confirm

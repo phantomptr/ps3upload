@@ -930,6 +930,7 @@
   "capture_device": "Aygıt",
   "capture_failed": "Aygıt görüntü vermedi. Başka bir program kullanıyor olabilir.",
   "where_tv": "TV'de",
+  "play_sound_only": "Bu oyun Uzaktan Oynatma sırasında yalnızca ses gönderebilir. Görüntü için TV veya görüntü yakalama cihazı kullanın.",
   "where_body": "Bu ekranda mı oynayacaksın, yalnızca TV'de mi?",
   "runs_title": "{name} zaten çalışıyor",
   "runs_body": "PS3 bir oyunu ancak Remote Play oyun başlamadan önce açıksa burada gösterebilir. PS3Upload oyunu kapatıp burada yeniden başlatabilir.",

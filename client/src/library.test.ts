@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { find, type Item, libraryCards, withParts } from "./library";
+import { find, type Item, libraryBytes, libraryCards, runs, withParts } from "./library";
 
 const disc: Item = {
   id: "BLES01976", title: "Minecraft", version: "01.00", group: "disc", system: "ps3", size: 3900,
@@ -36,4 +36,15 @@ test("keep standalone data, other editions and separate playable copies", () => 
     ["disc", disc.id, 1], ["data", other.id, undefined], ["data", null, undefined], ["game", disc.id, 1],
   ]);
   expect(libraryCards([data, { ...disc, encrypted: true }])).toHaveLength(2);
+});
+
+test("two disc copies share one update and only the mounted copy runs", () => {
+  const other = { ...disc, path: "/dev_usb000/PS3ISO/Minecraft.iso" };
+  const cards = libraryCards([disc, data, other]);
+  expect(libraryBytes(cards, (g) => g.size)).toBe(9100);
+  expect(libraryBytes(cards, (g) => g.group === "data" ? undefined : g.size)).toBeUndefined();
+  expect(cards.filter((g) => runs(g, {
+    running: { state: "game", id: disc.id, title: disc.title },
+    disc: { what: "ps3", path: other.path },
+  })).map((g) => g.path)).toEqual([other.path]);
 });

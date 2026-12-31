@@ -120,6 +120,8 @@ export class Player {
   /** Turns a JPEG into numbers. */
   private reader: CanvasRenderingContext2D | null = null;
   private size: Size = { w: 0, h: 0 };
+  /** Only while the Play screen needs to check a startup notice. Pixels belong to the worker. */
+  inspectFrame?: (pixels: Uint8ClampedArray, width: number, height: number) => void;
   private lastPicture = 0;
   private checkPicture?: ReturnType<typeof setTimeout>;
   /** Pictures shown so far, also those of our own. */
@@ -293,7 +295,9 @@ export class Player {
         this.came.decoding += data.took;
         this.came.kind = "MPEG-4";
         const used = () => !this.stopped && worker.postMessage({ used: pixels } satisfies ToWorker, [pixels]);
-        this.screen.film({ picture: new ImageData(new Uint8ClampedArray(pixels), w, h), size: { w, h }, moves, used }, clock, whole, fresh);
+        const rgba = new Uint8ClampedArray(pixels);
+        this.inspectFrame?.(rgba, w, h);
+        this.screen.film({ picture: new ImageData(rgba, w, h), size: { w, h }, moves, used }, clock, whole, fresh);
         this.sized(w, h);
       };
       this.large = worker;

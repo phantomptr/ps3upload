@@ -1,7 +1,6 @@
 import { useState } from "react";
 import type { Console } from "../api";
-import { type Item, libraryCards, useItems } from "../library";
-import { runs } from "../screens/GamePage";
+import { type Item, libraryCards, mayLackVideo, runs, useItems } from "../library";
 import type { Starter } from "../starter";
 import type { Live } from "../status";
 import { t } from "../strings";
@@ -47,6 +46,7 @@ export function GameRuns({ console, live, starter, onClose }: { console: Console
       }
     >
       <p className="text-(--muted)">{t("runs_body")}</p>
+      {mayLackVideo(item?.id) && <p className="mt-2 text-(--warn)">{t("play_sound_only")}</p>}
       <p className="mt-2 font-medium">{t("runs_lost")}</p>
       <ActionError text={error} />
     </Dialog>

@@ -81,6 +81,21 @@ export const forget = () => {
   tell();
 };
 
+/** Leave Remote Play before asking the PS3 to launch a game on the TV. */
+export async function leaveRemote(console: string) {
+  if (now?.console.id !== console || now.want !== "remote") return;
+  const s = socket;
+  stop();
+  if (!s || s.readyState === WebSocket.CLOSED) return;
+  await new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, 5000);
+    s.addEventListener("close", () => {
+      clearTimeout(timer);
+      resolve();
+    }, { once: true });
+  });
+}
+
 /** Plays with the PS3's own Remote Play, unless it does already. Answers when its picture is on: nothing, or why there is none. */
 export function remote(console: Console): Promise<string | null> {
   if (now?.console.id !== console.id || now.want !== "remote") start(console, "remote");
@@ -123,6 +138,11 @@ export function start(console: Console, want: Want) {
 function connect() {
   if (!now) return;
   const s = new WebSocket(api.playUrl(now.console.id, now.want));
+  // Minecraft starts with one audio-only connection. LittleBigPlanet 3 repeatedly
+  // sends ~460 audio packets and no video before dropping the connection.
+  let sounds = 0;
+  let sawVideo = false;
+  let soundOnly = 0;
   s.binaryType = "arraybuffer";
   socket = s;
   s.onmessage = ({ data }: MessageEvent<string | ArrayBuffer>) => {
@@ -136,7 +156,11 @@ function connect() {
         return;
       }
       const packet = readPacket(data);
-      if (packet) player?.take(packet);
+      if (packet) {
+        if (packet.kind === "sound" || packet.kind === "atrac3") sounds++;
+        else sawVideo = true;
+        player?.take(packet);
+      }
       return;
     }
     const m = JSON.parse(data) as { type: string; text?: string; picture?: boolean; why?: string };
@@ -146,6 +170,10 @@ function connect() {
       told = "";
       send(last);
     } else if (m.type === "reset") {
+      soundOnly = !sawVideo && sounds >= 200 ? soundOnly + 1 : 0;
+      if (soundOnly >= 3) return stop(t("play_sound_only"));
+      sounds = 0;
+      sawVideo = false;
       player?.reset();
       if (now.state === "again") {
         set({ state: "on" });

@@ -930,6 +930,7 @@
   "capture_device": "裝置",
   "capture_failed": "裝置沒有提供畫面，可能正被其他程式使用。",
   "where_tv": "在電視上",
+  "play_sound_only": "這款遊戲在遙控遊玩時可能只有聲音，沒有畫面。請使用電視或擷取卡查看畫面。",
   "where_body": "在這個螢幕上玩，還是只在電視上玩？",
   "runs_title": "{name} 已在執行",
   "runs_body": "只有在遊戲啟動前就開啟了 Remote Play，PS3 才能在這裡顯示遊戲。PS3Upload 可以關閉遊戲並在這裡重新啟動。",

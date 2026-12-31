@@ -960,6 +960,7 @@ export const en = {
   capture_device: "Device",
   capture_failed: "The device gave no picture. Another program may be using it.",
   where_tv: "On the TV",
+  play_sound_only: "This game may send sound without video in Remote Play. Use the TV or a capture device for the picture.",
   where_body: "Play it on this screen, or only on the TV?",
   runs_title: "{name} is running already",
   runs_body: "The PS3 can show a game here only when Remote Play was open before the game started. PS3Upload can close the game and start it again here.",

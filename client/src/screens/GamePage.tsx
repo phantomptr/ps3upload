@@ -4,7 +4,7 @@ import { api, type Console, type Fetching, type GameDetails, type GameUpdate, ty
 import { DoctorCard } from "../DoctorCard";
 import { FolderDialog } from "../FolderDialog";
 import { duration, size, stamp } from "../format";
-import { type Item, sameGame, SYSTEMS } from "../library";
+import { type Item, runs, sameGame, SYSTEMS } from "../library";
 import { forgetNewer, remember } from "../newer";
 import type { Starter } from "../starter";
 import { t } from "../strings";
@@ -12,10 +12,6 @@ import { TrophiesCard } from "../TrophiesCard";
 import { ActionError, Button, Card, IconButton, Metric, Notice, useAction } from "../ui";
 import { Picture } from "./Games";
 
-/** Whether this is what runs, or lies in the drive. */
-export const runs = (item: Item, status: Status | null) =>
-  status?.running?.state === "game" &&
-  (sameGame(item.id, status.running.id) || (!status.running.id && status.running.title === item.title));
 export const inDrive = (item: Item, status: Status | null) => item.group === "disc" && status?.disc?.path === item.path;
 
 /** One game: its pictures, what can be done with it, and what belongs to it. */

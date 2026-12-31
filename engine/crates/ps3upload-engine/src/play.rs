@@ -1023,6 +1023,8 @@ pub async fn run(mut page: WebSocket, c: Console, picture: bool, menu: bool) {
             }
         }
     }
+    // A TV launch must wait through the entire shutdown, including the streaming tasks.
+    entry.1.store(true, Ordering::Relaxed);
     // The plugin lets go of every button when we hang up.
     drop((state, from_ps3));
     match plugin {
@@ -1043,7 +1045,6 @@ pub async fn run(mut page: WebSocket, c: Console, picture: bool, menu: bool) {
             LEFT_OPEN.lock().unwrap().push(c.id.clone());
         }
     } else if opened {
-        entry.1.store(true, Ordering::Relaxed);
         close_remote(&c).await;
     }
 }

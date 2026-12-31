@@ -930,6 +930,7 @@
   "capture_device": "Eszköz",
   "capture_failed": "Az eszköz nem adott képet. Lehet, hogy más program használja.",
   "where_tv": "A tévén",
+  "play_sound_only": "Előfordulhat, hogy a játék távoli játék közben csak hangot küld. A képhez használj tévét vagy videorögzítő eszközt.",
   "where_body": "Ezen a képernyőn játszol, vagy csak a tévén?",
   "runs_title": "{name} már fut",
   "runs_body": "A PS3 csak akkor tud itt játékot mutatni, ha a Remote Play már az indítás előtt nyitva volt. A PS3Upload be tudja zárni a játékot, és itt újraindítani.",

@@ -20,13 +20,12 @@ import { useEffect, useState } from "react";
 import { api, type Console, type Played } from "../api";
 import { size } from "../format";
 import { go, href, type Screen } from "../nav";
-import { type Item, knownItems, libraryCards, sameGame, useItems } from "../library";
+import { type Item, knownItems, libraryCards, runs, sameGame, useItems } from "../library";
 import { driveName } from "../places";
 import type { Starter } from "../starter";
 import type { Live } from "../status";
 import { t } from "../strings";
 import { Badge, Button, Metric, Skeletons, Spinner } from "../ui";
-import { runs } from "./GamePage";
 import { Picture } from "./Games";
 
 const HEADING = "mb-1 text-[0.6875rem] font-medium uppercase tracking-[0.08em] text-(--muted)";
@@ -259,7 +258,7 @@ function Shelf({ console, live, starter }: { console: string; live: Live; starte
 /** What runs on the PS3, and the way to end it. */
 function Now({ console, live, starter }: { console: string; live: Live; starter: Starter }) {
   const running = live.status!.running!;
-  const item = libraryCards(knownItems(console)).find((i) => i.group !== "data" && (sameGame(i.id, running.id) || (!running.id && i.title === running.title)));
+  const item = libraryCards(knownItems(console)).find((i) => i.group !== "data" && runs(i, live.status));
   return (
     <section className="card flex flex-wrap items-center gap-4 p-4" aria-label={t("now_title")}>
       <div className="grid aspect-[320/176] w-32 shrink-0 place-items-center overflow-hidden rounded-xl bg-(--color-surface-3)">

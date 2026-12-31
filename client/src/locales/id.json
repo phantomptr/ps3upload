@@ -930,6 +930,7 @@
   "capture_device": "Perangkat",
   "capture_failed": "Perangkat tidak memberi gambar. Mungkin dipakai program lain.",
   "where_tv": "Di TV",
+  "play_sound_only": "Game ini mungkin hanya mengirim suara saat Remote Play. Gunakan TV atau perangkat perekam video untuk melihat gambar.",
   "where_body": "Main di layar ini, atau hanya di TV?",
   "runs_title": "{name} sudah berjalan",
   "runs_body": "PS3 hanya bisa menampilkan game di sini jika Remote Play sudah terbuka sebelum game dimulai. PS3Upload bisa menutup game dan memulainya lagi di sini.",

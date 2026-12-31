@@ -228,9 +228,19 @@ picture 20 to 45 s into every session, so a new one starts every 19 s; a game's 
 
 - **A game that does not allow it** (2026-12-30, that PS3): the same Minecraft with 0x85 taken out of `ATTRIBUTE` in its image (0x20020) still comes,
   as `GAME M4V 480x272 AT3`: MPEG-4 of kind 0xFB, and ATRAC3 of kind 0xFC, 384 bytes a packet, 1920 ticks apart, so 48 kHz. Our decoders took
-  1217 pictures and 1222 packets of it without a fault, the sound as FFmpeg does. So this firmware refuses no game. A PARAM.SFO of our own in
+  1217 pictures and 1222 packets of it without a fault, the sound as FFmpeg does. A PARAM.SFO of our own in
   `/dev_hdd0/game/BLES01976` (`GD`, `ATTRIBUTE` 0x40000 or 0x40085) changed nothing either way, also after the game was started once: not built.
-  What decides is the disc's own file: an image made with 0x85 in it might get the large picture (not tried).
+  The disc's own file determines the requested mode in the two games tested.
+- **LittleBigPlanet 3** (BCUS98362 v1.26, 2026-12-31): the disc image on that PS3 gave GAME M4V 480x272 AT3, with audio but
+  no video packets. A separate copy with only ATTRIBUTE changed from 0x820700 to 0x820785 gave GAME M4HD 720x480 M4A.
+  Three sessions ended after about 10 s each with 459, 468 and 459 audio packets and zero video packets. Changing the flags
+  did not restore video. The PS3 reported the game running. No TV picture was available for verification.
+  Even after ending Remote Play, closing that game at 03:19:56 ET lost the connection about 15 s later. The helper
+  was started again and the console reported the menu. The reason is unknown. Avoid repeated launch and close attempts.
+- **Minecraft** (BLES01976 v1.84, 2026-12-31): one connection with 452 audio packets and no picture during startup,
+  then the next had video. Allow a normal startup before reporting a missing picture. On the English 720x480 stream,
+  the disabled-network notice was dismissed with one Circle press. The next screen was the terms, left untouched.
+  The detector checks two parts of the heading and the overlay lines on the device. No frame is saved by the detector.
 - **Start and play here** (2026-12-30, that PS3): Remote Play opened first (also from closed), then `XGAME start`: the session breaks, and
   the game's comes after 10 s. The other way round, a game that was started while Remote Play was closed cannot be reached; one started while it was
   open can, also by a session that begins later.
@@ -240,10 +250,12 @@ picture 20 to 45 s into every session, so a new one starts every 19 s; a game's 
   image often starts the game by itself, not always.
 - **A game closed during a Remote Play session** (2026-12-31, that PS3): twice the app closed a game while it showed it (02:39:53 and
   02:45:53 ET). The second time the log shows Remote Play connected to again 6 s into the close; both times the PS3 was gone after 15 s and
-  back in its menu, with the helper, a minute later. Closed without a session: fine. Now what plays ends first, 3 s pass, the game is closed, and
+  back in its menu, with the helper, a minute later. An earlier close without a session succeeded. Now what plays ends first, 3 s pass, the game is closed, and
   nobody connects before the helper says `menu` and 2 s more (`games.rs` `Busy::until_it_is_back`, `play.rs` `end_for_a_close`). One round with
   Minecraft and a first version of this was fine: closed in 12 s, all of the menu back 10 s later, a picture again, 47 s watched.
   A game that hangs up by itself after running for 20 s (PS button) gets 10 s before anybody connects. Six short sessions in a row: not tried again.
+  Minecraft closed three times with the final version (03:24, 03:26, 03:27 ET): fine each time. The game above took the PS3 with it even without a
+  session (03:19:56), so connecting again is not the whole cause, or not the cause: what ends differently there is unknown.
   Left for the next PS3 programs: a second device's engine does not know of the first one's session; `play` could count the calm menu from 0
   for a new connection; the helper should ask `game_plugin` nothing after `GAME_EXIT` until the mode was XMB.
 

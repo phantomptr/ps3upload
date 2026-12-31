@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, type Disc, type DiscInfo, errorText, type Game, type System } from "./api";
+import { api, type Disc, type DiscInfo, errorText, type Game, type Status, type System } from "./api";
 
 export type Group = "game" | "disc" | "app" | "data";
 
@@ -149,6 +149,30 @@ export const withParts = (item: Item, sizeOf: (item: Item) => number | undefined
     return sum === undefined || one === undefined ? undefined : sum + one;
   }, 0);
 
+/** Several copies on different drives may share a single update folder. */
+export function libraryBytes(cards: Item[], sizeOf: (item: Item) => number | undefined) {
+  const seen = new Set<string>();
+  let bytes = 0;
+  for (const card of cards) {
+    for (const part of [card, ...(card.parts ?? [])]) {
+      if (seen.has(part.path)) continue;
+      seen.add(part.path);
+      const n = sizeOf(part);
+      if (n === undefined) return undefined;
+      bytes += n;
+    }
+  }
+  return bytes;
+}
+
+/** Two images can share a title ID. Only the one in the drive can be the running disc. */
+export function runs(item: Item, status: Pick<Status, "running" | "disc"> | null) {
+  const running = status?.running;
+  if (running?.state !== "game") return false;
+  if (item.group === "disc" && status?.disc?.path && status.disc.path !== item.path) return false;
+  return sameGame(item.id, running.id) || (!running.id && running.title === item.title);
+}
+
 /** The ones that have all the words, in the title or the ID. */
 export function find<T extends { title: string; id: string | null }>(items: T[], words: string): T[] {
   const all = words.toLowerCase().split(/\s+/).filter(Boolean);
@@ -209,4 +233,8 @@ export function useSizes(console: string, items: Item[] | null) {
 }
 
 /** What the PS3 is asked to start, by name and picture, for the message about it. */
-export type Startable = Pick<Item, "path" | "title">;
+export type Startable = Pick<Item, "path" | "title" | "id">;
+
+/** Verified on the US disc of LittleBigPlanet 3, even with the large picture requested.
+ * Other firmware might work, so keep both choices. */
+export const mayLackVideo = (id?: string | null) => id === "BCUS98362";
