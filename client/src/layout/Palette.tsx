@@ -1,7 +1,7 @@
 import { Cable, Disc3, FolderCog, FolderUp, Gamepad2, type LucideIcon, Moon, PackagePlus, Plus, Search, Sun } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { Console } from "../api";
-import { find, knownItems } from "../library";
+import { find, libraryCards, knownItems } from "../library";
 import { go, type Screen, SCREENS } from "../nav";
 import { t } from "../strings";
 
@@ -78,7 +78,7 @@ export function Palette(p: {
   ];
   const wanted = words.trim().toLowerCase();
   const games: Item[] = wanted
-    ? find(knownItems(p.console?.id), wanted)
+    ? libraryCards(find(knownItems(p.console?.id), wanted))
         .slice(0, 6)
         .map((g) => ({
           key: g.path,

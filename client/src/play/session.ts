@@ -13,6 +13,8 @@ export interface Session {
   want: Want;
   /** `again`: the connection broke, and it is made anew. */
   state: "connecting" | "on" | "again";
+  /** Why it is `again`: a game was started from here, the PS3 stopped its Remote Play, or this computer lost the engine. */
+  broke: "start" | "ps3" | "line";
   /** Whether a picture is coming, and the size of the last one; null before the first. */
   picture: boolean;
   size: Size | null;
@@ -95,7 +97,7 @@ const nowhere = () => (nowhere_ ??= document.createElement("div"));
 
 export function start(console: Console, want: Want) {
   stop();
-  now = { console: { id: console.id, name: console.name }, want, state: "connecting", picture: false, size: null, inGame: false, note: null, silent: false };
+  now = { console: { id: console.id, name: console.name }, want, state: "connecting", broke: "line", picture: false, size: null, inGame: false, note: null, silent: false };
   if (want !== "control") {
     const mine = new Player(
       nowhere(),
@@ -145,7 +147,7 @@ function connect() {
       }
     } else if (m.type === "waiting") {
       // A game starts or ends on the PS3: its Remote Play is gone until that is ready.
-      set({ state: "again" });
+      set({ state: "again", broke: Date.now() < startsUntil ? "start" : "ps3" });
     } else if (m.type === "error") {
       stop(m.text ?? t("play_ended"));
     }
@@ -157,10 +159,14 @@ function connect() {
     const wait = now.state === "connecting" ? undefined : TRIES[tried++];
     if (wait === undefined) return stop(t("play_ended"));
     player?.reset();
-    set({ state: "again" });
+    set({ state: "again", broke: "line" });
     retry = setTimeout(connect, wait);
   };
 }
+
+/** Until when a pause is that of a game somebody started from here. */
+let startsUntil = 0;
+export const gameStarts = () => void (startsUntil = Date.now() + 60_000);
 
 /** What the PS3 was told last. */
 let told = "";
@@ -190,5 +196,6 @@ listeners.add(() => {
   if (place && player) player.into(place);
 });
 
+const BROKE = { start: "play_starting", ps3: "play_paused", line: "play_again" } as const;
 export const stateText = (s: Session): Key =>
-  s.state === "again" ? "play_again" : s.want === "remote" ? "play_connecting_remote" : "play_connecting";
+  s.state === "again" ? BROKE[s.broke] : s.want === "remote" ? "play_connecting_remote" : "play_connecting";

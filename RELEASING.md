@@ -75,6 +75,11 @@ of the files, and `latest.json` itself, cannot change after the first release.
   gh secret set TAURI_SIGNING_PRIVATE_KEY -R phantomptr/ps3upload < ~/ps3upload-signing/updates.key
   gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD -R phantomptr/ps3upload
   ```
+- **The release environment.** The jobs of `publish.yml` that sign (`desktop`, `android`, `collect`) run in the GitHub
+  environment `release`, which only takes the branch `main` and tags `v*` (made 2026-12-30). From another branch they run in
+  `release-trial`, which has no keys. It protects the keys only once they are in it: the owner puts the eight secrets above
+  into `release` (the same commands with `--env release`), a build shows that the files are signed, and then the
+  repository's secrets of the same names are deleted. Until then every workflow can read them. Planned for January 2027.
 - **The Docker image** is private after its first push: GitHub > Packages > ps3upload-engine-webui > Package settings >
   Change visibility.
 - **The website's address** is https://ps3upload.phantomptr.com: a CNAME record `ps3upload` at the domain's DNS points to

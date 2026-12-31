@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { api, type Console, type Fetching, type GameDetails, type GameUpdate, type Save, type Status } from "../api";
 import { FolderDialog } from "../FolderDialog";
 import { size, stamp } from "../format";
-import { type Item, sameGame, SYSTEMS } from "../library";
+import { type Item, plays, sameGame, SYSTEMS } from "../library";
 import type { Starter } from "../starter";
 import { t } from "../strings";
 import { ActionError, Button, Card, IconButton, Metric, Notice, useAction } from "../ui";
@@ -73,6 +73,7 @@ export function GamePage({
 
   const mine = saves?.filter((s) => sameGame(item.id, s.name));
   const family = others.filter((o) => o.path !== item.path && sameGame(item.id, o.id));
+  const version = plays(item, others);
   const running = runs(item, status);
   const lies = inDrive(item, status);
   const film = item.system === "dvd" || item.system === "bd";
@@ -106,7 +107,7 @@ export function GamePage({
           <div className="min-w-0 flex-1">
             <h1 className="text-2xl leading-tight font-bold tracking-[-0.02em] [overflow-wrap:anywhere] sm:text-3xl">{item.title}</h1>
             <p className="mt-1 text-sm text-white/80">
-              {[item.system && SYSTEMS[item.system], item.id, item.version && t("about_version", { version: item.version })].filter(Boolean).join(" · ")}
+              {[item.system && SYSTEMS[item.system], item.id, version && t("about_version", { version })].filter(Boolean).join(" · ")}
             </p>
             <div className="mt-4 flex flex-wrap items-center gap-2">
               {starter.can && running && (
@@ -192,7 +193,7 @@ export function GamePage({
         </div>
         <Card title={t("game_about")}>
           <Metric label={t("game_id")} value={item.id} />
-          <Metric label={t("game_version")} value={item.version} />
+          <Metric label={t("game_version")} value={version} />
           <Metric label={t("game_needs")} value={details?.needs} />
           <Metric label={t("game_size")} value={bytes === undefined ? null : size(bytes)} />
           <Metric label={t("game_added")} value={stamp(item.modified)} />

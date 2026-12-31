@@ -3,7 +3,7 @@ import { api, type Console, errorText, type Running } from "./api";
 import type { Startable } from "./library";
 import { notify } from "./notices";
 import { go as show } from "./nav";
-import { remote } from "./play/session";
+import { gameStarts, remote } from "./play/session";
 import type { Live } from "./status";
 import { t } from "./strings";
 import { Confirm } from "./ui";
@@ -56,6 +56,7 @@ export function useStarter(console: Console | undefined, live: Live): Starter {
         const why = await remote(console!);
         if (why) throw new Error(why);
       }
+      gameStarts();
       await api.start(on, item.path);
       tell(on, { state: "game", id: null, title: item.title });
       if (!here) notify({ tone: "good", title: t("start_done", { name: item.title }), body: t("start_done_body"), to: "play" });

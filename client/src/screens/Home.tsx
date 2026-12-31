@@ -1,6 +1,5 @@
 import {
   ArrowRight,
-  Boxes,
   Gamepad2,
   Cable,
   ChevronRight,
@@ -51,7 +50,6 @@ export function Home({
   const up = !!status && !problem;
   const off = problem ? t("offline_short") : status ? null : t("checking");
   // What webMAN alone cannot do.
-  const needsHelper = off ?? (status?.helper ? null : t("needs_helper"));
   return (
     <div className="app-page">
       <header className="mb-7 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -99,7 +97,7 @@ export function Home({
             <Tile to="files" icon={FolderTree} label={t("nav_files")} blocked={off} />
             <Tile to="saves" icon={Save} label={t("nav_saves")} blocked={off} />
             <Tile to="console" icon={Cpu} label={t("nav_console")} blocked={off} />
-            <Tile to="payloads" icon={Boxes} label={t("nav_payloads")} blocked={needsHelper} />
+            <Tile to="storage" icon={HardDrive} label={t("nav_storage")} blocked={off} />
           </section>
         </div>
 

@@ -53,7 +53,7 @@ async function run(browser, name, server) {
     console.log(`${ok ? "ok " : "BAD"} ${name}: ${what}${ok ? "" : `: ${JSON.stringify(got)}, not ${JSON.stringify(want)}`}`);
   };
   page.on("pageerror", (e) => is("no error on the page", e.message, ""));
-  let [sent, sockets, cut, wifi] = [[], 0, null, false];
+  let [sent, sockets, cut, wifi, say] = [[], 0, null, false, null];
   const saved = (SAVED[name] = []);
   await page.route((u) => u.origin !== server, (route) => (route.request().url().startsWith("blob:") ? route.continue() : route.fulfill({ json: { tag_name: "v0.0.1" } })));
   await page.route("**/api/**", (route) => {
@@ -70,6 +70,7 @@ async function run(browser, name, server) {
     sockets++;
     ws.onMessage((m) => sent.push(typeof m === "string" ? m : [...m].join()));
     ws.send(JSON.stringify({ type: "ready", picture: true, why: null }));
+    say = (type) => ws.send(JSON.stringify({ type }));
     const began = Date.now();
     let n = 0;
     const timer = setInterval(() => {
@@ -194,7 +195,14 @@ async function run(browser, name, server) {
   await wait(500);
   is("a tap brings it back", [await place(), sockets], ["left top large", 1]);
 
+  const words = (text) => page.getByText(text).first().waitFor({ timeout: 2000 }).then(() => true, () => false);
+  say("waiting");
+  is("a pause of the PS3 is called one", await words(/^The PS3 stopped its picture, as it does when a game starts/), true);
+  say("reset");
+  await wait(300);
+  is("and is over by itself", [await page.getByText(/^The PS3 stopped its picture/).count(), sockets], [0, 1]);
   cut();
+  is("a lost connection is called that", await words("The connection broke. Trying again…"), true);
   await wait(1100);
   is("a broken connection is made again", [sockets, await canvas.count()], [2, 1]);
   await wait(600);

@@ -31,6 +31,7 @@ use crate::jobs::{
     now_ms, Existing, Kind, Options, Queue, Refused, Restore, Status as JobStatus, View,
 };
 use crate::play;
+use crate::plugins::Plugins;
 use crate::store::{ftp_port, helper_port, http_port, loader_port, Console, Consoles};
 use crate::transfer::{address, connect};
 use crate::updates::{self, Updates};
@@ -47,6 +48,7 @@ struct App {
     autosave: Arc<AutoSave>,
     care: Arc<Care>,
     updates: Arc<Updates>,
+    plugins: Arc<Plugins>,
 }
 
 pub struct ApiError(StatusCode, String);
@@ -112,6 +114,7 @@ pub fn router(
     queue: Arc<Queue>,
     autosave: Arc<AutoSave>,
     care: Arc<Care>,
+    plugins: Arc<Plugins>,
     access: Access,
     assistants: Arc<mcp::Mcp>,
 ) -> Router {
@@ -123,6 +126,7 @@ pub fn router(
         autosave,
         care,
         updates: Default::default(),
+        plugins,
     };
     let private = access.is_private();
     let api = Router::new()
@@ -143,7 +147,7 @@ pub fn router(
         .route("/consoles/{id}/notify", post(notify))
         .route("/consoles/{id}/power", post(power))
         .route("/consoles/{id}/boot", post(boot))
-        .route("/consoles/{id}/run", post(run_plugin))
+        .route("/consoles/{id}/run", get(plugins_known).post(run_plugin))
         .route("/consoles/{id}/fan", post(fan))
         .route("/consoles/{id}/clock", get(clock_look).post(clock_set))
         .route("/consoles/{id}/games", get(games))
@@ -880,6 +884,12 @@ struct RunInput {
 const RUN_ON_PS3: &str = "/dev_hdd0/tmp/ps3upload/run.sprx";
 const LARGEST_PLUGIN: u64 = 16 << 20;
 
+/// What was started last on this PS3, and what was used before. Asks the PS3 nothing.
+async fn plugins_known(State(app): State<App>, Path(id): Path<String>) -> Api<Value> {
+    console(&app, &id)?;
+    Ok(Json(json!({ "last": app.plugins.last(&id), "used": app.plugins.used() })))
+}
+
 /// Runs somebody's plugin, through our helper and not the loader: that would stop the helper for it.
 async fn run_plugin(
     State(app): State<App>,
@@ -902,6 +912,7 @@ async fn run_plugin(
     let mut ftp = our_helper(&c).await?.ok_or_else(|| bad(NEEDS_HELPER))?;
     // The old one first: its file must not change under it.
     ftp.ask("XRUN stop").await?;
+    app.plugins.stopped(&id);
     let Some(file) = file else { return Ok(Json(json!({ "answer": "stopped" }))) };
     ftp.make_dir("/dev_hdd0/tmp").await?;
     ftp.make_dir(paths::parent(RUN_ON_PS3)).await?;
@@ -911,6 +922,9 @@ async fn run_plugin(
     log::note("Running a plugin on the PS3");
     let answer = ftp.ask("XRUN start").await?;
     ftp.quit().await;
+    if let Some(path) = &input.path {
+        app.plugins.started(&id, std::path::Path::new(path));
+    }
     Ok(Json(json!({ "answer": answer })))
 }
 
@@ -1022,12 +1036,14 @@ async fn power(
         let word = if what == Power::Restart { "restart" } else { "off" };
         ftp.ask(&format!("XPOWER {word}")).await?;
         app.consoles.leave_alone(&id, Duration::from_secs(45));
+        app.plugins.stopped(&id);
         return Ok(Json(json!({})));
     }
     // Also when the answer does not come: it may be on its way down already.
     let result = webman(&c).await?.power(what).await;
     if !matches!(result, Err(WebError::Refused(_))) {
         app.consoles.leave_alone(&id, Duration::from_secs(45));
+        app.plugins.stopped(&id);
     }
     result?;
     Ok(Json(json!({})))

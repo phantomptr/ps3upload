@@ -21,6 +21,7 @@ pub mod log;
 pub mod mcp;
 pub mod newest;
 pub mod play;
+pub mod plugins;
 pub mod report;
 pub mod source;
 pub mod store;
@@ -47,7 +48,15 @@ pub async fn serve(
     let autosave = autosave::AutoSave::open(state);
     tokio::spawn(autosave.clone().run(consoles.clone(), queue.clone()));
     let care = care::Care::open(state);
-    let router = api::router(consoles, queue, autosave, care, access, mcp::Mcp::open(state));
+    let router = api::router(
+        consoles,
+        queue,
+        autosave,
+        care,
+        plugins::Plugins::open(state),
+        access,
+        mcp::Mcp::open(state),
+    );
     axum::serve(listener, router.into_make_service_with_connect_info::<std::net::SocketAddr>())
         .await
 }

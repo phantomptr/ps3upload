@@ -3,7 +3,7 @@ import { api, type Console, EngineGone, type GameFolder, type LocalEntry, type T
 import { android } from "./device";
 import { DropHere } from "./drop";
 import { DiscDialog } from "./DiscDialog";
-import { isArchive, isDisc, isPackage } from "./format";
+import { isArchive, isDisc, isPackage, isPlugin } from "./format";
 import { GameFolderDialog } from "./GameFolderDialog";
 import { Shell } from "./layout/Shell";
 import { Toasts } from "./layout/Toasts";
@@ -52,6 +52,8 @@ export function App() {
   const [gone, setGone] = useState(false);
   const [adding, setAdding] = useState(false);
   const [dropped, setDropped] = useState<LocalEntry[] | GameFolder | null>(null);
+  /** A plugin that was dropped on its screen. */
+  const [plugin, setPlugin] = useState<LocalEntry | null>(null);
   const [archive, setArchive] = useState<LocalEntry | null>(null);
   /** What is offered to send came out of an archive that this window unpacked. */
   const unpacked = useRef(false);
@@ -99,6 +101,8 @@ export function App() {
 
   const console = consoles?.find((c) => c.id === chosen) ?? consoles?.[0];
   const on = console?.id ?? "";
+  // A question for the screen it was dropped on, not for a later one.
+  useEffect(() => setPlugin(null), [screen, on]);
   const path = open.on === on ? open.path : START;
   const setPath = (next: string) => setOpen({ on, path: next });
   const live = useStatus(console);
@@ -127,6 +131,7 @@ export function App() {
 
   const drop = (entries: LocalEntry[]) => {
     const [first] = entries;
+    if (screen === "payloads" && entries.length === 1 && first && !first.dir && isPlugin(first.name)) return setPlugin(first);
     if (entries.length === 1 && first && !first.dir && isArchive(first.name)) return setArchive(first);
     if (entries.length > 1 || !first?.dir) return setDropped(entries);
     // One folder: a game, or just a folder.
@@ -199,7 +204,7 @@ export function App() {
       case "console":
         return <ConsoleScreen key={console.id} console={console} live={live} />;
       case "payloads":
-        return <Payloads key={console.id} console={console} live={live} />;
+        return <Payloads key={console.id} console={console} live={live} dropped={plugin} onDropped={() => setPlugin(null)} />;
       case "connection":
         return (
           <Connection

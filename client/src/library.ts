@@ -123,6 +123,23 @@ export function useItems(console: string) {
   return { items, problem, reading, load };
 }
 
+/** Keep the playable entry in All and search. Data stays separate for file actions and storage totals. */
+export function libraryCards(items: Item[]): Item[] {
+  const playable = new Set(
+    items
+      .filter((g) => g.group === "game" || (g.group === "disc" && g.system === "ps3" && !g.encrypted))
+      .map((g) => g.id?.toUpperCase()),
+  );
+  return items.filter((g) => g.group !== "data" || !g.id || !playable.has(g.id.toUpperCase()));
+}
+
+/** The version that plays: a game or its disc starts with the update that is installed for it. */
+export function plays(item: Item, all: Item[]): string | null {
+  if (item.group !== "disc" && item.group !== "game") return item.version;
+  const versions = [item, ...all.filter((o) => o.group === "data" && sameGame(item.id, o.id))].flatMap((o) => o.version ?? []);
+  return versions.toSorted((a, b) => b.localeCompare(a, undefined, { numeric: true }))[0] ?? null;
+}
+
 /** The ones that have all the words, in the title or the ID. */
 export function find<T extends { title: string; id: string | null }>(items: T[], words: string): T[] {
   const all = words.toLowerCase().split(/\s+/).filter(Boolean);

@@ -397,6 +397,12 @@ async function capture(png: Blob): Promise<{ path: string }> {
   return answer;
 }
 
+export interface Plugins {
+  /** The PS3 does not say whether it still runs. `at`: milliseconds since 1970. */
+  last: { name: string; path: string; at: number } | null;
+  used: { name: string; path: string }[];
+}
+
 export const api = {
   update: () => call<Update>("GET", "/update"),
   /** What SourceForge has, signed by us. */
@@ -471,6 +477,8 @@ export const api = {
   /** The picture of a game or save, for an <img>. `modified` makes a new one of it when it changed. */
   picture: (id: string, item: { path: string; modified: string }) =>
     `/api${at(id)}/picture?path=${encodeURIComponent(item.path)}&at=${item.modified}`,
+  /** Somebody's own plugins: the one started last on this PS3, and those used before. */
+  plugins: (id: string) => call<Plugins>("GET", `${at(id)}/run`),
   /** A plugin of this computer; `null` stops the one that runs. */
   run: (id: string, path: string | null) => call<object>("POST", `${at(id)}/run`, { path }),
   /** Where the Play screen connects to (engine: play.rs). */

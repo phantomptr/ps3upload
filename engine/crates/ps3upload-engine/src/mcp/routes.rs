@@ -266,6 +266,7 @@ pub const ROUTES: &[Route] = &[
     route("POST", "/consoles/{id}/boot", Changes, "Whether PS3Upload starts with the PS3.", "on").takes(&[need("on", Flag, "Yes or no")]),
     route("POST", "/consoles/{id}/install", Loses, "Installs a package that is on the PS3. Only through webMAN MOD, without PS3Upload on the PS3.", NONE)
         .takes(&[need("path", Text, "The .pkg on the PS3")]),
+    route("GET", "/consoles/{id}/run", Reads, "The plugin that was started last on this PS3, and those used before that are still on this computer. A restart of the PS3 ends a plugin, which this does not know.", "last, used"),
     route("POST", "/consoles/{id}/run", Loses, "Runs a plugin (.sprx) on the PS3 in place of the one before, or stops it. A bad one can freeze the PS3.", "answer")
         .takes(&[may("path", Text, "The .sprx on the engine's computer. Left out: stop the one that runs")]),
     // Remote Play

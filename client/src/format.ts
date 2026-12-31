@@ -50,6 +50,9 @@ export function isDisc(name: string): boolean {
 /** What the engine can unpack. */
 export const isArchive = (name: string) => /\.(zip|7z)$/i.test(name);
 
+/** A plugin for the PS3. */
+export const isPlugin = (name: string) => /\.sprx$/i.test(name);
+
 export function isPackage(name: string): boolean {
   return name.toLowerCase().endsWith(".pkg");
 }

@@ -22,7 +22,8 @@ import {
 import { useEffect, useState } from "react";
 import type { Key } from "./strings";
 
-/** The screens, with the names, icons, sections and order of PS4Upload and PS5Upload. */
+/** The screens, with the names, icons, sections and order of PS4Upload and PS5Upload. "payloads" is Plugins, the word of
+ *  PS3 users, and lower down: hardly anybody needs it on a PS3 (owner, 2026-12-30). */
 export const SCREENS = {
   home: { label: "nav_home", icon: LayoutDashboard },
   play: { label: "nav_play", icon: MonitorPlay },
@@ -49,9 +50,9 @@ export const FIXED: Screen[] = ["home", "play", "bug-report"];
 export const SECTIONS: { title: Key; screens: Screen[] }[] = [
   { title: "nav_section_games", screens: ["games", "send", "saves", "photos"] },
   { title: "nav_section_files", screens: ["files", "storage"] },
-  { title: "nav_section_console", screens: ["console", "payloads"] },
+  { title: "nav_section_console", screens: ["console"] },
   { title: "nav_section_connect", screens: ["connection"] },
-  { title: "nav_section_diagnostics", screens: ["health", "activity"] },
+  { title: "nav_section_diagnostics", screens: ["health", "activity", "payloads"] },
   { title: "nav_section_app", screens: ["settings", "mcp", "help"] },
 ];
 export const PHONE: Screen[] = ["home", "send", "play", "files", "more"];

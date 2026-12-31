@@ -61,6 +61,8 @@ jobs:
   desktop:
     name: ${{ matrix.name }}
     needs: ps3
+    # The signing keys' environment (RELEASING.md, "The release environment"). Another branch gets one without keys.
+    environment: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && 'release' || 'release-trial' }}
     strategy:
       fail-fast: false
       matrix:
@@ -197,6 +199,8 @@ jobs:
 
   android:
     needs: ps3
+    # The signing keys' environment (RELEASING.md, "The release environment"). Another branch gets one without keys.
+    environment: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && 'release' || 'release-trial' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     continue-on-error: true
@@ -292,6 +296,8 @@ jobs:
   collect:
     needs: [ps3, desktop, android, iphone]
     if: ${{ !cancelled() && needs.ps3.result == 'success' && needs.desktop.result == 'success' }}
+    # The signing keys' environment (RELEASING.md, "The release environment"). Another branch gets one without keys.
+    environment: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && 'release' || 'release-trial' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:

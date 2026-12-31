@@ -59,6 +59,10 @@ async fn the_app() {
     assert_eq!(status["volumes"].as_array().unwrap().len(), 2);
 
     let base = format!("/api/consoles/{id}");
+    assert_eq!(
+        json(at, &format!("GET {base}/run"), None).await,
+        json!({ "last": null, "used": [] })
+    );
     let new = json!({ "path": "/dev_hdd0/packages/New" });
     json(at, &format!("POST {base}/mkdir"), Some(new)).await;
     let list = json(at, &format!("GET {base}/files?path=/dev_hdd0/packages"), None).await;

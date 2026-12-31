@@ -19,7 +19,7 @@ import { useDeferredValue, useEffect, useLayoutEffect, useRef, useState } from "
 import { api, type Console, errorText } from "../api";
 import { FolderDialog } from "../FolderDialog";
 import { size, stamp } from "../format";
-import { find, type Group, type Item, SYSTEMS, useItems, useSizes } from "../library";
+import { find, libraryCards, type Group, type Item, plays, SYSTEMS, useItems, useSizes } from "../library";
 import { asked, go } from "../nav";
 import { notify } from "../notices";
 import { PlaceDialog } from "../PlaceDialog";
@@ -105,7 +105,8 @@ export function Games({
   }, []);
 
   const found = find(games ?? [], useDeferredValue(search));
-  const of = (f: Filter) => (f === "all" ? found : found.filter((g) => g.group === f));
+  const cards = libraryCards(found);
+  const of = (f: Filter) => (f === "all" ? cards : found.filter((g) => g.group === f));
   // By name is how they come.
   const shown =
     sort === "name"
@@ -113,7 +114,7 @@ export function Games({
       : of(filter).toSorted((a, b) =>
           sort === "size" ? (sizeOf(b) ?? -1) - (sizeOf(a) ?? -1) : b.modified.localeCompare(a.modified),
         );
-  const total = shown.reduce((sum, g) => sum + (sizeOf(g) ?? Number.NaN), 0);
+  const total = (filter === "all" ? found : shown).reduce((sum, g) => sum + (sizeOf(g) ?? Number.NaN), 0);
   const look = (next: boolean) => {
     setGrid(next);
     localStorage.setItem(LOOK, next ? "grid" : "list");
@@ -172,7 +173,8 @@ export function Games({
   );
   const facts = (g: Item) => {
     const bytes = sizeOf(g);
-    return [g.id, g.version && `v${g.version}`, bytes !== undefined && size(bytes)].filter(Boolean).join(" · ");
+    const version = plays(g, games ?? []);
+    return [g.id, version && `v${version}`, bytes !== undefined && size(bytes)].filter(Boolean).join(" · ");
   };
 
   const dialogs = (
@@ -350,7 +352,7 @@ export function Games({
                     <Picture key={g.picture} cover src={g.picture} disc={g.group === "disc"} />
                   </button>
                   {tagOf(g) && <span className="cover-tag pointer-events-none absolute start-2 top-2">{tagOf(g)}</span>}
-                  {runs(g, status) && (
+                  {g.group !== "data" && runs(g, status) && (
                     <span className="cover-tag pointer-events-none absolute end-2 top-2 flex items-center gap-1.5 text-(--good)">
                       <span aria-hidden className="size-1.5 rounded-full bg-current" />
                       {t("game_runs")}

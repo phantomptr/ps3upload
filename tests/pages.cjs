@@ -72,6 +72,45 @@ async function open(browser, name, screen, says = {}, at = {}) {
 const see = async (locator) => locator.first().waitFor({ timeout: 4000 }).then(() => true, () => false);
 
 const TESTS = {
+  async "plugins: what was started last, one used before, a new one"(b, n) {
+    const mine = { name: "mine.sprx", path: "/home/me/mine.sprx" };
+    let known = { last: null, used: [mine] };
+    let refuse = false;
+    const { page, is, asked, button, dialog, errors } = await open(b, n, "payloads", {
+      run: ({ method, path }) => {
+        if (method === "GET") return known;
+        if (refuse) return ((known = { ...known, last: null }), NO("The PS3 did not start it (0x80010004)", 502));
+        known = { ...known, last: path ? { name: path.split("/").pop(), path, at: 1798680000000 } : null };
+        return {};
+      },
+      inbox: { name: "dropped.sprx", dir: false, size: 1, path: "/inbox/dropped.sprx" },
+      local: folder("/home/me", { ...file("new.sprx"), path: "/home/me/new.sprx" }, { ...file("other.txt"), path: "/home/me/other.txt" }),
+    });
+    is("nothing was started", await see(page.getByText("No plugin was started from here.")), true);
+    is("nothing to stop", await button("Stop").count(), 0);
+    await button("Run: mine.sprx").click();
+    is("it says what runs", await see(page.getByText("mine.sprx runs on the PS3.")), true);
+    is("since when", await see(page.getByText(/^Started .*It runs until the PS3 restarts/)), true);
+    await button("Stop").click();
+    is("stopped", await see(page.getByText("No plugin was started from here.")), true);
+    await button("Choose a file…").click();
+    is("only plugins", await dialog.getByText("other.txt").count(), 0);
+    await dialog.getByLabel("new.sprx").check();
+    refuse = true;
+    await dialog.getByRole("button", { name: "Run", exact: true }).click();
+    is("why it failed is in the window", await see(dialog.getByText(/0x80010004/)), true);
+    refuse = false;
+    await dialog.getByRole("button", { name: "Run", exact: true }).click();
+    is("the window closes", await dialog.waitFor({ state: "detached" }).then(() => true, () => false), true);
+    is("what was asked for", asked.map(([, path]) => path), [mine.path, null, "/home/me/new.sprx", "/home/me/new.sprx"]);
+    await page.evaluate(() => {
+      const files = new DataTransfer();
+      files.items.add(new File(["x"], "dropped.sprx"));
+      window.dispatchEvent(new DragEvent("drop", { dataTransfer: files, cancelable: true }));
+    });
+    is("a dropped one is asked about first", await see(dialog.getByText("Run dropped.sprx on the PS3?")), true);
+    is("no errors", errors, []);
+  },
   async "a background that cannot be shown"(b, n) {
     const game = { path: "/dev_hdd0/game/BLES00001", id: "BLES00001", title: "My Game", version: "01.00", kind: "game", modified: "2026-12-01 10:00" };
     const data = { ...game, path: "/dev_hdd0/game/BLES00001DATA", id: "BLES00001DATA", title: "My Data", kind: "data" };
@@ -112,7 +151,11 @@ const TESTS = {
       games: [data], discs: [disc], game: { ...data, needs: null, category: "GD", content_id: null, starts: false, background: false }, picture: () => NO("none", 404),
       disc: ({ method }) => (method === "GET" ? { system: "ps3", id: "BLES00001", title: "My Disc", version: "01.00", encrypted: false } : {}),
     });
-    await page.getByRole("button", { name: /^My Update/ }).first().click();
+    await page.getByRole("button", { name: "My Disc", exact: true }).waitFor();
+    const update = page.getByRole("button", { name: /^My Update/ });
+    is("All shows the playable disc without a second card for its update", await update.count(), 0);
+    await page.getByRole("button", { name: /^Updates and data/ }).click();
+    await update.first().click();
     await button("Start").click();
     await wait(300);
     is("the disc is asked for", asked.filter(([what]) => what === "start").map(([, path]) => path), [disc.path]);
