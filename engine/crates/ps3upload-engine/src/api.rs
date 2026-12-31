@@ -1339,6 +1339,9 @@ async fn disc_load(
     .await
 }
 
+const SENDING: &str =
+    "PS3Upload is still sending or installing on this PS3. Wait until that is done";
+
 /// Starts a game or a disc image; without a path the disc that is in the drive.
 async fn game_start(
     State(app): State<App>,
@@ -1346,14 +1349,17 @@ async fn game_start(
     Json(input): Json<MaybePath>,
 ) -> Api<Value> {
     let path = input.path.map(|p| paths::clean(&p)).transpose()?;
-    if app.queue.works_on(&id, path.as_deref().unwrap_or("/dev_bdvd")) {
-        return Err(bad(
-            "PS3Upload is still sending or installing on this PS3. Wait until that is done",
-        ));
+    let on = path.clone().unwrap_or_else(|| "/dev_bdvd".into());
+    if app.queue.works_on(&id, &on) {
+        return Err(bad(SENDING));
     }
     to_its_end(async move {
         let _busy = games::Busy::enter(&id).await.map_err(bad)?;
         play::is_open(&id).await.map_err(bad)?;
+        // Both may have waited a while, and a transfer may have begun meanwhile.
+        if app.queue.works_on(&id, &on) {
+            return Err(bad(SENDING));
+        }
         let mut ftp = player(&app, &id).await?;
         log::note("Starting a game");
         games::start(&mut ftp, path.as_deref()).await.map_err(bad)?;
