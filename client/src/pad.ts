@@ -71,6 +71,12 @@ export function merge(pads: readonly Pad[]): Pad {
   return all;
 }
 
+/** The other way round: what a phone sends (engine: phone.rs). */
+export function padFrom(state: Uint8Array): Pad {
+  const held = new Set(BUTTONS.filter((b) => isPressed(state, b)));
+  return { held, sticks: [3, 4, 5, 6].map((i) => Math.max(-1, Math.min(1, (state[i]! - 128) / 127))) as Sticks };
+}
+
 export function padState({ held, sticks }: Pad): Uint8Array<ArrayBuffer> {
   const s = new Uint8Array(7);
   for (const b of held) {

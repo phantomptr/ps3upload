@@ -45,6 +45,9 @@ and updating the app from inside itself on Windows and Linux. Please report what
   you used before again. Plugins is under Diagnostics.
 - Keep PS3Upload running in the menu bar (Mac) or the system tray (Windows, Linux) when its window is closed: turn it on in
   Settings. Transfers go on. Tried on a Mac, not on Windows or Linux.
+- Your phone as the controller: scan a code, allow the phone, and play on the computer's screen. Nothing to install.
+- Controls of its own for each game, macros (one key presses several buttons in order), steps that show how to set up Play, and a
+  picture that floats over other windows where the browser can do that.
 - Beside the picture in Play: what runs and how warm it gets, close the game, start another one, choose the cooling, and save
   pictures and clips, also on a phone. Instant replay keeps the last half minute at hand. After Play ended, one press tries again.
 - Remote Play plays the sound of games that were not made for it, and their smaller picture.

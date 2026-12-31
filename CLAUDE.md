@@ -39,6 +39,7 @@ want PS3Upload to rely on them.
   matters); `--care`: the fan and the clock only. `tests/pretend_first_test.py` rehearses it on this computer, 1 minute: run it after changing the script.
 - `tests/pages.cjs` (slow, refused and missing answers on every screen), `tests/stage.cjs` (the picture, its settings, the small window,
   clips) and `tests/controls.cjs`: the real page in Chrome, the first two also in Safari's engine; 15 s each. Run them after changing the page.
+- A phone as the controller: `phone.rs` (a second server, only while somebody wants it, with the pad's page and nothing else), `PadApp.tsx`, `play/phones.ts`; `tests/phone.cjs`.
 - `tests/layout.py`: every screen in 5 sizes and 5 languages, tells what is cut off. Run it after changing a screen's layout; 1 minute.
 - Pages tell what happened through `client/src/notices.ts` (messages and the bell). Dropped files: `drop.tsx`; the desktop
   shell hands it their paths.

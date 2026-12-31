@@ -2,13 +2,14 @@
  *  as the one state that the engine sends to the PS3. */
 import { type Button, isButton, merge, noPad, type Pad, padState, REST, type Sticks } from "../pad";
 import { Controllers, devices } from "./controllers";
+import { Macros } from "./macros";
 import { Mouse } from "./mouse";
 import type { Device } from "./profiles";
 import { type Controls, controls, type Keys, USUAL_KEYS } from "./settings";
 import { Turbo } from "./turbo";
 
 /** What is read of a key. */
-export type KeyPress = Pick<KeyboardEvent, "type" | "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey" | "preventDefault">;
+export type KeyPress = Pick<KeyboardEvent, "type" | "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey" | "preventDefault"> & { repeat?: boolean };
 
 /** A press of PS that is shorter gets this long: it opens a menu on the PS3, and must not be missed. */
 export const PS_LASTS_MS = 100;
@@ -73,6 +74,8 @@ interface World {
 export class Input {
   /** What fingers do on the on-screen controller: change it, then call `look`. */
   readonly touch = noPad();
+  /** What phones press that are controllers, by their number. */
+  readonly phones = new Map<number, Pad>();
   /** Reads the controllers alone, also for the settings. */
   readonly controllers = new Controllers();
   /** The browser did not let the mouse be caught. */
@@ -81,6 +84,7 @@ export class Input {
   private readonly page = new Set<Button>();
   private readonly mouse = new Mouse();
   private readonly turbo = new Turbo();
+  private readonly macros = new Macros();
   private psSince: number | null = null;
   private last: Uint8Array = REST;
   /** Where the picture and its buttons are. */
@@ -97,6 +101,7 @@ export class Input {
     this.page.clear();
     this.mouse.stop();
     this.turbo.stop();
+    this.macros.stop();
     this.psSince = null;
     Object.assign(this.touch, noPad());
   }
@@ -108,11 +113,14 @@ export class Input {
       return padState(noPad());
     }
     const c = this.world.controls();
+    const step = this.macros.held(now);
     const all = merge([
       this.controllers.read(this.world.devices(), c, now),
       padFromKeys(this.keys, c.keys ?? USUAL_KEYS),
       this.touch,
+      ...this.phones.values(),
       { ...noPad(), held: this.page },
+      { ...noPad(), held: new Set(step ? [step] : []) },
       this.mouse.read(c.mouse, now),
     ]);
     if (all.held.has("ps")) this.psSince ??= now;
@@ -153,10 +161,13 @@ export class Input {
       this.look();
       return false;
     }
-    const mine = !busy && !this.atButtons && (this.world.controls().keys ?? USUAL_KEYS)[e.code] !== undefined && !e.metaKey && !e.ctrlKey && !e.altKey;
+    const macro = this.world.controls().macros.find((m) => m.code === e.code);
+    const mine = !busy && !this.atButtons && (!!macro || (this.world.controls().keys ?? USUAL_KEYS)[e.code] !== undefined) && !e.metaKey && !e.ctrlKey && !e.altKey;
     if (mine) {
       e.preventDefault();
-      if (down) this.keys.add(e.code);
+      if (macro) {
+        if (down && !e.repeat) this.macros.start(macro, this.world.now());
+      } else if (down) this.keys.add(e.code);
     }
     this.look();
     return mine;

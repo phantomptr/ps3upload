@@ -1,6 +1,7 @@
 /** How somebody wants to play on this device: one entry in the browser's storage, checked field by field when read. */
 import { useSyncExternalStore } from "react";
 import { type Button, BUTTONS, isButton } from "../pad";
+import { MACRO, type Macro } from "./macros";
 import type { Axis, Profile, Source } from "./profiles";
 
 /** What a key does: a button, or pushing a stick ("lx-": the left one to the left, "ry+": the right one down). */
@@ -73,7 +74,14 @@ export interface Controls {
     places: Record<Way, Places>;
   };
   mouse: { on: boolean; speed: number; invert: boolean; left: Button | null; right: Button | null };
+  macros: readonly Macro[];
+  /** What is other in one game, by its ID. */
+  games: Readonly<Record<string, GameControls>>;
 }
+/** What can be chosen for one game alone. Controllers and the on-screen one are the same everywhere. */
+const OWN = ["keys", "buttons", "combo", "turbo", "rate", "mouse", "macros"] as const;
+export type GameControls = Pick<Controls, (typeof OWN)[number]>;
+const ownOf = (c: Controls) => Object.fromEntries(OWN.map((k) => [k, c[k]])) as unknown as GameControls;
 
 type Loose = Record<string, unknown>;
 const object = (v: unknown): Loose => (v && typeof v === "object" && !Array.isArray(v) ? (v as Loose) : {});
@@ -132,6 +140,17 @@ const readPlaces = (v: unknown): Places =>
       : undefined,
   );
 
+function readMacros(v: unknown): Macro[] {
+  const found = new Map<string, Macro>();
+  for (const one of Array.isArray(v) ? v : []) {
+    const { code, steps, ms } = object(one);
+    if (typeof code !== "string" || !code || found.has(code) || found.size >= MACRO.all || !Array.isArray(steps)) continue;
+    const good = steps.filter(isButton).slice(0, MACRO.steps);
+    if (good.length) found.set(code, { code, steps: good, ms: Math.round(number(ms, MACRO.usual, MACRO.least, MACRO.most)) });
+  }
+  return [...found.values()];
+}
+
 export function readControls(v: unknown): Controls {
   const all = object(v);
   const [screen, mouse] = [object(all.screen), object(all.mouse)];
@@ -160,6 +179,9 @@ export function readControls(v: unknown): Controls {
       left: what(mouse.left, "r1"),
       right: what(mouse.right, "l1"),
     },
+    macros: readMacros(all.macros),
+    // Without games of their own: one step down is enough.
+    games: entries(all.games, (own, id) => (/^[A-Z0-9]{4,12}$/.test(id) ? ownOf(readControls({ ...object(own), games: null })) : undefined)),
   };
 }
 
@@ -176,10 +198,45 @@ function load(): Controls {
   }
 }
 
-export const controls = (): Controls => (now ??= load());
+const all = (): Controls => (now ??= load());
+/** What runs on the PS3 that is played. */
+let game: { id: string; title: string } | null = null;
+let shown: Controls | null = null;
+
+/** What holds now: in a game with controls of its own, those. */
+export function controls(): Controls {
+  if (shown) return shown;
+  const base = all();
+  const own = game && base.games[game.id];
+  return (shown = own ? { ...base, ...own } : base);
+}
+export const currentGame = () => game;
+
+export function setGame(next: { id: string; title: string } | null) {
+  if (next?.id === game?.id && next?.title === game?.title) return;
+  game = next && /^[A-Z0-9]{4,12}$/.test(next.id) ? next : null;
+  shown = null;
+  for (const tell of listeners) tell();
+}
+/** Whether this game has controls of its own. They begin as those of all games. */
+export function ownControls(on: boolean) {
+  if (!game) return;
+  const { [game.id]: _, ...others } = all().games;
+  store({ ...all(), games: on ? { ...others, [game.id]: ownOf(all()) } : others });
+}
 
 export function setControls(change: Partial<Controls>) {
-  now = { ...controls(), ...change };
+  const base = all();
+  const own = game && base.games[game.id];
+  if (!own) return store({ ...base, ...change });
+  const mine = Object.fromEntries(Object.entries(change).filter(([k]) => (OWN as readonly string[]).includes(k)));
+  const rest = Object.fromEntries(Object.entries(change).filter(([k]) => !(OWN as readonly string[]).includes(k)));
+  store({ ...base, ...rest, games: { ...base.games, [game!.id]: { ...own, ...mine } } });
+}
+
+function store(next: Controls) {
+  now = next;
+  shown = null;
   try {
     localStorage.setItem(KEY, JSON.stringify(now));
   } catch {
@@ -199,6 +256,7 @@ function listen(tell: () => void) {
   const elsewhere = (e: StorageEvent) => {
     if (e.key !== KEY && e.key !== null) return;
     now = null;
+    shown = null;
     tell();
   };
   listeners.add(tell);
@@ -210,3 +268,4 @@ function listen(tell: () => void) {
 }
 
 export const useControls = (): Controls => useSyncExternalStore(listen, controls);
+export const useCurrentGame = () => useSyncExternalStore(listen, currentGame);

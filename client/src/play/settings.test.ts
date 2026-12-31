@@ -35,6 +35,8 @@ test("a damaged part is left out, the rest is kept", () => {
     rate: 10,
     screen: { show: "auto", size: "l", opacity: 0.25, buzz: false, float: true, places: { upright: { dpad: [0.1, 1] }, sideways: {} } },
     mouse: { on: true, speed: 1, invert: true, left: null, right: "l1" },
+    macros: [],
+    games: {},
   });
   // What was read is kept as it is.
   expect(readControls(JSON.parse(JSON.stringify(read)))).toEqual(read);
@@ -71,4 +73,25 @@ test("kept in one place, and a browser that keeps nothing still plays", async ()
   vi.stubGlobal("localStorage", { getItem: () => { throw new Error("no"); }, setItem: () => { throw new Error("full"); } });
   mod.setControls({ rate: 5 });
   expect(mod.controls().rate).toBe(5);
+});
+
+test("a game can have controls of its own", async () => {
+  const { controls, setControls, setGame, ownControls } = await import("./settings");
+  setControls({ rate: 5, turbo: ["cross"] });
+  setGame({ id: "BLES01976", title: "Minecraft" });
+  setControls({ rate: 6 }); // not of its own yet: for all
+  ownControls(true);
+  setControls({ rate: 9, screen: { ...controls().screen, size: "l" } });
+  expect([controls().rate, controls().screen.size]).toEqual([9, "l"]);
+  setGame(null);
+  // The on-screen controller is the same everywhere.
+  expect([controls().rate, controls().turbo, controls().screen.size]).toEqual([6, ["cross"], "l"]);
+  setGame({ id: "BLES01976", title: "Minecraft" });
+  expect(controls().rate).toBe(9);
+  expect(readControls(JSON.parse(JSON.stringify(controls()))).games["BLES01976"]?.rate).toBe(9);
+  ownControls(false);
+  expect(controls().rate).toBe(6);
+  setGame({ id: "../x", title: "" });
+  ownControls(true);
+  expect(controls().games).toEqual({});
 });

@@ -8,8 +8,8 @@ applyTextSize();
 
 // The words come first: the screens read them while they are made.
 void loadLanguage()
-  .then(() => import("./App"))
-  .then(({ App }) =>
+  .then(async () => (location.pathname === "/pad" ? (await import("./PadApp")).PadApp : (await import("./App")).App))
+  .then((App) =>
     createRoot(document.getElementById("root")!).render(
       <StrictMode>
         <App />

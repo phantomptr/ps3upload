@@ -33,6 +33,7 @@ use crate::jobs::{
 };
 use crate::off::Off;
 use crate::pace::{self, Pace};
+use crate::phone::{Invitation, Phones};
 use crate::play;
 use crate::played::{Book, Played};
 use crate::plugins::Plugins;
@@ -63,6 +64,7 @@ pub struct More {
     pub off: Arc<Off>,
     pub played: Arc<Book>,
     pub alerts: Arc<Alerts>,
+    pub phones: Arc<Phones>,
 }
 
 pub struct ApiError(StatusCode, String);
@@ -202,6 +204,8 @@ pub fn router(
         .route("/update/newest", get(update_newest))
         .route("/captures", post(capture))
         .route("/transfers", get(transfers).post(transfer_add))
+        .route("/consoles/{id}/phone", post(phone_invite).delete(phone_close))
+        .route("/phones", get(phone_host))
         .route("/alerts", get(alerts_get).post(alerts_choose))
         .route("/alerts/channels", post(alerts_add))
         .route("/alerts/channels/{id}", post(alerts_test).delete(alerts_remove))
@@ -287,7 +291,7 @@ async fn guard(State(access): State<Arc<Access>>, request: Request, next: Next) 
 #[allow_missing = true]
 struct Page;
 
-async fn page(uri: Uri) -> Response {
+pub async fn page(uri: Uri) -> Response {
     let name = uri.path().trim_start_matches('/');
     let name = if Page::get(name).is_some() { name } else { "index.html" };
     let Some(file) = Page::get(name) else {
@@ -2023,6 +2027,22 @@ async fn transfer_add(State(app): State<App>, Json(input): Json<TransferInput>) 
         }
     };
     Ok(Json(app.queue.add(kind, console, source, dest, options)))
+}
+
+/// Opens the door for phones as controllers.
+async fn phone_invite(State(app): State<App>, Path(id): Path<String>) -> Api<Invitation> {
+    let c = console(&app, &id)?;
+    app.more.phones.invite(&c.host).await.map(Json).map_err(bad)
+}
+
+async fn phone_close(State(app): State<App>) -> Json<Value> {
+    app.more.phones.close().await;
+    Json(json!({}))
+}
+
+async fn phone_host(State(app): State<App>, socket: WebSocketUpgrade) -> Response {
+    let phones = app.more.phones.clone();
+    socket.max_message_size(512).on_upgrade(move |page| async move { phones.host(page).await })
 }
 
 async fn alerts_get(State(app): State<App>) -> Json<alerts::View> {

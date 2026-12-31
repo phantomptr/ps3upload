@@ -39,7 +39,7 @@ export function KeyList() {
 }
 
 /** Waits for the next key. */
-function useNextKey(on: boolean, take: (code: string | null) => void) {
+export function useNextKey(on: boolean, take: (code: string | null) => void) {
   useEffect(() => {
     if (!on) return;
     const down = (e: KeyboardEvent) => {

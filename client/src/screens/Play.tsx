@@ -6,9 +6,12 @@ import { REST } from "../pad";
 import { ControlsSettings } from "../play/ControlsSettings";
 import { input } from "../play/input";
 import { KeyList } from "../play/KeySettings";
+import { PhoneCard } from "../play/PhoneCard";
 import { PadNote } from "../play/PadNote";
 import { GamePanel } from "../play/GamePanel";
 import { forget, lastWant, playing, send, start, stateText, useSession, type Want } from "../play/session";
+import { setGame } from "../play/settings";
+import { SetUp } from "../play/SetUp";
 import { Stage } from "../play/Stage";
 import { usePads } from "../play/usePads";
 import type { Starter } from "../starter";
@@ -30,6 +33,8 @@ export function Play({ console, live, starter }: { console: Console; live: Live;
   const stage = useRef<HTMLDivElement>(null);
   const [sent, setSent] = useState<Uint8Array>(REST);
   const note = ended ?? on?.note ?? null;
+  const running = live.status?.running;
+  useEffect(() => setGame(running?.state === "game" && running.id ? { id: running.id, title: running.title ?? running.id } : null), [running?.state, running?.id, running?.title]);
   useEffect(() => forget, []);
 
   const refreshPairing = useCallback(async () => {
@@ -75,6 +80,7 @@ export function Play({ console, live, starter }: { console: Console; live: Live;
       <div className="flex flex-col gap-5">
         {note && <Notice action={ended && !on ? <Button onClick={() => start(console, lastWant())}>{t("retry")}</Button> : undefined}>{note}</Notice>}
 
+        {state === "off" && <SetUp live={live} pairing={pairing} onPair={() => setPairOpen(true)} />}
         <Stage box={stage} mine={mine} pad={fingers && on ? pad : null} controls={<ControlsSettings />} game={(capture) => <GamePanel console={console} live={live} starter={starter} capture={capture} />}>
           {!on ? (
             <div className="flex flex-col gap-4 p-5">
@@ -167,6 +173,7 @@ export function Play({ console, live, starter }: { console: Console; live: Live;
                 )}
               </Card>
             )}
+            <PhoneCard console={console} />
             {state === "off" && <Card icon={Info} title={t("play_ways")}>
               <div className="space-y-2 text-xs leading-relaxed text-(--muted)">
                 <p>{t("play_picture_hint")}</p>

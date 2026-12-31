@@ -59,7 +59,7 @@ AFTER = {
     "installs": [("tests", "python3 ps3/test/test_helper.py Installs")],
     "layout": [("German, Russian, Arabic", "python3 tests/layout.py de,ru,ar")],
     "layout 2": [("French, Japanese", "python3 tests/layout.py fr,ja")],
-    "browser": [("pages", "node tests/pages.cjs"), ("controls", "node tests/controls.cjs"), ("the picture", "node tests/stage.cjs")],
+    "browser": [("pages", "node tests/pages.cjs"), ("controls", "node tests/controls.cjs"), ("the picture", "node tests/stage.cjs"), ("a phone as controller", "node tests/phone.cjs")],
 }
 # These measure how fast something is: nothing beside them.
 ALONE = {"play": [("tests", "python3 ps3/test/test_play.py"), ("pretend", "python3 tests/pretend_play.py")]}

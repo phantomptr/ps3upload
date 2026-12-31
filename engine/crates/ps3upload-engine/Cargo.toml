@@ -13,6 +13,7 @@ fs4.workspace = true
 getrandom.workspace = true
 minisign-verify.workspace = true
 ps3upload-core.workspace = true
+qrcodegen.workspace = true
 ring.workspace = true
 rust-embed.workspace = true
 serde.workspace = true

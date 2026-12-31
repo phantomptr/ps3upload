@@ -451,9 +451,18 @@ export interface Alerts {
   events: { done: boolean; failed: boolean; hot: boolean };
 }
 
+/** Where phones go to be a controller (engine: phone.rs), also as a QR code: `path` in a square of `size`. */
+export interface Invitation {
+  url: string;
+  path: string;
+  size: number;
+}
+
 export const api = {
   window: () => call<WindowView>("GET", "/window"),
   windowChoose: (choice: WindowChoice) => call<WindowView>("POST", "/window", choice),
+  invitePhone: (id: string) => call<Invitation>("POST", `${at(id)}/phone`),
+  phonesUrl: () => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/phones`,
   alerts: () => call<Alerts>("GET", "/alerts"),
   chooseAlerts: (events: Alerts["events"]) => call<Alerts>("POST", "/alerts", events),
   addAlert: (service: AlertService, secret: string, chat: string) => call<Alerts>("POST", "/alerts/channels", { service, secret, chat }),

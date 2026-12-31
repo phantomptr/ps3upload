@@ -1,4 +1,4 @@
-import { Camera, Circle, Gamepad2, Gauge, History, Maximize, Minimize, SlidersHorizontal, Square, Volume2, VolumeX } from "lucide-react";
+import { Camera, Circle, Gamepad2, Gauge, History, Maximize, Minimize, PictureInPicture2, SlidersHorizontal, Square, Volume2, VolumeX } from "lucide-react";
 import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { api, errorText } from "../api";
 import { type Pad, TouchController, useUpright } from "../Controller";
@@ -12,11 +12,13 @@ import { Drawer, type Missing, type Tab } from "./Drawer";
 import type { Capture } from "./GamePanel";
 import { input } from "./input";
 import { PsButton } from "./PsButton";
+import { sawPicture } from "./SetUp";
 import { currentPlayer, showIn, stop, useSession } from "./session";
 import { savedSound, saveSound } from "./sound";
 
 const NUMBERS = "ps3upload.numbers";
 const REPLAYS = "ps3upload.replay";
+const canFloat = !!document.pictureInPictureEnabled && "requestPictureInPicture" in HTMLVideoElement.prototype;
 /** Held for so long, Esc leaves the full screen; shorter it is the PS3's. */
 const LEAVE = 700;
 
@@ -103,7 +105,34 @@ export function Stage({
   }, [player, look]);
   useEffect(() => {
     if (!playing) setOpen(false);
+    else if (on?.want === "remote") sawPicture();
   }, [playing]);
+
+  // Floats over other programs, where the browser can do that.
+  const [floats, setFloats] = useState<HTMLVideoElement | null>(null);
+  const float = async () => {
+    if (floats) return void document.exitPictureInPicture?.().catch(() => undefined);
+    if (!player) return;
+    const video = document.createElement("video");
+    [video.muted, video.playsInline, video.srcObject] = [true, true, player.canvas.captureStream()];
+    const end = () => {
+      (video.srcObject as MediaStream | null)?.getTracks().forEach((track) => track.stop());
+      video.srcObject = null;
+      setFloats(null);
+    };
+    video.addEventListener("leavepictureinpicture", end, { once: true });
+    try {
+      await video.play();
+      await video.requestPictureInPicture();
+      setFloats(video);
+    } catch {
+      end();
+      notify({ tone: "bad", title: t("float_failed") });
+    }
+  };
+  useEffect(() => {
+    if (floats && !playing) void document.exitPictureInPicture?.().catch(() => undefined);
+  }, [floats, playing]);
 
   // The browser lets the sound out only after a press.
   useEffect(() => {
@@ -383,6 +412,11 @@ export function Stage({
               <button type="button" tabIndex={-1} className={`${round} max-md:hidden`} aria-label={t("play_numbers")} aria-pressed={numbers} title={t("play_numbers")} onClick={() => showNumbers(!numbers)}>
                 <Gauge size={18} />
               </button>
+              {canFloat && (
+                <button type="button" tabIndex={-1} className={`${round} max-md:hidden`} aria-label={t("float")} aria-pressed={!!floats} title={t("float")} onClick={() => void float()}>
+                  <PictureInPicture2 size={18} />
+                </button>
+              )}
               {game && (
                 <button type="button" tabIndex={-1} className={round} aria-label={t("play_tab_game")} aria-expanded={open && tab === "game"} title={t("play_tab_game")} onClick={() => openOn("game")}>
                   <Gamepad2 size={18} />

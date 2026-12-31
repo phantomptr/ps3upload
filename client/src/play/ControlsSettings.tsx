@@ -1,14 +1,15 @@
-import { Gamepad2, Keyboard, Mouse, Smartphone, Zap } from "lucide-react";
+import { Gamepad2, Keyboard, ListOrdered, Mouse, Smartphone, Zap } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { type Button, BUTTONS } from "../pad";
 import { t } from "../strings";
 import { input, pauseInput } from "./input";
 import { KeySettings } from "./KeySettings";
+import { MacroSettings } from "./MacroSettings";
 import { MoveButtons } from "./MoveButtons";
 import { buttonSign } from "./names";
 import { PadSettings } from "./PadSettings";
 import { Choice, LIST, Pick, Press, Section, Slider, SOFT, Switch } from "./parts";
-import { type Controls, FAINTEST, setControls, SHOWS, SIZES, TURBO, useControls } from "./settings";
+import { type Controls, FAINTEST, ownControls, setControls, SHOWS, SIZES, TURBO, useControls, useCurrentGame } from "./settings";
 
 const NOTHING = "nothing";
 /** Every button, or nothing, for a list to choose from. */
@@ -144,8 +145,15 @@ export function ControlsSettings() {
     pauseInput(id, true);
     return () => pauseInput(id, false);
   }, [id]);
+  const game = useCurrentGame();
+  const { games } = useControls();
   return (
     <div className="@container min-w-0 text-sm">
+      {game && (
+        <div className="pb-3">
+          <Switch label={t("ctl_own", { game: game.title })} hint={t("ctl_own_hint")} checked={game.id in games} onChange={ownControls} />
+        </div>
+      )}
       <Section icon={Gamepad2} title={t("ctl_pads")}>
         <PadSettings />
       </Section>
@@ -154,6 +162,9 @@ export function ControlsSettings() {
       </Section>
       <Section icon={Keyboard} title={t("play_keys")}>
         <KeySettings />
+      </Section>
+      <Section icon={ListOrdered} title={t("macro_title")}>
+        <MacroSettings />
       </Section>
       <Section icon={Smartphone} title={t("ctl_screen")}>
         <ScreenSettings />

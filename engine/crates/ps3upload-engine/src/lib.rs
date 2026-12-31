@@ -23,6 +23,7 @@ pub mod mcp;
 pub mod newest;
 pub mod off;
 pub mod pace;
+pub mod phone;
 pub mod play;
 pub mod played;
 pub mod plugins;
@@ -66,7 +67,14 @@ pub async fn serve(
         queue,
         autosave,
         care,
-        api::More { plugins: plugins::Plugins::open(state), pace, off, played, alerts },
+        api::More {
+            plugins: plugins::Plugins::open(state),
+            pace,
+            off,
+            played,
+            alerts,
+            phones: Default::default(),
+        },
         access,
         mcp::Mcp::open(state),
     );

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { type Button, BUTTONS, dpadAt, isDoubleTap, isPressed, merge, noPad, padState, REST, type Sticks, stickAt } from "./pad";
+import { type Button, BUTTONS, dpadAt, isDoubleTap, isPressed, merge, noPad, type Pad, padFrom, padState, REST, stickAt, type Sticks } from "./pad";
 
 const pad = (held: Button[], sticks: Sticks = [0, 0, 0, 0]) => ({ held: new Set(held), sticks });
 
@@ -40,4 +40,12 @@ test("L3 and R3 are a quick tap and a touch", () => {
   expect(isDoubleTap(1000, 1100, 1500)).toBe(false); // too late
   expect(isDoubleTap(1000, -1, 1100)).toBe(false); // not let go yet
   expect(isDoubleTap(0, -1, 100)).toBe(false); // never touched
+});
+
+test("what a phone sends is read as it was pressed", () => {
+  const pad: Pad = { held: new Set(["cross", "ps", "left"] as const), sticks: [-1, 1, 0, 0.5] };
+  const got = padFrom(padState(pad));
+  expect([...got.held].sort()).toEqual(["cross", "left", "ps"]);
+  got.sticks.forEach((v, i) => expect(Math.abs(v - pad.sticks[i]!)).toBeLessThan(0.01));
+  expect(padFrom(REST)).toEqual(noPad());
 });

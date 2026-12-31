@@ -313,6 +313,9 @@ pub const ROUTES: &[Route] = &[
     route("GET", "/transfers", Reads, "All transfers.", TRANSFER),
     route("POST", "/transfers", Loses, "Starts a transfer. Files with the same names on the PS3 are replaced unless `options` says otherwise.", TRANSFER)
         .takes(&[need("kind", One(&["upload", "download", "copy"]), "upload: to the PS3. download: from it. copy: on the PS3 itself"), need("console", Text, "The PS3's id"), need("source", Text, "The full path of the file or folder"), need("into", Text, "The folder it goes into"), may("options", Object, OPTIONS)]),
+    route("POST", "/consoles/{id}/phone", Changes, "Lets phones in this network be controllers for what plays here: the address for them, and as a QR code.", "url, path, size").closed(OWNER),
+    route("DELETE", "/consoles/{id}/phone", Changes, "Ends that.", NONE).closed(OWNER),
+    route("GET", "/phones", Changes, "What those phones press. A WebSocket.", "Phones and states, as long as it is open").closed("This is a WebSocket for the app's Play screen"),
     route("GET", "/alerts", Reads, "Which services PS3Upload writes to when something is done or goes wrong, and about what.", "channels (id, service, at), events (done, failed, hot)").closed(OWNER),
     route("POST", "/alerts", Changes, "Chooses about what.", "channels, events")
         .takes(&[may("done", Flag, "All transfers are over"), may("failed", Flag, "One stopped"), may("hot", Flag, "A PS3 is too warm")]).closed(OWNER),
