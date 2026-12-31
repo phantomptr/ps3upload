@@ -5,7 +5,8 @@ name: publish
 #
 #   - by hand, a dry run: builds everything, publishes nothing (the files are on the run's page for a week)
 #       gh workflow run publish.yml
-#   - a tag vX.Y.Z (RELEASING.md): the same, then a GitHub pre-release with the notes of CHANGELOG.md
+#   - a tag vX.Y.Z (RELEASING.md): the same, then a GitHub release with the notes of CHANGELOG.md, the
+#     latest at once: whatever can say no comes before it
 #
 # The phone apps are no gates: when one fails, the release goes out without it. Without the ANDROID_KEYSTORE_*
 # secrets a dry run signs the Android app with a throwaway key and a release has none. Without the MACOS_SIGNING_*
@@ -352,8 +353,10 @@ jobs:
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
         with:
           subject-path: release/*
-      - name: The pre-release
+      # Apps ask the latest release for it. Only the first release can lack it, when its iPhone app failed: start that job again.
+      - run: test -s release/altstore.json || { echo "::error::no altstore.json. Nothing was released."; exit 1; }
+      - name: The release, the latest at once
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" --verify-tag --prerelease --title "PS3Upload ${TAG#v}" --notes-file notes.md release/*
+        run: gh release create "$TAG" --verify-tag --latest --title "PS3Upload ${TAG#v}" --notes-file notes.md release/*

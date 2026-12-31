@@ -4,8 +4,9 @@
 
 1. **Dry run.** `gh workflow run publish.yml` builds every file, starts each desktop app once and packs the release (`release`
    on the run's page) without publishing anything.
-2. **Try it on a PS3** with those files. Say in the notes what was not tested.
-3. **Start it.** The notes stand under `## Unreleased` in `CHANGELOG.md`, on main:
+2. **Try it on a PS3** with those files. Say in the notes what was not tested. This is the last look: there are no pre-releases
+   (owner, 2026-12-31), and step 3 goes to everybody.
+3. **Start it,** with the owner's yes. The notes stand under `## Unreleased` in `CHANGELOG.md`, on main:
 
    ```bash
    gh workflow run release-tag.yml -f version=X.Y.Z
@@ -13,11 +14,9 @@
 
    It stops when the version is not new, the notes are missing or `ci` has not passed. Then it writes the version,
    tags that commit and starts `publish.yml` and `docker-engine.yml`. A pushed tag cannot be moved or deleted. The
-   result is a **pre-release** with all files, `SHA256SUMS`, the iPhone source and a signed record of the build, and
-   the image `:X.Y.Z`.
-4. **Check it:** `scripts/release/verify-release.sh vX.Y.Z`
-5. **Promote** after a last look and the owner's yes: `scripts/release/verify-release.sh vX.Y.Z --promote`. That also
-   moves the image's `:latest`. The app tells people about promoted releases only.
+   result is the **latest release** with all files, `SHA256SUMS`, the iPhone source and a signed record of the build, and
+   the image as `:X.Y.Z` and `:latest`. Installed apps offer it from then on.
+4. **Check it** right after: `scripts/release/verify-release.sh vX.Y.Z`. A fault found now means a new version.
 
 The programs for the PS3 have versions of their own (`VERSION` in each `ps3/*/source/main.c`).
 
@@ -29,12 +28,12 @@ run `python3 scripts/update-version.py`, rename `## Unreleased` in `CHANGELOG.md
 
 ## How installed apps update
 
-Help shows a newer promoted release, and **Install version** puts it in the app's place: on a Mac, on Windows when it was
+Help shows a newer release, and **Install version** puts it in the app's place: on a Mac, on Windows when it was
 installed with the setup, and on Linux as an AppImage, `.deb` or `.rpm`. The app reads `latest.json` from the latest
 release and takes a file only when it was signed with our key for exactly that version (`client/src-tauri/src/update.rs`).
 Phones, Docker and copies that run without installing are updated by hand.
 
-**From SourceForge when GitHub cannot be reached.** A job of phantomptr/phantomptr copies every promoted release to
+**From SourceForge when GitHub cannot be reached.** A job of phantomptr/phantomptr copies every release to
 https://sourceforge.net/projects/phantomptr/files/PS3Upload/ within half an hour: all files into a folder of the version, then
 `latest.json.sig` and `latest.json` beside those folders. The app asks there when GitHub gives no list, or when its download
 breaks off or gets less than 20 KB a second (`update.rs`, and `newest.rs` in the engine). It believes that list only with our

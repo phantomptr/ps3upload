@@ -2,8 +2,7 @@ name: docker-engine
 
 # The image for a home server or NAS (engine/Dockerfile).
 #   - a pull request or a push to main that touches it: built and tried (scripts/docker-smoke.sh), nothing pushed
-#   - a tag vX.Y.Z: built and tried on both processors, then pushed as :X.Y.Z
-#   - a release that is not a pre-release (any more): :latest moves to it
+#   - a tag vX.Y.Z: built and tried on both processors, then pushed as :X.Y.Z and, when no newer tag is there, :latest
 
 on:
   push:
@@ -12,8 +11,6 @@ on:
     paths: ["engine/**", "client/**", "ps3/**", ".dockerignore", "scripts/docker-smoke.sh", ".github/workflows/docker-engine.yml"]
   pull_request:
     paths: ["engine/**", "client/**", "ps3/**", ".dockerignore", "scripts/docker-smoke.sh", ".github/workflows/docker-engine.yml"]
-  release:
-    types: [released]
   workflow_dispatch:
 
 permissions:
@@ -29,7 +26,6 @@ env:
 jobs:
   # The SDK runs on this kind of machine only.
   ps3:
-    if: github.event_name != 'release'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -85,7 +81,7 @@ jobs:
 
   join:
     needs: build
-    if: startsWith(github.ref, 'refs/tags/v') && github.event_name != 'release'
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -96,18 +92,8 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
-          docker buildx imagetools create -t "$IMAGE:${TAG#v}" "$IMAGE:${TAG#v}-amd64" "$IMAGE:${TAG#v}-arm64"
-
-  latest:
-    if: github.event_name == 'release'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      packages: write
-    steps:
-      - env:
-          TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name }}
-        run: |
-          docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
-          docker buildx imagetools create -t "$IMAGE:latest" "$IMAGE:${TAG#v}"
+          names=(-t "$IMAGE:${TAG#v}")
+          # Started again for an older version, it must not take :latest back.
+          newest="$(git ls-remote --tags --refs "https://github.com/$GITHUB_REPOSITORY" 'v*' | sed 's|.*refs/tags/v||' | sort -V | tail -1)"
+          if [ "$newest" = "${TAG#v}" ]; then names+=(-t "$IMAGE:latest"); fi
+          docker buildx imagetools create "${names[@]}" "$IMAGE:${TAG#v}-amd64" "$IMAGE:${TAG#v}-arm64"

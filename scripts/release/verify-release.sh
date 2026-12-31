@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
-# Checks a release on GitHub, and makes it the latest one when asked:
-#   scripts/release/verify-release.sh v0.1.0             every file is there, matches SHA256SUMS and was built by GitHub
-#   scripts/release/verify-release.sh v0.1.0 --promote   the same, then no pre-release any more
+# Checks a release on GitHub: it is the latest one, every file is there, matches SHA256SUMS and was built by GitHub.
+#   scripts/release/verify-release.sh v0.1.0
 # The checks download the PS3's package and the lists only; SHA256SUMS has to name the others.
-# Promote after trying the release on a real PS3, and only when the owner says so.
+# Something wrong with it: a new version. There are no pre-releases (owner, 2026-12-31).
 set -euo pipefail
 
-tag="${1:-}" promote="${2:-}"
-if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || [ -n "$promote" ] && [ "$promote" != --promote ]; then
-  echo "usage: $0 vX.Y.Z [--promote]" >&2
+tag="${1:-}"
+if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "usage: $0 vX.Y.Z" >&2
   exit 2
 fi
 repo="${GITHUB_REPOSITORY:-phantomptr/ps3upload}" v="${tag#v}"
@@ -20,6 +19,9 @@ fail() { echo "FAIL  $*"; bad=1; }
 
 json="$(gh release view "$tag" -R "$repo" --json isDraft,isPrerelease,url,assets)"
 [ "$(jq -r .isDraft <<<"$json")" = false ] || fail "it is a draft"
+[ "$(jq -r .isPrerelease <<<"$json")" = false ] || fail "it is a pre-release"
+latest="$(gh release list -R "$repo" --exclude-drafts --json tagName,isLatest --jq '.[] | select(.isLatest) | .tagName')"
+[ "$latest" = "$tag" ] || fail "the latest release is ${latest:-none}"
 names="$(jq -r '.assets[] | select(.size > 0) | .name' <<<"$json")"
 expected="$("$here/expected-assets.sh" "$v")"
 optional="$("$here/expected-assets.sh" --optional "$v")"
@@ -30,7 +32,7 @@ done <<<"$expected"
 while read -r name; do
   if ! grep -qxF -- "$name" <<<"$names"; then
     # The iPhone source is read from the latest release: without the file its readers get an error.
-    if [ "$name" = altstore.json ] && [ -n "$promote" ]; then fail "missing: $name"; else echo "note  no $name"; fi
+    if [ "$name" = altstore.json ]; then fail "missing: $name"; else echo "note  no $name"; fi
   fi
 done <<<"$optional"
 while read -r name; do
@@ -52,13 +54,3 @@ fi
 echo "$tag: $(grep -c . <<<"$names") files, $(jq -r .url <<<"$json")"
 [ "$bad" = 0 ] || exit 1
 echo "complete"
-
-if [ -n "$promote" ]; then
-  latest="$(gh release list -R "$repo" --exclude-pre-releases --exclude-drafts --json tagName,isLatest --jq '.[] | select(.isLatest) | .tagName')"
-  if [ -n "$latest" ] && [ "$(printf '%s\n%s\n' "${latest#v}" "$v" | sort -V | tail -1)" != "$v" ]; then
-    echo "$tag is older than the latest release, $latest: not promoted" >&2
-    exit 1
-  fi
-  gh release edit "$tag" -R "$repo" --prerelease=false --latest
-  echo "$tag is the latest release now"
-fi

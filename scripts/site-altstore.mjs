@@ -2,7 +2,7 @@
 // Writes site/altstore.json: the iPhone source (AltStore, SideStore, Feather) at the website's own
 // address, https://ps3upload.phantomptr.com/altstore.json. Run by .github/workflows/pages.yml.
 //
-// It is a copy of the newest promoted release's altstore.json (scripts/release/gen-altstore-source.py).
+// It is a copy of the newest release's altstore.json (scripts/release/gen-altstore-source.py).
 // When that can't be had, the copy the site serves now is kept: a source that disappears makes
 // Feather drop it with no message. Failing to find either never stops the website's deploy.
 import { writeFileSync } from "node:fs";

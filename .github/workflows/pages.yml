@@ -2,7 +2,7 @@ name: pages
 
 # The website (site/) on GitHub Pages. It reads the releases from GitHub in the visitor's browser, so a new release shows
 # up without this. Each deploy writes the FAQ page, a copy of the releases for when GitHub does not answer, and the
-# source that AltStore and SideStore read. It runs when the site changes, once a day (a release that was promoted
+# source that AltStore and SideStore read. It runs when the site changes, once a day (a release that came
 # since), and by hand.
 
 on:

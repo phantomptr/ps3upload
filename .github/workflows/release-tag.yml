@@ -4,7 +4,7 @@
 #
 # The commit with the version is reachable from the tag only: nothing is pushed to main, which catches up with the
 # next change (RELEASING.md, "After a release"). A pushed tag cannot be moved or deleted, so everything that can say
-# no comes first. The release starts as a pre-release; scripts/release/verify-release.sh --promote makes it the latest.
+# no comes first. The release is the latest at once.
 name: release-tag
 
 on:

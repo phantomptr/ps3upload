@@ -6,13 +6,13 @@ release carries this file as `altstore.json`, so
 
     https://github.com/phantomptr/ps3upload/releases/latest/download/altstore.json
 
-always describes the newest promoted release (a pre-release is never "latest").
+always describes the newest release.
 
 The app's identity (bundle id, version, minimum iOS) and the permissions it asks for are read
 from the .ipa itself, so the source cannot disagree with what it points at.
 
 The iOS build is not a release gate. A release without an .ipa must still have this file, or
-every source user's updates stop with no message, so --previous (the last promoted release's
+every source user's updates stop with no message, so --previous (the last release's
 file) is carried forward then. With an .ipa, the previous versions stay listed behind the new one.
 
     gen-altstore-source.py --ipa release/PS3Upload-0.0.2-ios-unsigned.ipa --tag v0.0.2 \\
@@ -123,7 +123,7 @@ def main() -> int:
     ap.add_argument("--tag", required=True)
     ap.add_argument("--repo", required=True)
     ap.add_argument("--notes", type=Path)
-    ap.add_argument("--previous", type=Path, help="the last promoted release's altstore.json")
+    ap.add_argument("--previous", type=Path, help="the last release's altstore.json")
     ap.add_argument("--out", required=True, type=Path)
     args = ap.parse_args()
     previous = load_previous(args.previous)
