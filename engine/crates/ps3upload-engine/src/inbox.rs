@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use axum::body::{Body, HttpBody};
 use tokio::io::AsyncWriteExt;
 
-fn usable(name: &str) -> bool {
+/// A name for a file or folder that every system takes.
+pub fn usable(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 255
         && name != "."

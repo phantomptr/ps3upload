@@ -39,6 +39,20 @@ const OWN = /^.*\/Containers\/Data\/Application\/[^/]+\/Documents(?=\/|$)/;
 
 /** A path of this device, for people. */
 export const place = (path: string) => path.replace(OWN, "PS3Upload");
+/** The way to a folder of this computer, one step after the other: from the home folder when it is in there. */
+export function crumbsOf(path: string, home: string | null, homeName: string): { name: string; path: string }[] {
+  const own = OWN.exec(path)?.[0];
+  const from = own ?? (home && (path === home || path.startsWith(home + (home.includes("\\") ? "\\" : "/"))) ? home : null);
+  const back = path.includes("\\") ? "\\" : "/";
+  // A drive of Windows is "C:\", a network folder starts with "\\", and everything else with "/".
+  const top = from ?? /^([a-z]:\\|\\\\[^\\]+\\[^\\]+|\/)/i.exec(path)?.[0] ?? "";
+  const way = [{ name: from ? (own ? "PS3Upload" : homeName) : top, path: top }];
+  for (const name of path.slice(top.length).split(/[/\\]/).filter(Boolean)) {
+    const last = way.at(-1)!.path;
+    way.push({ name, path: last.endsWith(back) ? last + name : last + back + name });
+  }
+  return way;
+}
 /** Nothing above it is the person's. */
 export const isTop = (path: string) => place(path) === "PS3Upload";
 

@@ -234,7 +234,8 @@ export function Games({
           console={console}
           status={status}
           item={shownPage}
-          others={games ?? []}
+          // A disc or game as its card: the version it came with is of no use to anybody.
+          others={[...cards.filter((g) => g.group !== "data"), ...(games ?? []).filter((g) => g.group === "data")]}
           bytes={allOf(shownPage)}
           sizeOf={sizeOf}
           starter={starter}

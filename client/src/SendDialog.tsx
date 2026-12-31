@@ -67,6 +67,7 @@ export function SendDialog({
   const archive = onArchive && chosen.length === 1 && one && !one.dir && isArchive(one.name) ? one : null;
   return (
     <Dialog
+      wide
       title={packages ? t("choose_package") : t("choose_send")}
       onClose={onClose}
       footer={

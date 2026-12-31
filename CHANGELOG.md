@@ -46,7 +46,9 @@ and updating the app from inside itself on Windows and Linux. Please report what
 - Every game has a page of its own: pictures, version, size, saves and data. There you can also look for updates on Sony's
   server and install them.
 - See the games and saves on the PS3; back saves up and put them back. The save that was there is kept.
-- Backups of saves by themselves: PS3Upload looks now and then, copies the saves that changed, and keeps the newest 10 of
+- Choosing a folder or files: the places and folders you use at the side, search, sort, new folders, and the way to a folder to
+  click on.
+- Backups of saves by themselves, turned on with one press: PS3Upload looks now and then, copies the saves that changed, and keeps the newest 10 of
   each, also when the PS3 lost its clock and says that it is 2005.
 - See what takes the room on the PS3, and clean up what is not needed any more.
 - Every file is checked as it arrives, and again on the PS3's drive if you ask. After a power cut or a broken connection

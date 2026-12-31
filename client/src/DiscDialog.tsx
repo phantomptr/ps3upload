@@ -100,6 +100,7 @@ export function DiscDialog({
 
   return (
     <Dialog
+      wide
       title={t("send_disc")}
       onClose={onClose}
       footer={

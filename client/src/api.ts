@@ -154,7 +154,7 @@ export interface Unpacking {
 
 /** Where a person has files on the engine's computer. */
 export interface Place {
-  kind: "home" | "desktop" | "downloads" | "drive";
+  kind: "home" | "documents" | "desktop" | "downloads" | "drive";
   name: string;
   path: string;
 }
@@ -219,6 +219,8 @@ export interface LocalEntry {
   path: string;
   dir: boolean;
   size: number;
+  /** Milliseconds since 1970. */
+  changed?: number | null;
 }
 
 export interface LocalFolder {
@@ -487,6 +489,7 @@ export const api = {
   restore: (id: string, source: string, user: string) =>
     call<object>("POST", `${at(id)}/saves/restore`, { source, user }),
   /** Backing saves up by itself; `null`: off. */
+  localMkdir: (path: string, name: string) => call<LocalEntry>("POST", "/local/mkdir", { path, name }),
   autoSave: (id: string) => call<AutoSave | null>("GET", `${at(id)}/saves/auto`),
   setAutoSave: (id: string, folder: string | null) =>
     call<{ plan: AutoSave | null; started: number }>("POST", `${at(id)}/saves/auto`, { folder }),

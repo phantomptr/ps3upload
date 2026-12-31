@@ -72,6 +72,54 @@ async function open(browser, name, screen, says = {}, at = {}) {
 const see = async (locator) => locator.first().waitFor({ timeout: 4000 }).then(() => true, () => false);
 
 const TESTS = {
+  async "saves by themselves, and choosing a folder"(b, n) {
+    let plan = null;
+    const inside = { "/home/me": ["Games", "Photos"], "/home/me/Games": ["PS3"], "/home/me/Games/New one": [] };
+    const at = (p) => ({ path: p, parent: p.replace(/\/[^/]+$/, "") || "/", entries: inside[p].map((name, i) => ({ name, path: `${p}/${name}`, dir: true, size: 0, changed: 1798680000000 + i * 1e9 })) });
+    const { page, is, button, dialog, errors, all } = await open(b, n, "saves", {
+      places: [{ kind: "home", name: "me", path: "/home/me" }, { kind: "drive", name: "Stick", path: "/media/Stick" }],
+      local: ({ path }) => at(path || "/home/me"),
+      "local/mkdir": ({ body }) => ((inside[`${body.path}/${body.name}`] ??= []), { name: body.name, path: `${body.path}/${body.name}`, dir: true, size: 0 }),
+      "saves/auto": ({ method, body }) => (method === "GET" ? plan : ((plan = body.folder && { folder: body.folder, looked: null, problem: null }), { plan, started: 2 })),
+    });
+    await button("Turn on").click();
+    is("one press is enough", await see(page.getByText("Saves that changed are copied to /home/me/PS3Upload saves.")), true);
+    await button("Back up now").click();
+    is("and again when wanted", await see(page.getByText("2 saves are being copied")), true);
+    await button("Choose a folder…").click();
+    const where = dialog.getByText(/^Chosen folder/);
+    await dialog.getByRole("searchbox").fill("gam");
+    is("only what has the words", [await dialog.getByRole("button", { name: /^Games/ }).count(), await dialog.getByRole("button", { name: /^Photos/ }).count()], [1, 0]);
+    await dialog.getByRole("button", { name: /^Games/ }).click();
+    await dialog.getByRole("button", { name: /^PS3/ }).waitFor();
+    is("the words are gone in the next folder", [await dialog.getByRole("searchbox").inputValue(), await where.innerText()], ["", "Chosen folder: /home/me/Games"]);
+    await dialog.getByRole("button", { name: "New folder", exact: true }).click();
+    await dialog.getByRole("textbox", { name: "New folder" }).fill("New one");
+    await page.keyboard.press("Enter");
+    is("a new folder opens", await see(dialog.getByText("Chosen folder: /home/me/Games/New one")), true);
+    await dialog.getByRole("navigation").getByRole("button", { name: "Games" }).click();
+    is("the way leads back", await see(dialog.getByText("Chosen folder: /home/me/Games", { exact: true })), true);
+    await dialog.getByRole("button", { name: /You can type another one/ }).click();
+    await page.keyboard.press("Escape");
+    is("Esc leaves the path, not the window", await dialog.count(), 1);
+    await dialog.getByRole("button", { name: "Back up here" }).click();
+    is("it goes there", await see(page.getByText("Saves that changed are copied to /home/me/Games.")), true);
+    await button("Choose a folder…").click();
+    is("and is offered the next time", await see(dialog.getByRole("button", { name: "Games", exact: true })), true);
+    is("no errors", errors, []);
+  },
+  async "staying in the menu bar"(b, n) {
+    let now = { can: true, available: true, mac: true, close: false, minimize: false, show: "", quit: "" };
+    const { page, is, errors } = await open(b, n, "settings", { window: ({ method, body }) => (method === "GET" ? now : (now = { ...now, ...body })) });
+    await page.getByRole("switch", { name: /menu bar/ }).click();
+    await wait(300);
+    is("it is asked for, with the menu's words", [now.close, now.show, now.quit], [true, "Show PS3Upload", "Quit PS3Upload"]);
+    now = { ...now, can: false };
+    await page.reload();
+    await page.getByRole("heading", { name: "Appearance" }).waitFor();
+    await wait(300);
+    is("only in the desktop app", [await page.getByRole("switch").count(), errors], [0, []]);
+  },
   async "plugins: what was started last, one used before, a new one"(b, n) {
     const mine = { name: "mine.sprx", path: "/home/me/mine.sprx" };
     let known = { last: null, used: [mine] };

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { baseName, duration, isTop, join, place, size, stamp } from "./format";
+import { baseName, duration, isTop, join, place, size, stamp, crumbsOf } from "./format";
 
 test("sizes", () => {
   expect(size(0)).toBe("0 B");
@@ -24,4 +24,14 @@ test("paths", () => {
   const own = "/private/var/mobile/Containers/Data/Application/DC75D93A-3BA4/Documents";
   expect([place(own), place(`${own}/a/b.pkg`), place("/Users/me/Documents/x")]).toEqual(["PS3Upload", "PS3Upload/a/b.pkg", "/Users/me/Documents/x"]);
   expect([isTop(own), isTop(`${own}/a`), isTop("/Users/me/Documents")]).toEqual([true, false, false]);
+});
+
+test("the way to a folder", () => {
+  const way = (path: string, home: string | null = null) => crumbsOf(path, home, "Home").map((c) => [c.name, c.path]);
+  expect(way("/home/me/a/b", "/home/me")).toEqual([["Home", "/home/me"], ["a", "/home/me/a"], ["b", "/home/me/a/b"]]);
+  expect(way("/home/me", "/home/me")).toEqual([["Home", "/home/me"]]);
+  expect(way("/home/me2", "/home/me")).toEqual([["/", "/"], ["home", "/home"], ["me2", "/home/me2"]]);
+  expect(way("C:\\Users\\me\\x", "C:\\Users\\me")).toEqual([["Home", "C:\\Users\\me"], ["x", "C:\\Users\\me\\x"]]);
+  expect(way("D:\\Games")).toEqual([["D:\\", "D:\\"], ["Games", "D:\\Games"]]);
+  expect(way("\\\\nas\\files\\a")).toEqual([["\\\\nas\\files", "\\\\nas\\files"], ["a", "\\\\nas\\files\\a"]]);
 });

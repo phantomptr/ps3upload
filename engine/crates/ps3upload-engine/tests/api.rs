@@ -42,7 +42,7 @@ async fn json(at: SocketAddr, line: &str, body: Option<Value>) -> Value {
 
 #[tokio::test]
 async fn the_app() {
-    let (_dir, ps3, at) = start().await;
+    let (dir, ps3, at) = start().await;
     let input = json!({ "host": "127.0.0.1", "ftp_port": ps3.ftp.port(),
         "http_port": ps3.http.port(), "password": "secret" });
     let added = json(at, "POST /api/consoles", Some(input.clone())).await;
@@ -63,6 +63,17 @@ async fn the_app() {
         json(at, &format!("GET {base}/run"), None).await,
         json!({ "last": null, "used": [] })
     );
+    let here = dir.path().to_string_lossy().into_owned();
+    for _ in 0..2 {
+        let new = json!({ "path": here, "name": "PS3Upload saves" });
+        let made = json(at, "POST /api/local/mkdir", Some(new)).await;
+        assert!(std::path::Path::new(made["path"].as_str().unwrap()).is_dir());
+    }
+    for name in ["../out", "", ".hidden", "a/b"] {
+        let new = json!({ "path": here, "name": name });
+        assert_eq!(ask(at, "POST /api/local/mkdir", "", Some(new)).await.0, 400, "{name}");
+    }
+    assert_eq!(ask(at, "POST /api/window", "", Some(json!({ "close": true }))).await.0, 400);
     let new = json!({ "path": "/dev_hdd0/packages/New" });
     json(at, &format!("POST {base}/mkdir"), Some(new)).await;
     let list = json(at, &format!("GET {base}/files?path=/dev_hdd0/packages"), None).await;

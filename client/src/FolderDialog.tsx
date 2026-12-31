@@ -1,5 +1,5 @@
 import { type ReactNode, useState } from "react";
-import { LocalPicker } from "./LocalPicker";
+import { LocalPicker, used } from "./LocalPicker";
 import { t } from "./strings";
 import { ActionError, Button, Dialog, useAction } from "./ui";
 
@@ -21,6 +21,7 @@ export function FolderDialog({
   const { busy, error, run } = useAction();
   return (
     <Dialog
+      wide
       title={title}
       onClose={onClose}
       footer={
@@ -30,7 +31,10 @@ export function FolderDialog({
             look="primary"
             busy={busy}
             disabled={!into}
-            onClick={() => run(() => onFolder(into!))}
+            onClick={() => run(async () => {
+              used(into!);
+              await onFolder(into!);
+            })}
           >
             {yes}
           </Button>

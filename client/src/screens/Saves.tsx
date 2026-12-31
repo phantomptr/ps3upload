@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, type AutoSave, type Console, errorText, type Save } from "../api";
 import { FolderDialog } from "../FolderDialog";
 import { place, stamp } from "../format";
+import { notify } from "../notices";
 import { t } from "../strings";
 import { ActionError, Button, Empty, IconButton, Notice, Page, Skeletons, useAction } from "../ui";
 import { Picture } from "./Games";
@@ -127,8 +128,13 @@ export function Saves({ console, onSent }: { console: Console; onSent: () => voi
   );
 }
 
+const FOLDER = "PS3Upload saves";
+
 /** Backs saves up by itself, into one folder. */
 function Auto({ console }: { console: string }) {
+  /** Where they go when nobody chooses: a folder in the home folder. */
+  const [home, setHome] = useState<string | null>(null);
+  useEffect(() => void api.places().then((all) => setHome(all.find((p) => p.kind === "home")?.path ?? null), () => undefined), []);
   const [plan, setPlan] = useState<AutoSave | null | undefined>(undefined);
   const [choosing, setChoosing] = useState(false);
   const { busy, error, run } = useAction();
@@ -138,6 +144,13 @@ function Auto({ console }: { console: string }) {
     setPlan((await api.setAutoSave(console, folder)).plan);
     setChoosing(false);
   };
+  const usual = async () => set((await api.localMkdir(home!, FOLDER)).path);
+  const look = async () => {
+    const { plan: next, started } = await api.setAutoSave(console, plan!.folder);
+    setPlan(next);
+    if (next?.problem) return;
+    notify({ tone: "good", title: started ? t("auto_now_some", { count: started }) : t("auto_now_none"), to: started ? "activity" : undefined });
+  };
   return (
     <section className="card mb-4 flex flex-wrap items-center gap-4 p-4">
       <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-(--color-accent-soft) text-(--accent)">
@@ -146,8 +159,10 @@ function Auto({ console }: { console: string }) {
       <div className="min-w-48 flex-1">
         <h2 className="font-semibold">{t("auto_title")}</h2>
         <p className="mt-0.5 text-(--muted) [overflow-wrap:anywhere]">
-          {plan ? t("auto_on", { path: place(plan.folder) }) : t("auto_off")}
+          {plan ? t("auto_on", { path: place(plan.folder) }) : t("auto_off")}{" "}
+          {!plan && home && t("auto_default", { path: place(home), name: FOLDER })}
         </p>
+        <p className="mt-0.5 text-xs text-(--muted)">{t("auto_pick_body")}</p>
         {plan?.looked && (
           <p className="mt-0.5 text-xs text-(--muted)">
             {t("auto_looked", { when: new Date(plan.looked).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) })}
@@ -162,9 +177,14 @@ function Auto({ console }: { console: string }) {
             {t("auto_stop")}
           </Button>
         )}
-        <Button look={plan ? "plain" : "primary"} disabled={busy} onClick={() => setChoosing(true)}>
-          {t(plan ? "auto_folder" : "auto_start")}
+        <Button look={plan || home ? "plain" : "primary"} disabled={busy} onClick={() => setChoosing(true)}>
+          {t("auto_folder")}
         </Button>
+        {(plan || home) && (
+          <Button look="primary" busy={busy} onClick={() => run(plan ? look : usual)}>
+            {t(plan ? "auto_now" : "auto_start")}
+          </Button>
+        )}
       </div>
       {choosing && (
         <FolderDialog title={t("auto_pick")} yes={t("auto_yes")} onClose={() => setChoosing(false)} onFolder={set}>

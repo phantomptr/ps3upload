@@ -284,10 +284,12 @@ pub const ROUTES: &[Route] = &[
         .takes(&[need("confirm", Flag, "Somebody is at the PS3 and agrees")])
         .closed("Pairing belongs to the person at the PS3, on the app's Play screen"),
     // This computer
-    route("GET", "/local", Reads, "What is in a folder on the engine's computer.", "path, parent, entries (name, path, dir, size)")
+    route("GET", "/local", Reads, "What is in a folder on the engine's computer.", "path, parent, entries (name, path, dir, size, changed)")
         .asks(&[may("path", Text, "The folder. The home folder when left out")]),
     route("POST", "/local/size", Reads, "How much some files and folders of the engine's computer come to.", "bytes, files; null when it took too long")
         .takes(&[need("paths", Texts, "Full paths")]),
+    route("POST", "/local/mkdir", Changes, "Makes a folder on the engine's computer.", "name, path, dir, size, changed")
+        .takes(&[need("path", Text, "The folder it goes into"), need("name", Text, "Its name")]),
     route("GET", "/places", Reads, "Where files usually are on the engine's computer: home, downloads, drives.", "A list: kind, name, path"),
     route("POST", "/inbox", Changes, "Hands a file over from another device. The body is the file itself.", "name, path, dir, size")
         .asks(&[need("name", Text, "The file's name")])

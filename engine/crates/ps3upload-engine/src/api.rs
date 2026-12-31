@@ -168,6 +168,7 @@ pub fn router(
         .route("/consoles/{id}/remote-play/pair", post(remote_pair))
         .route("/local", get(local))
         .route("/local/size", post(local_size))
+        .route("/local/mkdir", post(local_mkdir))
         .route("/places", get(places))
         .route("/game-folders/inspect", post(game_folder_inspect))
         .route("/updates", get(updates_view).delete(updates_end))
@@ -1481,6 +1482,13 @@ struct LocalEntry {
     path: String,
     dir: bool,
     size: u64,
+    /// Changed last, in milliseconds since 1970.
+    changed: Option<u64>,
+}
+
+fn changed(meta: &std::fs::Metadata) -> Option<u64> {
+    let since = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
+    Some(since.as_millis() as u64)
 }
 
 #[derive(Serialize)]
@@ -1492,7 +1500,7 @@ struct LocalFolder {
 
 #[derive(Serialize)]
 struct Place {
-    /// `home`, `desktop`, `downloads`, or `drive`: a drive or a shared folder of the network.
+    /// `home`, `documents`, `desktop`, `downloads`, or `drive`: a drive or a shared folder of the network.
     kind: &'static str,
     name: String,
     path: String,
@@ -1513,8 +1521,12 @@ fn find_places() -> Vec<Place> {
         }
     };
     let home = std::env::var_os("PS3UPLOAD_HOME").map(PathBuf::from).or_else(dirs::home_dir);
-    let own =
-        [("home", home), ("desktop", dirs::desktop_dir()), ("downloads", dirs::download_dir())];
+    let own = [
+        ("home", home),
+        ("documents", dirs::document_dir()),
+        ("desktop", dirs::desktop_dir()),
+        ("downloads", dirs::download_dir()),
+    ];
     for (kind, path) in own {
         path.filter(|p| p.is_dir()).into_iter().for_each(|p| add(kind, p));
     }
@@ -1544,13 +1556,56 @@ fn find_places() -> Vec<Place> {
             for path in inside {
                 let hidden = path.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.'));
                 // On a Mac the start volume is a link to "/".
-                if !hidden && path.is_dir() && !path.is_symlink() {
+                if !hidden && path.is_dir() && !path.is_symlink() && !is_the_macs(&path) {
                     add("drive", path);
                 }
             }
         }
     }
     found
+}
+
+/// Drives that macOS uses itself: nobody keeps files there, and most of them cannot be written.
+#[cfg(not(windows))]
+fn is_the_macs(path: &FsPath) -> bool {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    path.starts_with("/Volumes")
+        && (["Data", "Preboot", "Recovery", "Update", "VM"].contains(&&*name)
+            || name.starts_with("Backups of ")
+            || name.starts_with("com.apple."))
+}
+
+#[derive(Deserialize)]
+struct NewFolder {
+    /// The folder it goes into.
+    path: PathBuf,
+    name: String,
+}
+
+/// A new folder on this computer. One that is there already is fine.
+async fn local_mkdir(Json(input): Json<NewFolder>) -> Api<LocalEntry> {
+    let name = input.name.trim().to_string();
+    if !input.path.is_absolute() {
+        return Err(bad("This is not a full path"));
+    }
+    if !inbox::usable(&name) || name.starts_with('.') {
+        return Err(bad("This name cannot be used"));
+    }
+    let new = input.path.join(&name);
+    let made = tokio::task::spawn_blocking(move || {
+        if !new.is_dir() {
+            std::fs::create_dir(&new)?;
+        }
+        let meta = std::fs::metadata(&new)?;
+        std::io::Result::Ok(LocalEntry {
+            name,
+            path: new.to_string_lossy().into_owned(),
+            dir: true,
+            size: 0,
+            changed: changed(&meta),
+        })
+    });
+    Ok(Json(made.await.map_err(bad)??))
 }
 
 async fn local(Query(q): Query<PathQuery>) -> Api<LocalFolder> {
@@ -1593,7 +1648,13 @@ fn read_local(path: &FsPath) -> std::io::Result<LocalFolder> {
             continue;
         }
         let path = entry.path().to_string_lossy().into_owned();
-        entries.push(LocalEntry { name, path, dir: meta.is_dir(), size: meta.len() });
+        entries.push(LocalEntry {
+            name,
+            path,
+            dir: meta.is_dir(),
+            size: meta.len(),
+            changed: changed(&meta),
+        });
     }
     entries.sort_by_cached_key(|e| (!e.dir, e.name.to_lowercase()));
     let text = |p: &FsPath| p.to_string_lossy().into_owned();
@@ -1614,7 +1675,7 @@ async fn inbox_add(
 ) -> Api<LocalEntry> {
     let (path, size) = inbox::take(app.queue.inbox(), &q.name, body).await.map_err(bad)?;
     let path = path.to_string_lossy().into_owned();
-    Ok(Json(LocalEntry { name: q.name, path, dir: false, size }))
+    Ok(Json(LocalEntry { name: q.name, path, dir: false, size, changed: None }))
 }
 
 /// The longest clip: ten minutes at twice the rate the page asks for.

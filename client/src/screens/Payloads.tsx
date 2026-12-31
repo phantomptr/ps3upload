@@ -120,6 +120,7 @@ function Pick({ off, onRun, onClose }: { off: boolean; onRun: (file: File) => Pr
   const { busy, error, run } = useAction();
   return (
     <Dialog
+      wide
       title={t("run_title")}
       busy={busy}
       onClose={onClose}
