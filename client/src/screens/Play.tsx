@@ -10,8 +10,9 @@ import { input } from "../play/input";
 import { KeyList } from "../play/KeySettings";
 import { PhoneCard } from "../play/PhoneCard";
 import { PadNote } from "../play/PadNote";
+import { GameRuns } from "../play/GameRuns";
 import { GamePanel } from "../play/GamePanel";
-import { forget, lastWant, playing, send, start, stateText, useSession, type Want } from "../play/session";
+import { forget, lastWant, playing, send, start, stateText, stop, useSession, type Want } from "../play/session";
 import { setGame } from "../play/settings";
 import { SetUp } from "../play/SetUp";
 import { Stage } from "../play/Stage";
@@ -42,6 +43,8 @@ export function Play({ console, live, starter }: { console: Console; live: Live;
   const [sent, setSent] = useState<Uint8Array>(REST);
   const note = ended ?? on?.note ?? null;
   const running = live.status?.running;
+  const inGame = running?.state === "game";
+  const [runsOpen, setRuns] = useState(false);
   useEffect(() => setGame(running?.state === "game" && running.id ? { id: running.id, title: running.title ?? running.id } : null), [running?.state, running?.id, running?.title]);
   useEffect(() => forget, []);
 
@@ -101,7 +104,7 @@ export function Play({ console, live, starter }: { console: Console; live: Live;
                       key={w.want}
                       look={w.want === best ? "primary" : "plain"}
                       icon={<w.icon size={17} aria-hidden />}
-                      onClick={() => start(console, w.want)}
+                      onClick={() => (w.want === "remote" && inGame ? setRuns(true) : start(console, w.want))}
                       className="min-h-11"
                     >
                       {w.label}
@@ -120,7 +123,7 @@ export function Play({ console, live, starter }: { console: Console; live: Live;
             <CapturePicture />
           ) : !on.picture ? (
             // The controller may cover the page, and with it why there is no picture.
-            <Words>{note ?? t("play_on")}</Words>
+            <Words more={inGame && on.want === "remote" ? <Button onClick={() => (stop(), setRuns(true))}>{t("runs_what")}</Button> : undefined}>{note ?? t("play_on")}</Words>
           ) : (
             !on.size && <Words busy={!on.inGame}>{t(on.inGame ? "play_in_game" : "play_waiting")}</Words>
           )}
@@ -200,6 +203,7 @@ export function Play({ console, live, starter }: { console: Console; live: Live;
       </div>
 
       {capturing && <CaptureDialog console={console} onClose={() => setCapturing(false)} />}
+      {runsOpen && inGame && <GameRuns console={console} live={live} starter={starter} onClose={() => setRuns(false)} />}
       {pairOpen && (
         <Confirm
           title={t("pair_ask")}
@@ -217,11 +221,14 @@ export function Play({ console, live, starter }: { console: Console; live: Live;
   );
 }
 
-function Words({ busy, children }: { busy?: boolean; children: ReactNode }) {
+function Words({ busy, more, children }: { busy?: boolean; more?: ReactNode; children: ReactNode }) {
   return (
-    <p role="status" className="absolute inset-0 z-10 flex items-center justify-center gap-3 px-8 text-center text-white">
-      {busy && <Spinner />}
-      {children}
-    </p>
+    <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 px-8 text-center text-white">
+      <p role="status" className="flex items-center justify-center gap-3">
+        {busy && <Spinner />}
+        {children}
+      </p>
+      {more}
+    </div>
   );
 }

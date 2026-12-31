@@ -239,7 +239,7 @@ function Shelf({ console, live, starter }: { console: string; live: Live; starte
                     <Picture key={g.picture} cover src={g.picture} or={g.orPicture} disc={g.group === "disc"} />
                   </a>
                   {can && (
-                    <button type="button" aria-label={`${t("start")}: ${g.title}`} title={t("start")} disabled={!!starter.starting} onClick={() => starter.start(g)} className="cover-start">
+                    <button type="button" aria-label={`${t("start")}: ${g.title}`} title={t("start")} disabled={!!starter.starting} onClick={() => starter.choose(g)} className="cover-start">
                       {starter.starting === g.path ? <Spinner /> : <PlayIcon size={17} fill="currentColor" aria-hidden />}
                     </button>
                   )}

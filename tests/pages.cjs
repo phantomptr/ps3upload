@@ -72,6 +72,23 @@ async function open(browser, name, screen, says = {}, at = {}) {
 const see = async (locator) => locator.first().waitFor({ timeout: 4000 }).then(() => true, () => false);
 
 const TESTS = {
+  async "remote play while a game runs"(b, n) {
+    const game = { path: "/dev_hdd0/game/BLES00001", id: "BLES00001", title: "My Game", version: "01.00", kind: "game", modified: "20261201100000" };
+    let running = { state: "game", id: "BLES00001", title: "My Game" };
+    const { page, is, asked, errors, dialog } = await open(b, n, "play", {
+      status: () => ({ ...status(), running }), games: [game], picture: () => NO("none", 404), "remote-play/pairing": { slots: [], paired: 1, free: 5, missing: 0 },
+      close: () => ((running = { state: "menu", id: null, title: null }), {}),
+    });
+    const wants = [];
+    await page.routeWebSocket(/\/play\?/, (ws) => (wants.push(/picture=true/.test(ws.url())), ws.send(JSON.stringify({ type: "ready", picture: true, why: null }))));
+    await see(page.getByText("Ready for Remote Play, with sound."));
+    await wait(600);
+    await page.getByRole("button", { name: "Remote Play", exact: true }).click();
+    is("it says what is in the way", [await see(dialog.getByText("My Game is running already")), wants.length], [true, 0]);
+    await dialog.getByRole("button", { name: "Close it and start it here" }).click();
+    for (let i = 0; i < 30 && !asked.some(([what]) => what === "start"); i++) await wait(100);
+    is("closed, then Remote Play, then the game", [asked.filter(([what]) => ["close", "start"].includes(what)).map(([what]) => what), wants, errors], [["close", "start"], [true], []]);
+  },
   async "messages to a phone, and a look into files"(b, n) {
     let now = { channels: [], events: { done: true, failed: true, hot: true } };
     const { page, is, button, dialog, errors, asked } = await open(b, n, "settings", {
@@ -160,6 +177,7 @@ const TESTS = {
     await shelf.getByText("Game 2").waitFor();
     is("four, the newest first", await shelf.locator("li p").allInnerTexts(), ["Game 5", "Game 4", "Game 3", "Game 2"]);
     await shelf.getByRole("button", { name: "Start: Game 5" }).click({ force: true });
+    await page.locator("dialog[open]").getByRole("button", { name: "On the TV" }).click();
     await wait(300);
     is("and one press starts one", asked.filter(([what]) => what === "start").map(([, path]) => path), ["/dev_hdd0/game/BLES00005"]);
     is("no errors", errors, []);

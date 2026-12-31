@@ -1,3 +1,4 @@
+import { MonitorPlay, Tv } from "lucide-react";
 import { useRef, useState } from "react";
 import { api, type Console, errorText, type Running } from "./api";
 import type { Startable } from "./library";
@@ -6,7 +7,7 @@ import { go as show } from "./nav";
 import { gameStarts, remote } from "./play/session";
 import type { Live } from "./status";
 import { t } from "./strings";
-import { Confirm } from "./ui";
+import { Button, Confirm, Dialog } from "./ui";
 
 export interface Starter {
   /** The helper on the PS3 can start and close games. */
@@ -17,6 +18,10 @@ export interface Starter {
   start: (item: Startable) => void;
   /** The same with its picture in this window. The PS3 shows a game here only when Remote Play was open before it started. */
   startHere: (item: Startable) => void;
+  /** Asks where: on the TV, or here. */
+  choose: (item: Startable) => void;
+  /** Closes what runs and starts it again with its picture here. Whoever calls this has asked. */
+  again: (item: Startable) => Promise<void>;
   /** Asks first. */
   close: () => void;
   dialog: React.ReactNode;
@@ -30,6 +35,7 @@ export function useStarter(console: Console | undefined, live: Live): Starter {
   /** Something runs already: it has to be closed first. `runs` is what the question named. */
   const [asking, setAsking] = useState<{ on: string; next: Startable | null; here: boolean; runs: Running } | null>(null);
   const running = live.status?.running ?? null;
+  const [where, setWhere] = useState<Startable | null>(null);
   const id = console?.id;
   const shown = useRef({ id, live });
   shown.current = { id, live };
@@ -80,8 +86,31 @@ export function useStarter(console: Console | undefined, live: Live): Starter {
     closing: !!id && !!closing[id],
     start: (item) => ask(item, false),
     startHere: (item) => ask(item, true),
+    choose: setWhere,
+    again: async (item) => {
+      if (!id) return;
+      await close(id, running?.id ?? null);
+      void go(id, item, true);
+    },
     close: () => id && running && setAsking({ on: id, next: null, here: false, runs: running }),
-    dialog: asking && asking.on === id && (
+    dialog: where ? (
+      <Dialog
+        title={where.title}
+        onClose={() => setWhere(null)}
+        footer={
+          <>
+            <Button icon={<Tv size={16} />} onClick={() => (setWhere(null), ask(where, false))}>
+              {t("where_tv")}
+            </Button>
+            <Button look="primary" autoFocus icon={<MonitorPlay size={16} />} onClick={() => (setWhere(null), ask(where, true))}>
+              {t("start_here")}
+            </Button>
+          </>
+        }
+      >
+        <p className="text-(--muted)">{t("where_body")}</p>
+      </Dialog>
+    ) : asking && asking.on === id && (
       <Confirm
         title={asking.next ? t("start_close_ask", { name, next: asking.next.title }) : t("game_close_ask", { name })}
         body={t("start_close_body")}

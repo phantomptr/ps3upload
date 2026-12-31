@@ -401,7 +401,7 @@ export function Games({
                       aria-label={`${t("start")}: ${g.title}`}
                       title={t("start")}
                       disabled={!!starter.starting}
-                      onClick={() => starter.start(g)}
+                      onClick={() => starter.choose(g)}
                       className="cover-start"
                     >
                       {starter.starting === g.path ? <Spinner /> : <Play size={17} fill="currentColor" aria-hidden />}
