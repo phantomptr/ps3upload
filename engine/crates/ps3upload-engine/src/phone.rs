@@ -27,6 +27,11 @@ const PORT: u16 = 19511;
 const MOST: usize = 4;
 /// So long a phone has to say its key.
 const HELLO: Duration = Duration::from_secs(5);
+const REST: [u8; 7] = [0, 0, 0, 128, 128, 128, 128];
+/// A phone answers by itself when it is asked. After `SILENT` it presses nothing any more, after `GONE` it is off the list.
+const ASKS: Duration = Duration::from_secs(2);
+const SILENT: Duration = Duration::from_secs(5);
+const GONE: Duration = Duration::from_secs(20);
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Phone {
@@ -232,9 +237,26 @@ impl Door {
         };
         let mut told = false;
         let _ = phone.send(say("wait")).await;
+        let mut asks = tokio::time::interval(ASKS);
+        let mut heard = tokio::time::Instant::now();
+        let mut silent = false;
         loop {
             tokio::select! {
-                got = phone.recv() => match got {
+                _ = asks.tick() => {
+                    // One that lost its Wi-Fi with a button held must not hold it for ever.
+                    if !silent && heard.elapsed() > SILENT {
+                        silent = true;
+                        let _ = self.events.send(Event::Pad(id, REST));
+                    }
+                    let sent = tokio::time::timeout(ASKS, phone.send(Message::Ping(Vec::new().into())));
+                    if heard.elapsed() > GONE || !matches!(sent.await, Ok(Ok(()))) {
+                        break;
+                    }
+                }
+                got = phone.recv() => match got.inspect(|_| {
+                    heard = tokio::time::Instant::now();
+                    silent = false;
+                }) {
                     Some(Ok(Message::Binary(b))) => {
                         if let (true, Ok(state)) = (told, <[u8; 7]>::try_from(&b[..])) {
                             let _ = self.events.send(Event::Pad(id, state));
@@ -266,7 +288,7 @@ impl Door {
             }
         }
         // Whatever it held is let go.
-        let _ = self.events.send(Event::Pad(id, [0, 0, 0, 128, 128, 128, 128]));
+        let _ = self.events.send(Event::Pad(id, REST));
         self.phones.lock().unwrap().remove(&id);
         let _ = self.events.send(Event::Phones);
     }

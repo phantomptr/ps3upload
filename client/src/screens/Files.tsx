@@ -239,7 +239,7 @@ export function Files({
             </label>
             <label className="relative ms-auto min-w-40 flex-1 sm:max-w-72">
               <Search size={15} aria-hidden className="absolute start-3.5 top-1/2 -translate-y-1/2 text-(--muted)" />
-              <input type="search" className="field rounded-full! py-1.5! ps-9!" aria-label={t("picker_find")} placeholder={t("picker_find")} value={words} onChange={(e) => setWords(e.target.value)} onKeyDown={(e) => e.key === "Enter" && wanted && setOpen({ what: "find", words: words.trim() })} />
+              <input type="search" className="field rounded-full! py-1.5! ps-9!" aria-label={t("picker_find")} placeholder={t("picker_find")} value={words} onChange={(e) => setWords(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && wanted && setOpen({ what: "find", words: words.trim() })} />
             </label>
             {wanted && <Button onClick={() => setOpen({ what: "find", words: words.trim() })}>{t("find_all")}</Button>}
             <select

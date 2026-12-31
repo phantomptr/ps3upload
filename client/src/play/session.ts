@@ -1,6 +1,7 @@
 /** What plays now: one connection, one picture and one sound for the whole window, whichever screen is open. The Play screen
  *  shows it, and on every other screen a small window does. */
 import { useSyncExternalStore } from "react";
+import { stopCapture } from "./capture";
 import { api, type Console } from "../api";
 import type { Size } from "../picture";
 import { Player, readMenu, readPacket } from "../stream";
@@ -72,6 +73,8 @@ export function stop(why: string | null = null) {
   ended = why;
   last = REST;
   tell();
+  // On whatever screen that is. Not when `start` ended the one before.
+  queueMicrotask(() => now || stopCapture());
 }
 export const forget = () => {
   ended = null;
@@ -152,6 +155,14 @@ function connect() {
     } else if (m.type === "waiting") {
       // A game starts or ends on the PS3: its Remote Play is gone until that is ready.
       set({ state: "again", broke: Date.now() < startsUntil ? "start" : "ps3" });
+    } else if (m.type === "closing") {
+      // A game is being closed: the PS3 must have no session meanwhile. The engine lets the next one wait until that is over.
+      socket = null;
+      s.close();
+      player?.reset();
+      set({ state: "again", broke: "ps3", inGame: false });
+      tried = 0;
+      retry = setTimeout(connect, 1000);
     } else if (m.type === "error") {
       stop(m.text ?? t("play_ended"));
     }

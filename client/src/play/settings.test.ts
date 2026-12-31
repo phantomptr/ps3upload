@@ -37,6 +37,7 @@ test("a damaged part is left out, the rest is kept", () => {
     mouse: { on: true, speed: 1, invert: true, left: null, right: "l1" },
     macros: [],
     games: {},
+    aside: [],
   });
   // What was read is kept as it is.
   expect(readControls(JSON.parse(JSON.stringify(read)))).toEqual(read);
@@ -91,7 +92,13 @@ test("a game can have controls of its own", async () => {
   expect(readControls(JSON.parse(JSON.stringify(controls()))).games["BLES01976"]?.rate).toBe(9);
   ownControls(false);
   expect(controls().rate).toBe(6);
+  setControls({ rate: 7 }); // for all again
+  ownControls(true); // what was made for it is still there
+  expect(controls().rate).toBe(9);
+  ownControls(false);
+  expect(controls().rate).toBe(7);
+  expect(readControls(JSON.parse(JSON.stringify(controls()))).aside).toEqual(["BLES01976"]);
   setGame({ id: "../x", title: "" });
   ownControls(true);
-  expect(controls().games).toEqual({});
+  expect(Object.keys(controls().games)).toEqual(["BLES01976"]);
 });

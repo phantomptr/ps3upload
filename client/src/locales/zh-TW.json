@@ -794,6 +794,7 @@
   "said_after_game": "遊戲本體傳完後開始",
   "said_other_plays": "另一台電腦或另一個視窗正在操作這台 PS3",
   "said_not_paired": "還沒有裝置與這台 PS3 配對使用 Remote Play，所以這裡看不到它的畫面。手把可以使用",
+  "said_play_drops": "PS3 不斷結束 Remote Play，因此 PS3Upload 不再嘗試。這款遊戲可能不允許使用。沒有畫面時控制器仍可使用",
   "said_again": "{why}。正在重試...",
   "said_install_unknown": "套件已在 PS3 上，但它沒有說明安裝是否已開始。再試之前請先看一下電視",
   "said_installed": "檔案已就位，PS3 正在把它加入選單",

@@ -410,6 +410,9 @@ impl Queue {
     }
 
     fn learn_speed(&self, handle: &Handle) {
+        if crate::pace::is_limited() {
+            return; // that says nothing about the PS3
+        }
         let telling = handle.edit(|j| {
             let files = j.plan.as_ref().map_or(0, |p| p.files.len() as u64);
             let large = files > 0 && j.total() / files >= LARGE_FILE;
@@ -740,7 +743,7 @@ impl Queue {
         let over = |id: String| jobs.get(&id).is_none_or(|h| h.edit(|j| j.status == Status::Done));
         let mut waiting: Vec<_> = jobs.values().collect();
         // Those of the same turn stay in the order they came in.
-        waiting.sort_by_key(|h| h.edit(|j| j.turn));
+        waiting.sort_by_cached_key(|h| h.edit(|j| j.turn));
         waiting
             .into_iter()
             .find(|h| {

@@ -794,6 +794,7 @@
   "said_after_game": "Bắt đầu khi chính trò chơi đã có ở đó",
   "said_other_plays": "Một máy tính hoặc cửa sổ khác đang chơi trên PS3 này",
   "said_not_paired": "Chưa có thiết bị nào được ghép đôi với PS3 này cho Remote Play, nên hình ảnh của nó không hiện ở đây. Tay cầm vẫn dùng được",
+  "said_play_drops": "PS3 liên tục ngắt Remote Play nên PS3Upload đã ngừng thử. Có thể trò chơi này không cho phép. Tay cầm vẫn dùng được khi không có hình",
   "said_again": "{why}. Đang thử lại...",
   "said_install_unknown": "Gói đã ở trên PS3, nhưng máy không cho biết việc cài đặt đã bắt đầu chưa. Hãy nhìn TV trước khi thử lại",
   "said_installed": "Các tệp đã vào đúng chỗ, và PS3 đang thêm trò chơi vào menu",

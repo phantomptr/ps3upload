@@ -54,6 +54,7 @@ async function run(browser, name, server) {
   };
   page.on("pageerror", (e) => is("no error on the page", e.message, ""));
   let [sent, sockets, cut, wifi, say] = [[], 0, null, false, null];
+  let paused = false;
   const saved = (SAVED[name] = []);
   await page.route((u) => u.origin !== server, (route) => (route.request().url().startsWith("blob:") ? route.continue() : route.fulfill({ json: { tag_name: "v0.0.1" } })));
   await page.route("**/api/**", (route) => {
@@ -78,6 +79,7 @@ async function run(browser, name, server) {
       // Over the PS3's Wi-Fi a whole picture takes long, once a second, and what comes after it waits.
       const late = () => (wifi && n % SECOND === 0 ? 140 : 0);
       for (; n * 33.37 + late() < Date.now() - began; n++) {
+        if (paused) continue;
         const { data } = PICTURES[n % PICTURES.length];
         const head = Buffer.alloc(5);
         // This film has more whole ones than the PS3 sends.
@@ -197,11 +199,25 @@ async function run(browser, name, server) {
   is("a tap brings it back", [await place(), sockets], ["left top large", 1]);
 
   const words = (text) => page.getByText(text).first().waitFor({ timeout: 2000 }).then(() => true, () => false);
+  paused = true;
+  await wait(3200);
+  is("a stalled stream does not leave the old frame on screen", await words("Waiting for the picture..."), true);
+  say("reset");
+  await wait(150);
+  is("a new session alone is not a picture", await words("Waiting for the picture..."), true);
+  paused = false;
+  await page.getByText("Waiting for the picture...").first().waitFor({ state: "hidden", timeout: 4000 });
+  is("the same picture size works again", await lit(), true);
   say("waiting");
   is("a pause of the PS3 is called one", await words(/^The PS3 stopped its picture, as it does when a game starts/), true);
   say("reset");
   await wait(300);
   is("and is over by itself", [await page.getByText(/^The PS3 stopped its picture/).count(), sockets], [0, 1]);
+  say("closing");
+  is("a game that is closed is a pause too", await words(/^The PS3 stopped its picture/), true);
+  await wait(1700);
+  is("and connects by itself after it", [sockets, await page.getByText(/^The PS3 stopped its picture/).count()], [2, 0]);
+  sockets = 1;
   cut();
   is("a lost connection is called that", await words("The connection broke. Trying again…"), true);
   await wait(1100);

@@ -14,6 +14,8 @@ const FIELD = "rounded-xl bg-current/5 p-3";
 export function MacroSettings() {
   const { macros } = useControls();
   const [next, setNext] = useState<Macro | null>(null);
+  /** The one that is being changed: it goes when the new one comes. */
+  const [was, setWas] = useState<Macro | null>(null);
   const [asks, setAsks] = useState(false);
   useNextKey(asks, (code) => {
     if (code && next) setNext({ ...next, code });
@@ -21,7 +23,7 @@ export function MacroSettings() {
   });
   const keep = () => {
     if (!next) return;
-    setControls({ macros: [...macros.filter((m) => m.code !== next.code), next] });
+    setControls({ macros: [...macros.filter((m) => m.code !== next.code && m !== was), next] });
     setNext(null);
   };
   return (
@@ -32,7 +34,7 @@ export function MacroSettings() {
           <kbd dir="ltr" className="shrink-0 rounded-md border border-current/25 bg-current/10 px-1.5 py-0.5 font-mono text-[0.6875rem]">
             {keyName(m.code)}
           </kbd>
-          <button type="button" dir="ltr" className="min-h-9 min-w-0 flex-1 truncate text-start" title={t("macro_edit")} onClick={() => setNext(m)}>
+          <button type="button" dir="ltr" className="min-h-9 min-w-0 flex-1 truncate text-start" title={t("macro_edit")} onClick={() => (setNext(m), setWas(m))}>
             {m.steps.map(buttonSign).join("  ")}
           </button>
           <button type="button" aria-label={`${t("delete")}: ${keyName(m.code)}`} className="grid size-9 shrink-0 place-items-center rounded-lg hover:bg-current/10" onClick={() => setControls({ macros: macros.filter((x) => x !== m) })}>

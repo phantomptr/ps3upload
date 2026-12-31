@@ -794,6 +794,7 @@
   "said_after_game": "게임 자체가 도착하면 시작됩니다",
   "said_other_plays": "다른 컴퓨터나 창에서 이 PS3를 플레이하고 있습니다",
   "said_not_paired": "이 PS3에 Remote Play용으로 페어링된 기기가 아직 없어 화면이 여기에 표시되지 않습니다. 컨트롤러는 작동합니다",
+  "said_play_drops": "PS3가 Remote Play를 계속 끝내서 PS3Upload가 시도를 멈췄습니다. 이 게임이 허용하지 않을 수 있습니다. 컨트롤러는 화면 없이도 작동합니다",
   "said_again": "{why}. 다시 시도하는 중...",
   "said_install_unknown": "패키지는 PS3에 있지만 설치가 시작되었는지 응답이 없었습니다. 다시 시도하기 전에 TV를 확인하세요",
   "said_installed": "파일이 모두 자리를 잡았고, PS3가 지금 메뉴에 추가하고 있습니다",

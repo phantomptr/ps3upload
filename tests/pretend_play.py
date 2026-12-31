@@ -184,6 +184,54 @@ class Play(test_play.Whole):
             self.assertLess(time.monotonic(), end)
             time.sleep(0.05)
 
+    def test_the_ps3_keeps_ending_it(self):
+        self.play(has_large=False)
+        for n in range(1, 7):
+            self.until(lambda: self.rp.sessions >= n and self.rp.now and len(self.pictures()) > 5, 20)
+            time.sleep(1.2)
+            self.rp.hang_up()
+        self.until(lambda: self.said("error"))
+        self.assertIn("keeps ending", self.said("error")[0]["text"])
+        self.assertEqual(self.rp.sessions, 6)
+        time.sleep(3)
+        self.assertEqual(self.rp.sessions, 6)
+
+    def test_a_game_ends_by_itself(self):
+        """Somebody closed it with the PS button: the PS3 is left alone until it is back."""
+        self.play(has_large=False, exec_mode="GAME")
+        self.until(lambda: self.rp.sessions == 2, 30)  # one of ours in between, for a clean picture
+        time.sleep(3)
+        n = self.rp.sessions
+        self.rp.hang_up()
+        began = time.monotonic()
+        self.until(lambda: self.said("waiting"), 3)
+        self.until(lambda: self.rp.sessions > n, 20)
+        self.assertGreater(time.monotonic() - began, 9)
+        self.assertEqual(self.said("error"), [])
+
+    def test_a_game_is_closed(self):
+        """What plays ends before the game is closed, and nobody connects until that is over."""
+        ps3 = self.root / "ps3"
+        self.play(has_large=False)
+        self.until(lambda: len(self.pictures()) > 10)
+        for name in ("game_plugin", "started"):
+            (ps3 / name).touch()
+        answer = []
+        closing = threading.Thread(target=lambda: answer.append(self.ask(f"/consoles/{self.id}/close", {})))
+        closing.start()
+        self.until(lambda: self.said("closing"))
+        page = self.page(True)  # as the app does it, too early
+        page.s.settimeout(70)
+        self.until(lambda: ["EXIT", "0"] in self.lines, 25)
+        self.assertFalse(self.rp.now, "a session while the game was closed")
+        self.assertEqual((self.rp.sessions, self.rp.log[-1]), (1, "good-bye"))
+        closing.join(30)
+        self.assertEqual(answer, [{}])
+        gone = time.monotonic()
+        self.assertEqual(page.next(), {"type": "ready", "picture": True, "why": None})
+        self.assertGreater(time.monotonic() - gone, 2.5, "before all of the menu was back")
+        page.close()
+
     def test_ps_button(self):
         page = self.play()
         self.until(lambda: self.rp.pads)

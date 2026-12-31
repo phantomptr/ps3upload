@@ -794,6 +794,7 @@
   "said_after_game": "Oyunun kendisi oraya ulaşınca başlar",
   "said_other_plays": "Başka bir bilgisayar veya pencere şu anda bu PS3'te oynuyor",
   "said_not_paired": "Remote Play için bu PS3 ile henüz hiçbir cihaz eşleştirilmedi, bu yüzden görüntüsü burada yok. Oyun kolu çalışıyor",
+  "said_play_drops": "PS3, Remote Play'i sürekli kapatıyor, bu yüzden PS3Upload denemeyi bıraktı. Bu oyun izin vermiyor olabilir. Kontrolcü görüntü olmadan da çalışır",
   "said_again": "{why}. Yeniden deneniyor...",
   "said_install_unknown": "Paket PS3'te, ama kurulumun başlayıp başlamadığını bildirmedi. Yeniden denemeden önce televizyona bak",
   "said_installed": "Dosyaları yerinde ve PS3 şimdi onu menüsüne ekliyor",

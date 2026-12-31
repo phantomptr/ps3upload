@@ -40,6 +40,9 @@ export function Transfers({
   const now = transfers.filter((j) => j.status === "running");
   // Only what is under way or comes next; a stopped one goes on when somebody wants it.
   const coming = transfers.filter((j) => j.status === "running" || j.status === "queued");
+  /** The PS3s of this list, and the first that something is on its way to. */
+  const there = [...new Set(transfers.map((j) => j.console))];
+  const first = there.findIndex((id) => coming.some((j) => j.console === id));
   const speed = now[0]?.bytes_per_second;
   // The engine adds up what waits; a download is known when it starts.
   const known = coming.every((j) => j.bytes_total > 0);
@@ -72,7 +75,9 @@ export function Transfers({
       }
     >
       <ActionError text={clear.error} />
-      {coming.length > 0 && <PaceBar console={coming.every((j) => j.console === coming[0]!.console) ? coming[0]!.console : null} />}
+      {there.map((id, n) => (
+        <PaceBar key={id} console={id} name={there.length > 1 ? consoles.find((c) => c.id === id)?.name : undefined} coming={coming.some((j) => j.console === id)} limits={n === first} />
+      ))}
       {coming.length > 1 && known && speed && rest > 0 ? (
         <p className="mb-5 text-(--muted)">{t("activity_left", { time: duration(rest / speed) })}</p>
       ) : null}

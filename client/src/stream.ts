@@ -120,6 +120,8 @@ export class Player {
   /** Turns a JPEG into numbers. */
   private reader: CanvasRenderingContext2D | null = null;
   private size: Size = { w: 0, h: 0 };
+  private lastPicture = 0;
+  private checkPicture?: ReturnType<typeof setTimeout>;
   /** Pictures shown so far, also those of our own. */
   get shown() {
     return this.screen.drawn;
@@ -127,8 +129,8 @@ export class Player {
 
   constructor(
     host: HTMLElement,
-    /** The first picture, and every one of another size. */
-    private readonly onSize: (size: Size) => void,
+    /** The first picture, changes of size, and null when only sound or no packets arrive. */
+    private readonly onSize: (size: Size | null) => void,
     /** The pictures are damaged from now on, until the engine starts another session. */
     private readonly onDamaged: () => void = () => {},
     /** The browser keeps the sound back until somebody touches the page. */
@@ -190,8 +192,23 @@ export class Player {
   }
 
   private sized(w: number, h: number) {
+    this.lastPicture = performance.now();
+    if (this.checkPicture === undefined) this.checkPicture = setTimeout(this.checkVideo, 3000);
     if (this.size.w !== w || this.size.h !== h) this.onSize((this.size = { w, h }));
   }
+
+  // A PS3 may keep sending sound after the menu disappears. Only a decoded frame
+  // can end the wait, even when the game has the same resolution as the menu.
+  private checkVideo = () => {
+    const left = 3000 - (performance.now() - this.lastPicture);
+    if (left > 0) {
+      this.checkPicture = setTimeout(this.checkVideo, left);
+      return;
+    }
+    this.checkPicture = undefined;
+    this.size = { w: 0, h: 0 };
+    this.onSize(null);
+  };
 
   setSound(wish: SoundWish) {
     this.sound?.set(wish);
@@ -254,6 +271,7 @@ export class Player {
 
   stop() {
     this.stopped = true;
+    clearTimeout(this.checkPicture);
     this.reset();
     this.large?.terminate();
     this.large = null;

@@ -31,6 +31,10 @@ impl Default for Choice {
     }
 }
 
+pub fn is_limited() -> bool {
+    LIMIT.load(Relaxed) > 0
+}
+
 /// Waits so long that a piece takes its time. One for each file.
 #[derive(Default)]
 pub struct Brake {
@@ -116,7 +120,9 @@ impl Awake {
             c
         } else {
             let mut c = Command::new("systemd-inhibit");
-            c.args(["--what=idle:sleep", "--who=PS3Upload", "--why=Transfers", "sleep", "86400"]);
+            let wait =
+                format!("while kill -0 {} 2>/dev/null; do sleep 15; done", std::process::id());
+            c.args(["--what=idle:sleep", "--who=PS3Upload", "--why=Transfers", "sh", "-c", &wait]);
             c
         };
         // A phone or a small Linux has no such thing: then it is as it was.

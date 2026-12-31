@@ -794,6 +794,7 @@
   "said_after_game": "Akkor indul, amikor maga a játék már ott van",
   "said_other_plays": "Egy másik számítógép vagy ablak játszik most ezen a PS3-on",
   "said_not_paired": "Ezzel a PS3-mal még nincs eszköz párosítva a Remote Playhez, ezért itt nem látszik a képe. A kontroller működik",
+  "said_play_drops": "A PS3 újra és újra bontja a Remote Playt, ezért a PS3Upload nem próbálja tovább. Lehet, hogy ez a játék nem engedi. A kontroller kép nélkül is működik",
   "said_again": "{why}. Új próbálkozás...",
   "said_install_unknown": "A csomag a PS3-on van, de a konzol nem jelezte, hogy elindult-e a telepítés. Nézd meg a tévét, mielőtt újra próbálod",
   "said_installed": "A fájlok a helyükön vannak, és a PS3 most felveszi a játékot a menüjébe",

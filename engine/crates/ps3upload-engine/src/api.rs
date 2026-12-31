@@ -1071,6 +1071,9 @@ async fn remote_pairing(State(app): State<App>, Path(id): Path<String>) -> Api<p
     if c.helper_port == 0 {
         return Err(bad(NEEDS_HELPER));
     }
+    if !games::Busy::over(&id).await {
+        return Err(bad("The PS3 is starting or closing something. Wait a moment"));
+    }
     let pairing =
         play::pairing_status(&c).await.map_err(|why| ApiError(StatusCode::BAD_GATEWAY, why))?;
     Ok(Json(pairing))
@@ -1095,7 +1098,13 @@ async fn remote_pair(
     }
     let result =
         // To its end, also when the page goes away: without the restart the PS3 writes its old settings back.
-        tokio::spawn(async move { play::pair_remote(&c).await })
+        tokio::spawn(async move {
+            let busy = games::Busy::enter(&id).await?;
+            play::end_for_a_close(&id).await;
+            let done = play::pair_remote(&c).await;
+            busy.keep(Duration::from_secs(10));
+            done
+        })
             .await
             .map_err(bad)?
             .map_err(|why| ApiError(StatusCode::BAD_GATEWAY, why))?;
@@ -1129,9 +1138,14 @@ async fn power(
         PowerAction::Shutdown => Power::Shutdown,
         PowerAction::Restart => Power::Restart,
     };
+    // Somebody is there: what was wanted for later does not count any more.
+    app.more.off.forget(&id);
+    let busy = games::Busy::enter(&id).await.map_err(bad)?;
+    play::end_for_a_close(&id).await;
     if let Some(mut ftp) = our_helper(&c).await? {
         let word = if what == Power::Restart { "restart" } else { "off" };
         ftp.ask(&format!("XPOWER {word}")).await?;
+        busy.keep(Duration::from_secs(10));
         app.consoles.leave_alone(&id, Duration::from_secs(45));
         app.more.plugins.stopped(&id);
         return Ok(Json(json!({})));
@@ -1297,20 +1311,32 @@ struct MaybePath {
     path: Option<String>,
 }
 
+/// Also when whoever asked goes away: the PS3 goes on with it, and nobody may come in between.
+async fn to_its_end<T: Send + 'static>(
+    work: impl std::future::Future<Output = Result<T, ApiError>> + Send + 'static,
+) -> Result<T, ApiError> {
+    tokio::spawn(work).await.map_err(bad)?
+}
+
 /// Loads a disc image, or takes out the one that is loaded.
 async fn disc_load(
     State(app): State<App>,
     Path(id): Path<String>,
     Json(input): Json<MaybePath>,
 ) -> Api<Value> {
-    let _busy = games::Busy::begin(&id).map_err(bad)?;
-    let mut ftp = player(&app, &id).await?;
-    match input.path {
-        Some(path) => games::load_disc(&mut ftp, &paths::clean(&path)?).await.map_err(bad)?,
-        None => drop(ftp.ask_slowly("XDISC out").await?),
-    }
-    ftp.quit().await;
-    Ok(Json(json!({})))
+    let path = input.path.map(|p| paths::clean(&p)).transpose()?;
+    to_its_end(async move {
+        let _busy = games::Busy::enter(&id).await.map_err(bad)?;
+        play::is_open(&id).await.map_err(bad)?;
+        let mut ftp = player(&app, &id).await?;
+        match path {
+            Some(path) => games::load_disc(&mut ftp, &path).await.map_err(bad)?,
+            None => drop(ftp.ask_slowly("XDISC out").await?),
+        }
+        ftp.quit().await;
+        Ok(Json(json!({})))
+    })
+    .await
 }
 
 /// Starts a game or a disc image; without a path the disc that is in the drive.
@@ -1325,12 +1351,16 @@ async fn game_start(
             "PS3Upload is still sending or installing on this PS3. Wait until that is done",
         ));
     }
-    let _busy = games::Busy::begin(&id).map_err(bad)?;
-    let mut ftp = player(&app, &id).await?;
-    log::note("Starting a game");
-    games::start(&mut ftp, path.as_deref()).await.map_err(bad)?;
-    ftp.quit().await;
-    Ok(Json(json!({})))
+    to_its_end(async move {
+        let _busy = games::Busy::enter(&id).await.map_err(bad)?;
+        play::is_open(&id).await.map_err(bad)?;
+        let mut ftp = player(&app, &id).await?;
+        log::note("Starting a game");
+        games::start(&mut ftp, path.as_deref()).await.map_err(bad)?;
+        ftp.quit().await;
+        Ok(Json(json!({})))
+    })
+    .await
 }
 
 #[derive(Deserialize)]
@@ -1345,15 +1375,24 @@ async fn game_close(
     Path(id): Path<String>,
     Json(input): Json<CloseInput>,
 ) -> Api<Value> {
-    let _busy = games::Busy::begin(&id).map_err(bad)?;
-    let mut ftp = player(&app, &id).await?;
-    log::note("Closing a game");
+    let c = reach(&app, &id)?;
     let which =
         input.id.filter(|id| id.len() <= 9 && id.bytes().all(|b| b.is_ascii_alphanumeric()));
     let line = which.map_or("XGAME close".into(), |id| format!("XGAME close {id}"));
-    ftp.ask_slowly(&line).await?;
-    ftp.quit().await;
-    Ok(Json(json!({})))
+    to_its_end(async move {
+        let busy = games::Busy::enter(&id).await.map_err(bad)?;
+        if !play::end_for_a_close(&id).await {
+            return Err(bad("Remote Play has not ended yet. Try again in a moment"));
+        }
+        let mut ftp = player(&app, &id).await?;
+        log::note("Closing a game");
+        let closed = ftp.ask_slowly(&line).await;
+        busy.until_it_is_back(c);
+        closed?;
+        ftp.quit().await;
+        Ok(Json(json!({})))
+    })
+    .await
 }
 
 #[derive(Deserialize)]

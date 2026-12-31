@@ -794,6 +794,7 @@
   "said_after_game": "Startet, wenn das Spiel selbst da ist",
   "said_other_plays": "Ein anderer Computer oder ein anderes Fenster spielt gerade auf dieser PS3",
   "said_not_paired": "Mit dieser PS3 ist noch kein Gerät für Remote Play gekoppelt, daher ist ihr Bild hier nicht zu sehen. Der Controller funktioniert",
+  "said_play_drops": "Die PS3 beendet Remote Play immer wieder, deshalb versucht PS3Upload es nicht weiter. Vielleicht erlaubt dieses Spiel es nicht. Der Controller funktioniert auch ohne Bild",
   "said_again": "{why}. Neuer Versuch...",
   "said_install_unknown": "Das Paket ist auf der PS3, aber sie hat nicht gemeldet, ob die Installation begonnen hat. Schau auf den Fernseher, bevor du es noch einmal versuchst",
   "said_installed": "Die Dateien sind an ihrem Platz, und die PS3 nimmt das Spiel jetzt in ihr Menü auf",

@@ -5,7 +5,7 @@ import { DoctorCard } from "../DoctorCard";
 import { FolderDialog } from "../FolderDialog";
 import { duration, size, stamp } from "../format";
 import { type Item, sameGame, SYSTEMS } from "../library";
-import { remember } from "../newer";
+import { forgetNewer, remember } from "../newer";
 import type { Starter } from "../starter";
 import { t } from "../strings";
 import { TrophiesCard } from "../TrophiesCard";
@@ -265,7 +265,9 @@ function Updates({ console, id, name }: { console: string; id: string; name: str
   // Said once: the next time this page opens it offers to look again.
   const done = mine?.state === "done";
   useEffect(() => {
-    if (done) void api.endFetching().catch(() => undefined);
+    if (!done) return;
+    forgetNewer(console, id);
+    void api.endFetching().catch(() => undefined);
   }, [done]);
   const total = found?.updates.reduce((sum, u) => sum + u.size, 0) ?? 0;
   return (
@@ -301,7 +303,7 @@ function Updates({ console, id, name }: { console: string; id: string; name: str
       ) : (
         <div className="flex flex-wrap items-center gap-3">
           <p className="min-w-48 flex-1 text-(--muted)">{t("updates_body")}</p>
-          <Button busy={busy} onClick={() => run(async () => setFound(remember(id, await api.gameUpdates(console, id))))}>
+          <Button busy={busy} onClick={() => run(async () => setFound(remember(console, id, await api.gameUpdates(console, id))))}>
             {t("updates_look")}
           </Button>
         </div>

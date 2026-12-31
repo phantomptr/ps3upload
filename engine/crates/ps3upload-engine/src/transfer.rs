@@ -1109,6 +1109,7 @@ async fn fetch_file(
     if at < size {
         let mut down = ftp.retrieve(from, at).await?;
         let mut buf = vec![0u8; BLOCK];
+        let mut brake = Brake::default();
         loop {
             if let Err(stop) = check(handle) {
                 file.flush().await.map_err(io)?;
@@ -1121,6 +1122,7 @@ async fn fetch_file(
             file.write_all(&buf[..n]).await.map_err(io)?;
             at += n as u64;
             handle.live.lock().unwrap().moved(n as u64);
+            brake.after(n).await;
         }
         file.flush().await.map_err(io)?;
         down.finish().await?;

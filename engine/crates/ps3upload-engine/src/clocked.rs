@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::autosave::AutoSave;
 use crate::jobs::{now_ms, Queue, Status};
 use crate::log;
-use crate::off;
+use crate::off::{self, Off};
 use crate::store::{self, Consoles};
 
 const DAY: i64 = 24 * 60;
@@ -142,6 +142,7 @@ impl Clocked {
         consoles: Arc<Consoles>,
         queue: Arc<Queue>,
         autosave: Arc<AutoSave>,
+        off: Arc<Off>,
     ) {
         loop {
             tokio::time::sleep(Duration::from_secs(20)).await;
@@ -161,13 +162,20 @@ impl Clocked {
                         let _ = autosave.look(&console, &queue).await;
                     }
                     What::Off if off::busy(&queue, &task.console) => {
-                        // Not in the middle of a transfer: right after the last one.
-                        log::note("Transfers run: the PS3 stays on");
+                        // Not in the middle of a transfer: after the last one.
+                        let _ = off.want(&task.console, true, &queue);
+                        log::note("Transfers run: the PS3 is turned off after them");
                     }
-                    What::Off => match off::turn_off(&console).await {
-                        Ok(true) => consoles.leave_alone(&task.console, Duration::from_secs(45)),
-                        _ => log::note("The PS3 stays on: it is off already, or something runs"),
-                    },
+                    What::Off => {
+                        match off::turn_off(&console, || !off::busy(&queue, &task.console)).await {
+                            Ok(true) => {
+                                consoles.leave_alone(&task.console, Duration::from_secs(45))
+                            }
+                            _ => {
+                                log::note("The PS3 stays on: it is off already, or something runs")
+                            }
+                        }
+                    }
                 }
             }
         }

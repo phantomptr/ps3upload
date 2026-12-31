@@ -49,6 +49,8 @@ const PAIRS: Duration = Duration::from_secs(45);
 const OPENS: Duration = Duration::from_secs(25);
 /// Open, it still needs a moment before it takes a connection.
 const ANSWERS: u32 = 12;
+/// So long the menu gets when it did not open Remote Play, before it is asked once more.
+const MENU_COMES: Duration = Duration::from_secs(5);
 /// It refuses who did not search for it first; just opened, it takes connections before it hears searches.
 const NO_SEARCH_YET: &str = "80029841";
 const ANSWERS_EVERY: Duration = Duration::from_millis(500);
@@ -70,7 +72,14 @@ const QUIET: Duration = Duration::from_millis(1200);
 const LONGEST: Duration = Duration::from_secs(60);
 /// The PS3 also hangs up when a game starts or ends, and its Remote Play answers again only when that is ready.
 const COMES_BACK: Duration = Duration::from_secs(45);
+/// A game that starts breaks it once to three times. One that broke it every 10 s was connected to again for minutes, and the PS3
+/// went away when it was closed (2026-12-31).
+const DROPS: u32 = 6;
+const DROPS_WITHIN: Duration = Duration::from_secs(20);
+const DROPS_SAYS: &str = "The PS3 keeps ending Remote Play, so PS3Upload stopped trying. This game may not allow it. The controller also works without the picture";
 const COMES_BACK_WAIT: Duration = Duration::from_millis(700);
+/// So long nobody connects after a game hung up that had been running.
+const GAME_ENDS: Duration = Duration::from_secs(10);
 /// From then on the page says that it waits.
 const SAYS_SO: u32 = 2;
 /// A session that ends sooner than this did not work.
@@ -468,7 +477,13 @@ async fn live(
             try_it = Live::open(at, &device).await;
         }
         if let (Err(PremoError::NotRunning(_)), false) = (&try_it, *opened) {
-            if let Err(why) = plugin.remote("open").await {
+            let mut asked = plugin.remote("open").await;
+            if matches!(&asked, Err(why) if why.contains("did not open")) {
+                // Seen on a real PS3 right after a game was closed: its menu was not all there yet.
+                sleep(MENU_COMES).await;
+                asked = plugin.remote("open").await;
+            }
+            if let Err(why) = asked {
                 log::note(&format!("Remote Play was not opened on the PS3: {why}"));
                 return Err(format!(
                     "PS3Upload could not open Remote Play on the PS3: {why}. You can open it there: Network > Remote Play"
@@ -705,6 +720,9 @@ async fn keep_playing(
     let gone = async { while page.changed().await.is_ok() {} };
     tokio::pin!(gone);
     let mut short = 0;
+    let mut drops = 0;
+    // Since when the PS3 has not hung up.
+    let mut steady = Instant::now();
     let mut well = Instant::now();
     let mut kind = String::new();
     loop {
@@ -716,6 +734,7 @@ async fn keep_playing(
             kind = is;
         }
         let large = now.session.is_large();
+        let in_game = now.session.mode == "GAME";
         let mut work = JoinSet::new();
         work.spawn(pump(now.video, to.clone()));
         work.spawn(pump(now.audio, to.clone()));
@@ -733,6 +752,26 @@ async fn keep_playing(
             short += 1;
         } else {
             (short, well) = (0, Instant::now());
+        }
+        // Hung up by the PS3 again and again, soon after it was there: that is no game that starts. Sessions that we end
+        // to have a clean picture do not count.
+        let hung_up = why.as_deref().is_some_and(|w| !w.is_empty());
+        let ran = steady.elapsed() >= DROPS_WITHIN;
+        if hung_up {
+            drops = if ran { 1 } else { drops + 1 };
+        }
+        if drops >= DROPS {
+            log::note("Remote Play broke too often: not tried again");
+            let _ = to.send(Out::Over(DROPS_SAYS.into())).await;
+            return;
+        }
+        // A game that ran and then hung up has most likely ended, whoever ended it: the PS3 is left alone for a while.
+        if in_game && hung_up && ran {
+            let _ = to.send(Out::Waiting).await;
+            tokio::select! {
+                () = &mut gone => why = None,
+                () = sleep(GAME_ENDS) => {}
+            }
         }
         let mut next = None;
         for turn in short.. {
@@ -766,20 +805,136 @@ async fn keep_playing(
         if !why.as_deref().unwrap_or_default().is_empty() {
             log::note(&format!("Remote Play came back after: {}", why.unwrap_or_default()));
         }
+        if hung_up {
+            steady = Instant::now();
+        }
         now = live;
         let _ = to.send(Out::Packet(Packet::Reset)).await;
     }
 }
 
+/// What plays now, by console. On 2026-12-31 a real PS3 went away some 15 s after a game was closed, twice, while we
+/// connected to its Remote Play again in the middle of that; closed without a session it stayed. So what plays ends first,
+/// and nobody connects before the game is gone.
+static ON_AIR: std::sync::Mutex<Vec<OnAir>> = std::sync::Mutex::new(Vec::new());
+/// Remote Play that was opened by us and left open for a game that was closed.
+static LEFT_OPEN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+struct OnAir {
+    console: String,
+    number: u64,
+    end: watch::Sender<bool>,
+    /// It opens or closes Remote Play in the PS3's menu now: nothing else may press there.
+    in_menu: Arc<AtomicBool>,
+}
+
+/// Takes it off the list however it ends.
+struct Entry(u64, Arc<AtomicBool>);
+
+impl Drop for Entry {
+    fn drop(&mut self) {
+        ON_AIR.lock().unwrap().retain(|o| o.number != self.0);
+    }
+}
+
+fn on_air(console: &str) -> (Entry, watch::Receiver<bool>) {
+    static NUMBER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let number = NUMBER.fetch_add(1, Ordering::Relaxed);
+    let (end, ends) = watch::channel(false);
+    let in_menu = Arc::new(AtomicBool::new(true));
+    let mine = OnAir { console: console.into(), number, end, in_menu: in_menu.clone() };
+    ON_AIR.lock().unwrap().push(mine);
+    (Entry(number, in_menu), ends)
+}
+
+/// Before a game is started: what connects is through with the PS3's menu.
+pub async fn is_open(console: &str) -> Result<(), String> {
+    for _ in 0..300 {
+        let opens = |o: &OnAir| o.console == console && o.in_menu.load(Ordering::Relaxed);
+        if !ON_AIR.lock().unwrap().iter().any(opens) {
+            return Ok(());
+        }
+        sleep(Duration::from_millis(100)).await;
+    }
+    Err("Remote Play is being opened on the PS3. Try again in a moment".into())
+}
+
+/// A page that does not read any more holds nothing up.
+async fn tell(page: &mut WebSocket, what: Message) -> bool {
+    matches!(timeout(Duration::from_secs(5), page.send(what)).await, Ok(Ok(())))
+}
+
+/// So long the PS3 gets after the last session, to be done with it.
+const SETTLES: Duration = Duration::from_secs(3);
+
+/// Ends what plays, before a game is closed. The caller holds `games::Busy`, so that nobody begins anew meanwhile.
+/// `false`: it did not end, and the game must stay.
+pub async fn end_for_a_close(console: &str) -> bool {
+    let left = || {
+        let all = ON_AIR.lock().unwrap();
+        let mine: Vec<_> = all.iter().filter(|o| o.console == console).collect();
+        for one in &mine {
+            one.end.send_replace(true);
+        }
+        mine.len()
+    };
+    if left() == 0 {
+        return true;
+    }
+    // One that is just being opened may take its time.
+    for _ in 0..450 {
+        sleep(Duration::from_millis(100)).await;
+        if left() == 0 {
+            sleep(SETTLES).await;
+            return true;
+        }
+    }
+    false
+}
+
 /// Plays until the page goes away or the PS3 does.
 pub async fn run(mut page: WebSocket, c: Console, picture: bool, menu: bool) {
     let over = |why: String| message(Out::Over(why)).unwrap();
+    let (entry, mut ends) = loop {
+        // On the list first and then a look: so one that begins to close meanwhile finds it there.
+        let mine = on_air(&c.id);
+        if !crate::games::Busy::is(&c.id) {
+            break mine;
+        }
+        drop(mine);
+        let waits = crate::games::Busy::over(&c.id);
+        tokio::pin!(waits);
+        loop {
+            tokio::select! {
+                free = &mut waits => match free {
+                    true => break,
+                    false => {
+                        let why = "The PS3 is starting or closing something. Wait a moment";
+                        tell(&mut page, over(why.into())).await;
+                        return;
+                    }
+                },
+                got = page.recv() => if matches!(got, None | Some(Err(_) | Ok(Message::Close(_)))) {
+                    return;
+                },
+            }
+        }
+    };
     let alone = QUESTION.lock().await;
     let reached = plugin(&c).await;
     drop(alone);
     let mut plugin = match reached {
         Ok(plugin) => plugin,
-        Err(why) => return drop(page.send(over(why)).await),
+        Err(why) => {
+            tell(&mut page, over(why)).await;
+            return;
+        }
+    };
+    let ours = {
+        let mut left = LEFT_OPEN.lock().unwrap();
+        let before = left.len();
+        left.retain(|id| *id != c.id);
+        left.len() < before
     };
     let mut opened = false;
     let (live, why) = match picture {
@@ -789,6 +944,7 @@ pub async fn run(mut page: WebSocket, c: Console, picture: bool, menu: bool) {
         },
         false => (None, None),
     };
+    entry.1.store(false, Ordering::Relaxed);
     // A picture of the menu that nobody took yet holds up the next: better fewer than late ones.
     let (out, mut from_ps3) = mpsc::channel(if menu && live.is_none() { 1 } else { 64 });
     let (state, watched) = watch::channel(PAD_AT_REST);
@@ -820,11 +976,17 @@ pub async fn run(mut page: WebSocket, c: Console, picture: bool, menu: bool) {
         true => Err(tokio::spawn(show_menu(plugin, out.clone()))),
         false => Ok(plugin),
     };
+    let mut closing = false;
     let ready = json!({ "type": "ready", "picture": !own_pad || menu, "why": why });
-    if page.send(Message::Text(ready.to_string().into())).await.is_ok() {
+    if tell(&mut page, Message::Text(ready.to_string().into())).await {
         let mut still_here = interval(STILL_HERE);
         loop {
             let changed = tokio::select! {
+                () = async { let _ = ends.wait_for(|end| *end).await; } => {
+                    closing = true;
+                    tell(&mut page, Message::Text(json!({ "type": "closing" }).to_string().into())).await;
+                    break;
+                }
                 got = page.recv() => match got {
                     Some(Ok(Message::Binary(b))) => match PadState::try_from(&b[..]) {
                         Ok(new) => {
@@ -843,7 +1005,7 @@ pub async fn run(mut page: WebSocket, c: Console, picture: bool, menu: bool) {
                 Some(o) = from_ps3.recv() => {
                     let ends = matches!(o, Out::Over(_) | Out::Packet(Packet::Off));
                     let sent = match message(o) {
-                        Some(m) => page.send(m).await.is_ok(),
+                        Some(m) => tell(&mut page, m).await,
                         None => true,
                     };
                     if ends || !sent {
@@ -856,7 +1018,7 @@ pub async fn run(mut page: WebSocket, c: Console, picture: bool, menu: bool) {
             let now = *state.borrow();
             // Without a picture, the first tick already makes the controller appear on the PS3.
             if own_pad && changed && send_pad(&to_plugin, &now).await.is_err() {
-                let _ = page.send(over("The connection to the PS3 broke".into())).await;
+                tell(&mut page, over("The connection to the PS3 broke".into())).await;
                 break;
             }
         }
@@ -874,7 +1036,14 @@ pub async fn run(mut page: WebSocket, c: Console, picture: bool, menu: bool) {
     if let Some(playing) = playing {
         let _ = playing.await;
     }
-    if opened {
+    let opened = opened || ours;
+    if closing {
+        // A game runs: its Remote Play cannot be closed, and is asked for again after it.
+        if opened {
+            LEFT_OPEN.lock().unwrap().push(c.id.clone());
+        }
+    } else if opened {
+        entry.1.store(true, Ordering::Relaxed);
         close_remote(&c).await;
     }
 }

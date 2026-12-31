@@ -1,6 +1,7 @@
 //! "Why does it not start?" Looks at everything about one game that can be known from outside.
 
 use ps3upload_core::ftp::{Ftp, FtpError};
+use ps3upload_core::iso::System;
 use ps3upload_core::paths;
 use serde::Serialize;
 
@@ -59,7 +60,8 @@ pub async fn look(ftp: &mut Ftp, path: &str) -> Result<Vec<Finding>, FtpError> {
     let mut all = Vec::new();
     let version = library::small(ftp, "/dev_flash/vsh/etc/version.txt", 4096).await.ok().flatten();
     let system = version.and_then(|v| system_of(&String::from_utf8_lossy(&v)));
-    if discs::system_of(path).is_some() {
+    if let Some(system_there) = discs::system_of(path) {
+        let ps3 = system_there == System::Ps3;
         let folder = paths::parent(path);
         let entries = ftp.list(folder).await?.map(|l| l.entries).unwrap_or_default();
         let names: Vec<_> = entries.iter().map(|e| e.name.clone()).collect();
@@ -74,6 +76,10 @@ pub async fn look(ftp: &mut Ftp, path: &str) -> Result<Vec<Finding>, FtpError> {
         } else {
             match discs::look_there(ftp, path, file.size, &file.modified).await {
                 Ok(info) if info.encrypted => all.push(say("encrypted", Level::Bad, None)),
+                // Films cannot all be read here.
+                Ok(info) if ps3 && info.system != System::Ps3 => {
+                    all.push(say("unreadable", Level::Bad, None));
+                }
                 Ok(info) => {
                     all.push(say("disc", Level::Ok, info.title));
                 }

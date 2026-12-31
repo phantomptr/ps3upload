@@ -63,7 +63,12 @@ pub async fn serve(
     let off = std::sync::Arc::new(off::Off::default());
     tokio::spawn(off.clone().run(consoles.clone(), queue.clone()));
     let clocked = clocked::Clocked::open(state);
-    tokio::spawn(clocked.clone().run(consoles.clone(), queue.clone(), autosave.clone()));
+    tokio::spawn(clocked.clone().run(
+        consoles.clone(),
+        queue.clone(),
+        autosave.clone(),
+        off.clone(),
+    ));
     let alerts = alerts::Alerts::open(state);
     tokio::spawn(alerts.clone().run(queue.clone(), consoles.clone()));
     let played = played::Book::open(state);

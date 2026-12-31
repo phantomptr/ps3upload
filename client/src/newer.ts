@@ -3,6 +3,7 @@ import { useSyncExternalStore } from "react";
 import { api, type GameUpdate } from "./api";
 import type { Item } from "./library";
 
+/** By PS3 and game: another PS3 may have another version. */
 const found = new Map<string, number>();
 let now: { count: number; left: number; failed: number } | null = null;
 let version = 0;
@@ -17,8 +18,8 @@ const listen = (l: () => void) => {
 };
 
 export const canUpdate = (id: string | null): id is string => /^[A-Z]{4}\d{5}$/.test(id ?? "");
-export function remember<T extends { updates: GameUpdate[] }>(id: string, answer: T): T {
-  found.set(id, answer.updates.length);
+export function remember<T extends { updates: GameUpdate[] }>(console: string, id: string, answer: T): T {
+  found.set(`${console} ${id}`, answer.updates.length);
   tell();
   return answer;
 }
@@ -32,7 +33,7 @@ export async function lookForAll(console: string, games: Item[]): Promise<{ newe
   let failed = 0;
   for (const id of ids) {
     try {
-      if (remember(id, await api.gameUpdates(console, id)).updates.length) newer += 1;
+      if (remember(console, id, await api.gameUpdates(console, id)).updates.length) newer += 1;
     } catch {
       failed += 1;
     }
@@ -44,7 +45,12 @@ export async function lookForAll(console: string, games: Item[]): Promise<{ newe
   return { newer, failed };
 }
 
-export function useNewer() {
+/** It was installed: nothing is known until somebody asks again. */
+export function forgetNewer(console: string, id: string) {
+  if (found.delete(`${console} ${id}`)) tell();
+}
+
+export function useNewer(console: string) {
   useSyncExternalStore(listen, () => version);
-  return { looking: now, has: (id: string | null) => !!id && (found.get(id) ?? 0) > 0 };
+  return { looking: now, has: (id: string | null) => !!id && (found.get(`${console} ${id}`) ?? 0) > 0 };
 }

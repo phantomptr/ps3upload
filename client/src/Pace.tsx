@@ -48,21 +48,19 @@ export function PaceCard() {
   );
 }
 
-/** Over what is being sent. `console`: the PS3 all of it goes to; `null` when there are several. */
-export function PaceBar({ console }: { console: string | null }) {
+/** Over what is being sent to one PS3. `limits`: with the speed limit, which is for all of them. `name`: when there are several. */
+export function PaceBar({ console, name, coming, limits }: { console: string; name?: string; coming: boolean; limits: boolean }) {
   const { pace, choose, error } = usePace();
-  const [off, setOff] = useState<boolean | null>(null);
+  const [off, setOff] = useState(false);
   const { error: offError, run } = useAction();
-  useEffect(() => {
-    setOff(null);
-    if (console) void api.offWhenDone(console).then((now) => setOff(now.on), () => undefined);
-  }, [console]);
-  if (!pace) return null;
+  useEffect(() => void api.offWhenDone(console).then((now) => setOff(now.on), () => undefined), [console, coming]);
+  // After the last transfer only what can still be called off.
+  if (!pace || (!coming && !off)) return null;
   return (
     <section className="card mb-5 px-4 py-2" aria-label={t("pace_title")}>
       <div className="flex flex-wrap items-center gap-x-8">
-        <Limit pace={pace} choose={choose} />
-        {console && off !== null && <Check label={t("pace_off")} checked={off} onChange={(on) => void run(async () => setOff((await api.setOffWhenDone(console, on)).on))} />}
+        {limits && <Limit pace={pace} choose={choose} />}
+        <Check label={name ? `${name}: ${t("pace_off")}` : t("pace_off")} checked={off} onChange={(on) => void run(async () => setOff((await api.setOffWhenDone(console, on)).on))} />
       </div>
       {off && <p className="pb-1 text-xs text-(--muted)">{t("pace_off_about")}</p>}
       <ActionError text={error ?? offError} />

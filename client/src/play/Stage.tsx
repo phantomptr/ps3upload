@@ -130,6 +130,14 @@ export function Stage({
       notify({ tone: "bad", title: t("float_failed") });
     }
   };
+  // It may float since before this screen was opened again.
+  useEffect(() => {
+    const there = document.pictureInPictureElement;
+    if (there instanceof HTMLVideoElement && !floats) {
+      setFloats(there);
+      there.addEventListener("leavepictureinpicture", () => setFloats(null), { once: true });
+    }
+  }, []);
   useEffect(() => {
     if (floats && !playing) void document.exitPictureInPicture?.().catch(() => undefined);
   }, [floats, playing]);
@@ -295,6 +303,8 @@ export function Stage({
   useEffect(() => {
     if (clip && !on) clip.stop();
   }, [clip, !on]);
+  // Elsewhere nobody could stop it: what there is of it is saved.
+  useEffect(() => (clip ? () => clip.stop() : undefined), [clip]);
 
   // Over a pause of the PS3 too: only the end of it all ends this.
   useEffect(() => {

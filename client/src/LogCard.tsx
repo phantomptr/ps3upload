@@ -15,6 +15,16 @@ export function LogCard() {
   useEffect(() => end.current?.scrollTo(0, end.current.scrollHeight), [lines]);
   const wanted = words.trim().toLowerCase();
   const shown = (lines ?? []).filter((l) => l.toLowerCase().includes(wanted)).join("\n");
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(shown);
+    } catch {
+      // A page from another computer has no clipboard: mark it, and copy that the old way.
+      if (end.current) getSelection()?.selectAllChildren(end.current);
+      if (!document.execCommand("copy")) return;
+    }
+    notify({ tone: "info", title: t("log_copied") });
+  };
   return (
     <Card icon={ScrollText} title={t("log_title")}>
       <p className="mb-3 max-w-3xl text-(--muted)">{t("log_about")}</p>
@@ -29,7 +39,7 @@ export function LogCard() {
             <Button icon={<RefreshCw size={16} />} busy={busy} onClick={load}>
               {t("files_again")}
             </Button>
-            <Button icon={<Copy size={16} />} disabled={!shown} onClick={() => void navigator.clipboard?.writeText(shown).then(() => notify({ tone: "info", title: t("log_copied") }), () => undefined)}>
+            <Button icon={<Copy size={16} />} disabled={!shown} onClick={() => void copy()}>
               {t("log_copy")}
             </Button>
           </div>

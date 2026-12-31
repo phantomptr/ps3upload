@@ -824,6 +824,7 @@ export const en = {
   said_after_game: "Starts when the game itself is there",
   said_other_plays: "Another computer or window plays this PS3 now",
   said_not_paired: "No device is paired with this PS3 for Remote Play yet, so it does not show its picture here. The controller works",
+  said_play_drops: "The PS3 keeps ending Remote Play, so PS3Upload stopped trying. This game may not allow it. The controller also works without the picture",
   said_again: "{why}. Trying again...",
   said_install_unknown: "The package is on the PS3, but it did not say whether the install started. Look at the TV before you try again",
   said_installed: "Its files are in place, and the PS3 adds it to its menu now",

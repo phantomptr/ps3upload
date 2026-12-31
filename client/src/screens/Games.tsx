@@ -129,7 +129,7 @@ export function Games({
   };
 
   const { status, refresh } = live;
-  const newer = useNewer();
+  const newer = useNewer(console.id);
   const openPage = (g: Item) => {
     if (!page) was.current = scroller()?.scrollTop ?? 0;
     go("games", { game: g.path });

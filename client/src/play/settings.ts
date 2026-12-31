@@ -77,6 +77,8 @@ export interface Controls {
   macros: readonly Macro[];
   /** What is other in one game, by its ID. */
   games: Readonly<Record<string, GameControls>>;
+  /** Games whose own ones are kept, but not used now. */
+  aside: readonly string[];
 }
 /** What can be chosen for one game alone. Controllers and the on-screen one are the same everywhere. */
 const OWN = ["keys", "buttons", "combo", "turbo", "rate", "mouse", "macros"] as const;
@@ -182,6 +184,7 @@ export function readControls(v: unknown): Controls {
     macros: readMacros(all.macros),
     // Without games of their own: one step down is enough.
     games: entries(all.games, (own, id) => (/^[A-Z0-9]{4,12}$/.test(id) ? ownOf(readControls({ ...object(own), games: null })) : undefined)),
+    aside: Array.isArray(all.aside) ? all.aside.filter((id): id is string => typeof id === "string" && id in object(all.games)) : [],
   };
 }
 
@@ -207,7 +210,7 @@ let shown: Controls | null = null;
 export function controls(): Controls {
   if (shown) return shown;
   const base = all();
-  const own = game && base.games[game.id];
+  const own = game && usesOwn(base, game.id) && base.games[game.id];
   return (shown = own ? { ...base, ...own } : base);
 }
 export const currentGame = () => game;
@@ -218,16 +221,21 @@ export function setGame(next: { id: string; title: string } | null) {
   shown = null;
   for (const tell of listeners) tell();
 }
-/** Whether this game has controls of its own. They begin as those of all games. */
+/** Whether this game uses controls of its own. */
+export const usesOwn = (c: Controls, id: string) => id in c.games && !c.aside.includes(id);
+/** Turns them on or off. Turned off they are kept for the next time. They begin as those of all games. */
 export function ownControls(on: boolean) {
   if (!game) return;
-  const { [game.id]: _, ...others } = all().games;
-  store({ ...all(), games: on ? { ...others, [game.id]: ownOf(all()) } : others });
+  const base = all();
+  const { id } = game;
+  const others = base.aside.filter((x) => x !== id);
+  if (!on) store({ ...base, aside: id in base.games ? [...others, id] : others });
+  else store({ ...base, aside: others, games: { ...base.games, [id]: base.games[id] ?? ownOf(base) } });
 }
 
 export function setControls(change: Partial<Controls>) {
   const base = all();
-  const own = game && base.games[game.id];
+  const own = game && usesOwn(base, game.id) && base.games[game.id];
   if (!own) return store({ ...base, ...change });
   const mine = Object.fromEntries(Object.entries(change).filter(([k]) => (OWN as readonly string[]).includes(k)));
   const rest = Object.fromEntries(Object.entries(change).filter(([k]) => !(OWN as readonly string[]).includes(k)));

@@ -133,14 +133,19 @@ impl Url {
             (_, Some(same)) => format!("Range: bytes={from}-\r\nIf-Range: {same}\r\n"),
             (_, None) => format!("Range: bytes={from}-\r\n"),
         };
-        let login = self.login.as_ref();
-        let login = login.map(|l| format!("Authorization: Basic {}\r\n", base64(l.as_bytes())));
         format!(
             "GET {} HTTP/1.1\r\nHost: {}{port}\r\nUser-Agent: PS3Upload\r\nAccept: */*\r\n{range}{}Connection: close\r\n\r\n",
             self.path,
             self.host,
-            login.unwrap_or_default()
+            self.login_line()
         )
+    }
+
+    fn login_line(&self) -> String {
+        let login = self.login.as_ref();
+        login.map_or_else(String::new, |l| {
+            format!("Authorization: Basic {}\r\n", base64(l.as_bytes()))
+        })
     }
 
     /// The name of the file at its end.
@@ -331,9 +336,10 @@ pub async fn post(url: &Url, json: &str) -> Result<(), String> {
     let usual = url.port == if url.tls { 443 } else { 80 };
     let port = if usual { String::new() } else { format!(":{}", url.port) };
     let request = format!(
-        "POST {} HTTP/1.1\r\nHost: {}{port}\r\nUser-Agent: PS3Upload\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{json}",
+        "POST {} HTTP/1.1\r\nHost: {}{port}\r\nUser-Agent: PS3Upload\r\n{}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{json}",
         url.path,
         url.host,
+        url.login_line(),
         json.len()
     );
     let answer = timeout(WAIT, ask(url, &request))

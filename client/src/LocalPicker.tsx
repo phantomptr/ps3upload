@@ -313,7 +313,8 @@ export function LocalPicker({
                         e.stopPropagation();
                         setNaming(null);
                       }
-                      if (e.key === "Enter") {
+                      // While an input method is open, Enter only takes its word.
+                      if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                         e.preventDefault();
                         make();
                       }

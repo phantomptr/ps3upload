@@ -238,6 +238,14 @@ picture 20 to 45 s into every session, so a new one starts every 19 s; a game's 
   then has the game twice, the disc and its update (`GD`): the update's page starts the disc.
 - Starting from the app (2026-12-30, that PS3): image loaded and game started in 4.7 s, `XGAME close` back in the menu in 15 s. Loading an
   image often starts the game by itself, not always.
+- **A game closed during a Remote Play session** (2026-12-31, that PS3): twice the app closed a game while it showed it (02:39:53 and
+  02:45:53 ET). The second time the log shows Remote Play connected to again 6 s into the close; both times the PS3 was gone after 15 s and
+  back in its menu, with the helper, a minute later. Closed without a session: fine. Now what plays ends first, 3 s pass, the game is closed, and
+  nobody connects before the helper says `menu` and 2 s more (`games.rs` `Busy::until_it_is_back`, `play.rs` `end_for_a_close`). One round with
+  Minecraft and a first version of this was fine: closed in 12 s, all of the menu back 10 s later, a picture again, 47 s watched.
+  A game that hangs up by itself after running for 20 s (PS button) gets 10 s before anybody connects. Six short sessions in a row: not tried again.
+  Left for the next PS3 programs: a second device's engine does not know of the first one's session; `play` could count the calm menu from 0
+  for a new connection; the helper should ask `game_plugin` nothing after `GAME_EXIT` until the mode was XMB.
 
 On other firmware most games do not allow Remote Play; the menu, PS1 games and many PSN titles do.
 

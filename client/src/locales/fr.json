@@ -794,6 +794,7 @@
   "said_after_game": "Commence quand le jeu lui-même est arrivé",
   "said_other_plays": "Un autre ordinateur ou une autre fenêtre joue déjà sur cette PS3",
   "said_not_paired": "Aucun appareil n'est encore jumelé avec cette PS3 pour Remote Play, son image ne s'affiche donc pas ici. La manette fonctionne",
+  "said_play_drops": "La PS3 met sans cesse fin à Remote Play, alors PS3Upload n'essaie plus. Ce jeu ne le permet peut-être pas. La manette marche aussi sans l'image",
   "said_again": "{why}. Nouvel essai...",
   "said_install_unknown": "Le paquet est sur la PS3, mais elle n'a pas dit si l'installation a commencé. Regardez le téléviseur avant de réessayer",
   "said_installed": "Ses fichiers sont en place, et la PS3 l'ajoute maintenant à son menu",

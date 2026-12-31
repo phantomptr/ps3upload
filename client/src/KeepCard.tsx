@@ -1,5 +1,5 @@
 import { ArchiveRestore } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api, type Console, orMissing } from "./api";
 import { FolderDialog } from "./FolderDialog";
 import { t } from "./strings";
@@ -17,28 +17,34 @@ type Kind = (typeof KINDS)[number][0];
 export function KeepCard({ console, onSent }: { console: Console; onSent: () => void }) {
   const [wanted, setWanted] = useState<ReadonlySet<Kind>>(new Set(KINDS.map(([k]) => k)));
   const [choosing, setChoosing] = useState(false);
+  /** Another try after a failure does not send again what is on its way. */
+  const sent = useRef(new Set<string>());
   const begin = async (into: string) => {
-    const day = new Date().toLocaleDateString("sv");
-    const folder = (await api.localMkdir(into, `${console.name.replace(/[<>:"/\\|?*]/g, "_").trim() || "PS3"} ${day}`)).path;
-    let count = 0;
+    /** All is looked at first: a failure in the middle must not leave half of it on its way. */
+    const all: { from: string; user?: string }[] = [];
     if (wanted.has("saves")) {
       // Each user has saves of their own, which would all be called the same.
       for (const user of (await api.saves(console.id)).users) {
         const { entries } = await api.files(console.id, `/dev_hdd0/home/${user}/savedata`).catch(orMissing({ entries: [] }));
         if (!entries.length) continue;
-        const mine = (await api.localMkdir(folder, user)).path;
-        await api.fetch(console.id, `/dev_hdd0/home/${user}/savedata`, mine);
-        count += 1;
+        all.push({ from: `/dev_hdd0/home/${user}/savedata`, user });
       }
     }
     for (const kind of ["photo", "video", "music"] as const) {
       if (!wanted.has(kind)) continue;
       const { entries } = await api.files(console.id, `/dev_hdd0/${kind}`).catch(orMissing({ entries: [] }));
       if (!entries.length) continue;
-      await api.fetch(console.id, `/dev_hdd0/${kind}`, folder);
-      count += 1;
+      all.push({ from: `/dev_hdd0/${kind}` });
     }
-    if (!count) throw new Error(t("keep_nothing"));
+    if (!all.length) throw new Error(t("keep_nothing"));
+    const day = new Date().toLocaleDateString("sv");
+    const folder = (await api.localMkdir(into, `${console.name.replace(/[<>:"/\\|?*]/g, "_").trim() || "PS3"} ${day}`)).path;
+    for (const { from, user } of all) {
+      if (sent.current.has(`${folder} ${from}`)) continue;
+      await api.fetch(console.id, from, user ? (await api.localMkdir(folder, user)).path : folder);
+      sent.current.add(`${folder} ${from}`);
+    }
+    sent.current.clear();
     onSent();
   };
   return (

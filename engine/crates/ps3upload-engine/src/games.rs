@@ -1,16 +1,20 @@
 //! Starting and closing games on the PS3, disc images, a game's page, and what may be tidied up.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::sync::Mutex;
+use std::time::Duration;
 
 use ps3upload_core::ftp::{Ftp, FtpError};
 use ps3upload_core::iso;
 use ps3upload_core::paths;
 use ps3upload_core::pkg::{self, sfo_text};
 use serde::Serialize;
+use tokio::time::{sleep, Instant};
 
 use crate::discs;
 use crate::library::{self, GAMES, SFO};
+use crate::store::Console;
+use crate::transfer::connect;
 
 /// What runs on the PS3.
 #[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
@@ -29,22 +33,88 @@ pub struct InDrive {
     pub path: Option<String>,
 }
 
-/// Consoles that start or close a game now. Until that is over they are asked nothing about it.
-static BUSY: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+/// Consoles that start or close a game now; `true`: that is done, and the PS3's menu is on its way back. Until that is over they are asked nothing about it.
+static BUSY: Mutex<Option<HashMap<String, bool>>> = Mutex::new(None);
+/// So long the next one waits for the menu to come back after a game.
+const COMES: Duration = Duration::from_secs(60);
 
 pub struct Busy(String);
 
 impl Busy {
     pub fn begin(console: &str) -> Result<Self, String> {
         let mut all = BUSY.lock().unwrap();
-        if !all.get_or_insert_default().insert(console.into()) {
+        let all = all.get_or_insert_default();
+        if all.contains_key(console) {
             return Err("The PS3 is starting or closing something. Wait a moment".into());
         }
+        all.insert(console.into(), false);
         Ok(Self(console.into()))
     }
 
+    /// The same, but the menu may first come back after a game.
+    pub async fn enter(console: &str) -> Result<Self, String> {
+        let end = Instant::now() + COMES;
+        loop {
+            let comes = BUSY.lock().unwrap().as_ref().and_then(|all| all.get(console).copied());
+            if comes != Some(true) || Instant::now() > end {
+                return Self::begin(console);
+            }
+            sleep(Duration::from_millis(250)).await;
+        }
+    }
+
+    /// Whether nothing starts or closes any more, after a while.
+    pub async fn over(console: &str) -> bool {
+        let end = Instant::now() + COMES;
+        while Self::is(console) {
+            if Instant::now() > end {
+                return false;
+            }
+            sleep(Duration::from_millis(250)).await;
+        }
+        true
+    }
+
+    fn comes_back(&self) {
+        if let Some(comes) = BUSY.lock().unwrap().get_or_insert_default().get_mut(&self.0) {
+            *comes = true;
+        }
+    }
+
+    /// Nobody connects to a PS3 that goes down.
+    pub fn keep(self, time: Duration) {
+        tokio::spawn(async move {
+            sleep(time).await;
+            drop(self);
+        });
+    }
+
+    /// Holds it until the PS3 is itself again. The PS3 says that a game is gone some 6 s before all of its menu is back, and
+    /// Remote Play must not be asked for in between.
+    pub fn until_it_is_back(self, c: Console) {
+        self.comes_back();
+        tokio::spawn(async move {
+            let end = Instant::now() + Duration::from_secs(30);
+            while Instant::now() < end {
+                sleep(Duration::from_secs(1)).await;
+                let Ok(mut ftp) = connect(&c).await else { continue };
+                let now = running(&mut ftp).await;
+                ftp.quit().await;
+                match now.map(|r| r.state) {
+                    Ok("menu") => {
+                        sleep(Duration::from_secs(2)).await;
+                        break;
+                    }
+                    Ok("game") => break, // it was not closed
+                    _ => {}
+                }
+            }
+            drop(self);
+        });
+    }
+
     pub fn is(console: &str) -> bool {
-        BUSY.lock().unwrap().as_ref().is_some_and(|all| all.contains(console))
+        BUSY.lock().unwrap().as_ref().is_some_and(|all| all.contains_key(console))
     }
 }
 
@@ -301,6 +371,18 @@ mod tests {
         assert!(Busy::is("test") && !Busy::is("other") && Busy::begin("test").is_err());
         drop(first);
         assert!(!Busy::is("test") && Busy::begin("test").is_ok());
+    }
+
+    #[tokio::test]
+    async fn the_next_waits_for_the_menu() {
+        let first = Busy::begin("comes").unwrap();
+        assert!(Busy::enter("comes").await.is_err(), "it still closes");
+        first.comes_back();
+        first.keep(Duration::from_millis(400));
+        let began = Instant::now();
+        assert!(Busy::enter("comes").await.is_ok());
+        assert!(began.elapsed() >= Duration::from_millis(400));
+        assert!(Busy::over("comes").await);
     }
 
     #[test]

@@ -794,6 +794,7 @@
   "said_after_game": "Dimulai setelah game-nya sendiri ada di sana",
   "said_other_plays": "Komputer atau jendela lain sedang memainkan PS3 ini",
   "said_not_paired": "Belum ada perangkat yang dipasangkan dengan PS3 ini untuk Remote Play, jadi gambarnya tidak tampil di sini. Kontrolernya berfungsi",
+  "said_play_drops": "PS3 terus mengakhiri Remote Play, jadi PS3Upload berhenti mencoba. Mungkin game ini tidak mengizinkannya. Kontroler juga berfungsi tanpa gambar",
   "said_again": "{why}. Mencoba lagi...",
   "said_install_unknown": "Paketnya ada di PS3, tetapi PS3 tidak memberi tahu apakah pemasangan sudah dimulai. Lihat TV sebelum mencoba lagi",
   "said_installed": "File-filenya sudah di tempatnya, dan PS3 sedang menambahkannya ke menu",

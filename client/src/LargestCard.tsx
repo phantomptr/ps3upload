@@ -8,7 +8,7 @@ import { Button, Card, IconButton, Notice, Spinner } from "./ui";
 
 const TOP = "/dev_hdd0";
 /** What was measured stays known until the window closes; the PS3 needs a while for a large folder. */
-const known = new Map<string, number>();
+const known = new Map<string, { bytes: number; whole: boolean } | null>();
 
 /** What takes the most room, folder by folder. */
 export function LargestCard({ console, openFolder }: { console: string; openFolder: (path: string) => void }) {
@@ -28,12 +28,12 @@ export function LargestCard({ console, openFolder }: { console: string; openFold
         const { entries } = await api.files(console, path);
         if (!on) return;
         setEntries(entries);
-        const folders = entries.filter((e) => e.dir && !known.has(`${console} ${join(path, e.name)}`));
+        const folders = entries.filter((e) => e.dir && !known.get(`${console} ${join(path, e.name)}`));
         setLeft(folders.length);
         for (const f of folders) {
           const got = await api.measure(console, join(path, f.name)).catch(() => null);
           if (!on) return;
-          if (got) known.set(`${console} ${join(path, f.name)}`, got.bytes);
+          known.set(`${console} ${join(path, f.name)}`, got);
           setLeft((n) => n - 1);
         }
       } catch (e) {
@@ -45,7 +45,7 @@ export function LargestCard({ console, openFolder }: { console: string; openFold
     };
   }, [console, path]);
 
-  const bytes = (e: RemoteEntry) => (e.dir ? known.get(key(e.name)) : e.size);
+  const bytes = (e: RemoteEntry) => (e.dir ? known.get(key(e.name))?.bytes : e.size);
   const sorted = (entries ?? []).toSorted((a, b) => (bytes(b) ?? -1) - (bytes(a) ?? -1));
   const most = Math.max(1, ...sorted.map((e) => bytes(e) ?? 0));
   return (
@@ -90,7 +90,7 @@ export function LargestCard({ console, openFolder }: { console: string; openFold
                     {e.name}
                     {folderHint(join(path, e.name)) && <span className="ms-2 text-xs text-(--muted)">{folderHint(join(path, e.name))}</span>}
                   </span>
-                  <bdi className="relative shrink-0 text-xs text-(--muted) tabular-nums">{much === undefined ? "…" : size(much)}</bdi>
+                  <bdi className="relative shrink-0 text-xs text-(--muted) tabular-nums">{much !== undefined ? `${e.dir && !known.get(key(e.name))?.whole ? "≥ " : ""}${size(much)}` : known.has(key(e.name)) ? "?" : "…"}</bdi>
                 </>
               );
               const row = "relative flex min-h-10 w-full items-center gap-2.5 px-2 text-start";
