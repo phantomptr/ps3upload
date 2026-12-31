@@ -112,3 +112,23 @@ document.addEventListener("click", async (e) => {
   }
   setTimeout(() => (button.textContent = "Copy"), 1600);
 });
+
+/** Everyone who gave something: a star each, and their names. */
+async function thank() {
+  const answer = await fetch("supporters.json");
+  if (!answer.ok) return;
+  const { names, anonymous } = await answer.json();
+  const count = `${names.length} supporters`;
+  $("thanks-names").innerHTML = names.map((n) => `<li dir="auto">${esc(n)}</li>`).join("");
+  $("thanks-count").textContent = count + (anonymous ? ` · +${anonymous} anonymous` : "");
+  $("thanks-anonymous").textContent = anonymous ? `…and ${anonymous} more who chose to stay anonymous. Thank you too.` : "";
+  $("thanks").hidden = false;
+  const { drawStarHeart } = await import("./starHeart.js");
+  const heart = drawStarHeart($("thanks-heart"), { names, anonymous, rest: count, still: matchMedia("(prefers-reduced-motion: reduce)").matches });
+  $("thanks-names").onpointerover = (e) => {
+    const li = e.target.closest("li");
+    if (li) heart.light([...li.parentElement.children].indexOf(li));
+  };
+  $("thanks-names").onpointerleave = () => heart.light(null);
+}
+void thank().catch(() => undefined);

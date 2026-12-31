@@ -25,6 +25,7 @@ import { Play } from "./screens/Play";
 import { Saves } from "./screens/Saves";
 import { PACKAGES, Send } from "./screens/Send";
 import { BugReport, Help, More, Settings } from "./screens/Small";
+import { Thanks } from "./screens/Thanks";
 import { Transfers } from "./screens/Transfers";
 import { Storage } from "./screens/Storage";
 import { SendDialog } from "./SendDialog";
@@ -161,6 +162,8 @@ export function App() {
         return <Mcp console={console} />;
       case "help":
         return <Help key={newer} version={version} newer={newer} />;
+      case "thanks":
+        return <Thanks />;
       case "more":
         return <More />;
     }

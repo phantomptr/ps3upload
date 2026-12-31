@@ -62,6 +62,10 @@ want PS3Upload to rely on them.
 - Controls of one game alone and macros: `play/settings.ts` (`setGame`, `ownControls`), `play/macros.ts`. Names of drives and folders: `places.ts`.
 - One card per game with its updates and data: `libraryCards` in `library.ts`. Choosing files here: `LocalPicker.tsx`.
 - Game folders: `ps3upload-core/src/disc.rs`, `engine/.../builds.rs`, `docs/GAME_FOLDERS.md`.
+- Thanks (`screens/Thanks.tsx`, `thanks/`, the website's `#thanks`): the picture is shared with PS4Upload, the names come from PS5Upload only:
+  `node scripts/supporters.mjs` before a release. Names by the alphabet, never amounts or an order.
+- Closing a game: `games.rs` `Busy` (held until the menu is all back), `play.rs` `end_for_a_close`; read "A game closed during a Remote Play
+  session" in `docs/LOADERS.md` before changing either.
 - `scripts/auto.py`: `check` runs every test side by side (say what failed from `output/auto/`), `mac` builds and installs the Mac app
   while it is closed, `ps3` tries the real PS3 with nobody there (own files only, no game, no restart; refuses while it is busy or
   warm, and when this build has newer PS3 programs, unless somebody near the PS3 says `--renew`). Speeds: `output/ps3-history.jsonl`.

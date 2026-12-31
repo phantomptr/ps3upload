@@ -7,6 +7,7 @@ import {
   Cpu,
   FolderTree,
   HardDrive,
+  Heart,
   HeartPulse,
   Images,
   Gamepad2,
@@ -42,6 +43,7 @@ export const SCREENS = {
   settings: { label: "nav_settings", icon: Settings },
   mcp: { label: "nav_mcp", icon: Plug },
   help: { label: "nav_help", icon: CircleHelp },
+  thanks: { label: "nav_thanks", icon: Heart },
   more: { label: "nav_more", icon: LayoutGrid },
 } as const satisfies Record<string, { label: Key; icon: LucideIcon }>;
 export type Screen = keyof typeof SCREENS;
@@ -53,7 +55,7 @@ export const SECTIONS: { title: Key; screens: Screen[] }[] = [
   { title: "nav_section_console", screens: ["console"] },
   { title: "nav_section_connect", screens: ["connection"] },
   { title: "nav_section_diagnostics", screens: ["health", "activity", "payloads"] },
-  { title: "nav_section_app", screens: ["settings", "mcp", "help"] },
+  { title: "nav_section_app", screens: ["settings", "mcp", "help", "thanks"] },
 ];
 export const PHONE: Screen[] = ["home", "send", "play", "files", "more"];
 

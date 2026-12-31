@@ -8,6 +8,7 @@ What's new in PS3Upload, written for humans.
 
 - Remote Play shows when it is waiting for a new picture. If only sound comes through repeatedly, it suggests the TV or a capture device.
 - On Minecraft BLES01976, the English “PlayStation™Network: Disabled” notice can be dismissed automatically during Remote Play at 720×480. Sign-in and terms are left to the player.
+- A page thanks everyone who gave something: a star for each, and their names.
 - For multiple disc copies, the running badge follows the mounted image and shared updates count once in the storage total.
 
 The first version. So far it was tried on one real PS3 with custom firmware: opening it, updating it over the network,

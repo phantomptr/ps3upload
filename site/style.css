@@ -136,3 +136,8 @@ th, td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: st
   .section { padding-block: 56px 0; }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+.thanks-sky h2 { color: inherit; }
+.thanks-sky > p { max-width: 38rem; margin: .75rem auto 0; color: inherit; opacity: .88; }
+.thanks-sky > .small { font-size: .8rem; opacity: .75; }
+.star-heart { margin-top: 1rem; }
