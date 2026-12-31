@@ -188,7 +188,7 @@ export function App() {
     }
     switch (screen) {
       case "play":
-        return <Play key={console.id} console={console} />;
+        return <Play key={console.id} console={console} live={live} starter={starter} />;
       case "games":
         return <Games key={console.id} console={console} live={live} starter={starter} onSent={sent} openFolder={openFolder} />;
       case "saves":

@@ -33,6 +33,9 @@ const TRIES = [400, 800, 1500, 3000, 5000, 5000, 8000];
 let now: Session | null = null;
 /** Why the last one ended. */
 let ended: string | null = null;
+/** What to try again after that. */
+let wanted: Want = "menu";
+export const lastWant = () => wanted;
 let player: Player | null = null;
 let socket: WebSocket | null = null;
 let retry: ReturnType<typeof setTimeout> | undefined;
@@ -97,6 +100,7 @@ const nowhere = () => (nowhere_ ??= document.createElement("div"));
 
 export function start(console: Console, want: Want) {
   stop();
+  wanted = want;
   now = { console: { id: console.id, name: console.name }, want, state: "connecting", broke: "line", picture: false, size: null, inGame: false, note: null, silent: false };
   if (want !== "control") {
     const mine = new Player(

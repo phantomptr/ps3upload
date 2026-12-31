@@ -148,8 +148,15 @@ export class Player {
   get shape() {
     return this.screen.shape;
   }
-  onDrawn(then: (() => void) | null) {
-    this.screen.onDrawn = then;
+  private readonly watching = new Set<() => void>();
+  /** After each picture that was drawn, until the answer is called. */
+  onDrawn(then: () => void): () => void {
+    this.watching.add(then);
+    this.screen.onDrawn = () => this.watching.forEach((one) => one());
+    return () => {
+      this.watching.delete(then);
+      if (!this.watching.size) this.screen.onDrawn = null;
+    };
   }
   get heard() {
     return this.sound;

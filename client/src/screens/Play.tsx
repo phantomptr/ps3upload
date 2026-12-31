@@ -7,13 +7,16 @@ import { ControlsSettings } from "../play/ControlsSettings";
 import { input } from "../play/input";
 import { KeyList } from "../play/KeySettings";
 import { PadNote } from "../play/PadNote";
-import { forget, playing, send, start, stateText, useSession, type Want } from "../play/session";
+import { GamePanel } from "../play/GamePanel";
+import { forget, lastWant, playing, send, start, stateText, useSession, type Want } from "../play/session";
 import { Stage } from "../play/Stage";
 import { usePads } from "../play/usePads";
+import type { Starter } from "../starter";
+import type { Live } from "../status";
 import { t } from "../strings";
 import { Button, Card, Confirm, Notice, Page, Spinner } from "../ui";
 
-export function Play({ console }: { console: Console }) {
+export function Play({ console, live, starter }: { console: Console; live: Live; starter: Starter }) {
   const { now, ended } = useSession();
   /** What plays is this PS3. */
   const mine = now?.console.id === console.id;
@@ -70,9 +73,9 @@ export function Play({ console }: { console: Console }) {
   return (
     <Page icon={MonitorPlay} title={t("nav_play")} about={t("play_body")}>
       <div className="flex flex-col gap-5">
-        {note && <Notice>{note}</Notice>}
+        {note && <Notice action={ended && !on ? <Button onClick={() => start(console, lastWant())}>{t("retry")}</Button> : undefined}>{note}</Notice>}
 
-        <Stage box={stage} mine={mine} pad={fingers && on ? pad : null} controls={<ControlsSettings />}>
+        <Stage box={stage} mine={mine} pad={fingers && on ? pad : null} controls={<ControlsSettings />} game={(capture) => <GamePanel console={console} live={live} starter={starter} capture={capture} />}>
           {!on ? (
             <div className="flex flex-col gap-4 p-5">
               <div>
@@ -164,14 +167,14 @@ export function Play({ console }: { console: Console }) {
                 )}
               </Card>
             )}
-            <Card icon={Info} title={t("play_ways")}>
+            {state === "off" && <Card icon={Info} title={t("play_ways")}>
               <div className="space-y-2 text-xs leading-relaxed text-(--muted)">
                 <p>{t("play_picture_hint")}</p>
                 <p>{t("play_menu_hint")}</p>
                 <p>{t("play_edges")}</p>
                 <p>{t("play_new")}</p>
               </div>
-            </Card>
+            </Card>}
           </div>
         </div>
       </div>

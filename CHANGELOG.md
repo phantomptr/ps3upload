@@ -40,6 +40,8 @@ and updating the app from inside itself on Windows and Linux. Please report what
   you used before again. Plugins is under Diagnostics.
 - Keep PS3Upload running in the menu bar (Mac) or the system tray (Windows, Linux) when its window is closed: turn it on in
   Settings. Transfers go on. Tried on a Mac, not on Windows or Linux.
+- Beside the picture in Play: what runs and how warm it gets, close the game, start another one, choose the cooling, and save
+  pictures and clips, also on a phone. Instant replay keeps the last half minute at hand. After Play ended, one press tries again.
 - Remote Play plays the sound of games that were not made for it, and their smaller picture.
 - Health says whether the PS3 is too warm, too full, has a wrong clock or an empty battery, with a button for what helps.
 - Look at the photos and videos on the PS3, and copy them to your computer.

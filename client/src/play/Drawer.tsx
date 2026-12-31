@@ -1,5 +1,5 @@
-import { Gamepad2, type LucideIcon, MonitorPlay, Volume2, X } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { Gamepad2, Keyboard, type LucideIcon, MonitorPlay, Volume2, X } from "lucide-react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { type Fit, type Look, PLAIN } from "../picture";
 import { type Key, t } from "../strings";
 import { pauseInput } from "./input";
@@ -7,11 +7,12 @@ import { BUFFERS, type SoundWish } from "./sound";
 
 /** What this device cannot do. */
 export type Missing = "smart" | "all" | null;
-type Tab = "picture" | "sound" | "controls";
+export type Tab = "game" | "picture" | "sound" | "controls";
 const TABS: [Tab, LucideIcon][] = [
+  ["game", Gamepad2],
   ["picture", MonitorPlay],
   ["sound", Volume2],
-  ["controls", Gamepad2],
+  ["controls", Keyboard],
 ];
 
 export function Choice<T extends string | number>({ name, value, of, onChange }: { name: string; value: T; of: [T, string][]; onChange: (to: T) => void }) {
@@ -75,9 +76,12 @@ export function Drawer(p: {
   onNumbers: (on: boolean) => void;
   /** The settings of keys and controllers. */
   controls?: ReactNode;
+  game?: ReactNode;
+  tab: Tab;
+  onTab: (tab: Tab) => void;
   onClose: () => void;
 }) {
-  const [tab, setTab] = useState<Tab>("picture");
+  const { tab, onTab: setTab } = p;
   const box = useRef<HTMLDivElement>(null);
   const { look, onLook, sound, onSound } = p;
   const close = useRef(p.onClose);
@@ -113,16 +117,16 @@ export function Drawer(p: {
     >
       <div className="flex items-center gap-1 p-3">
         <div role="tablist" className="flex min-w-0 flex-1 gap-1">
-          {TABS.filter(([one]) => one !== "controls" || p.controls).map(([one, Icon]) => (
+          {TABS.filter(([one]) => (one !== "controls" && one !== "game") || p[one]).map(([one, Icon]) => (
             <button
               key={one}
               type="button"
               role="tab"
               aria-selected={tab === one}
               onClick={() => setTab(one)}
-              className="flex min-h-10 min-w-0 items-center gap-1.5 rounded-full px-3 text-xs font-medium text-white/70 hover:bg-white/10 aria-selected:bg-white/15 aria-selected:text-white"
+              className="flex min-h-10 min-w-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium text-white/70 hover:bg-white/10 aria-selected:bg-white/15 aria-selected:text-white"
             >
-              <Icon size={15} aria-hidden className="shrink-0" />
+              <Icon size={15} aria-hidden className="shrink-0 max-sm:hidden" />
               <span className="truncate">{t(`play_tab_${one}`)}</span>
             </button>
           ))}
@@ -168,6 +172,7 @@ export function Drawer(p: {
           </>
         )}
         {tab === "controls" && p.controls}
+        {tab === "game" && p.game}
       </div>
     </div>
   );

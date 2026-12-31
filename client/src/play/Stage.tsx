@@ -1,4 +1,4 @@
-import { Camera, Circle, Maximize, Minimize, SlidersHorizontal, Square, Volume2, VolumeX } from "lucide-react";
+import { Camera, Circle, Gamepad2, Gauge, History, Maximize, Minimize, SlidersHorizontal, Square, Volume2, VolumeX } from "lucide-react";
 import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { api, errorText } from "../api";
 import { type Pad, TouchController, useUpright } from "../Controller";
@@ -7,14 +7,16 @@ import { duration, place } from "../format";
 import { notify } from "../notices";
 import { savedLook, saveLook } from "../picture";
 import { t } from "../strings";
-import { canRecord, Clip, drawTo, LONGEST } from "./clip";
-import { Drawer, type Missing } from "./Drawer";
+import { canRecord, Clip, drawTo, LONGEST, Replay } from "./clip";
+import { Drawer, type Missing, type Tab } from "./Drawer";
+import type { Capture } from "./GamePanel";
 import { input } from "./input";
 import { PsButton } from "./PsButton";
 import { currentPlayer, showIn, stop, useSession } from "./session";
 import { savedSound, saveSound } from "./sound";
 
 const NUMBERS = "ps3upload.numbers";
+const REPLAYS = "ps3upload.replay";
 /** Held for so long, Esc leaves the full screen; shorter it is the PS3's. */
 const LEAVE = 700;
 
@@ -39,6 +41,7 @@ export function Stage({
   mine,
   pad,
   controls,
+  game,
   children,
 }: {
   /** All of it: its buttons and its picture. */
@@ -48,6 +51,8 @@ export function Stage({
   /** For fingers: the controller is drawn on the full screen. */
   pad: Pad | null;
   controls?: ReactNode;
+  /** What can be done with the game while it plays. */
+  game?: (capture: Capture) => ReactNode;
   children: ReactNode;
 }) {
   const { now } = useSession();
@@ -59,6 +64,9 @@ export function Stage({
   const [full, setFull] = useState(false);
   const [awake, setAwake] = useState(true);
   const [open, setOpen] = useState(false);
+  const [tab, setTab] = useState<Tab>("picture");
+  const [replays, setReplays] = useState(() => localStorage.getItem(REPLAYS) === "1");
+  const replay = useRef<Replay | null>(null);
   const [seen, setSeen] = useState<Seen | null>(null);
   const [missing, setMissing] = useState<Missing>(null);
   const [clip, setClip] = useState<Clip | null>(null);
@@ -234,14 +242,14 @@ export function Stage({
     const next = new Clip(heard?.stream ?? null);
     const draw = () => next.drawn(player.canvas, player.shape);
     draw();
-    player.onDrawn(draw);
+    const undrawn = player.onDrawn(draw);
     setRecorded(0);
     setClip(next);
     void next.done
       .then((film) => save(film, t("play_clip_saved")))
       .catch(() => notify({ tone: "bad", title: t("play_clip_failed") }))
       .finally(() => {
-        player.onDrawn(null);
+        undrawn();
         heard?.end();
         setClip(null);
       });
@@ -258,6 +266,34 @@ export function Stage({
   useEffect(() => {
     if (clip && !on) clip.stop();
   }, [clip, !on]);
+
+  // Over a pause of the PS3 too: only the end of it all ends this.
+  useEffect(() => {
+    if (!replays || !player || !playing || !canRecord()) return;
+    const heard = player.heard?.tap();
+    const mine = new Replay(heard?.stream ?? null);
+    replay.current = mine;
+    const undrawn = player.onDrawn(() => mine.drawn(player.canvas, player.shape));
+    return () => {
+      replay.current = null;
+      undrawn();
+      mine.end();
+      heard?.end();
+    };
+  }, [replays, player, playing]);
+  const saveReplay = () =>
+    void replay.current
+      ?.save()
+      .then((film) => save(film, t("replay_saved")))
+      .catch(() => notify({ tone: "bad", title: t("play_clip_failed") }));
+  const showNumbers = (to: boolean) => {
+    setNumbers(to);
+    localStorage.setItem(NUMBERS, to ? "1" : "0");
+  };
+  const openOn = (which: Tab) => {
+    setOpen(!open || which !== tab);
+    setTab(which);
+  };
 
   const quiet = sound.muted || sound.volume === 0;
   const up = awake || open;
@@ -322,7 +358,7 @@ export function Stage({
           )}
           {playing && (
             <>
-              <button type="button" tabIndex={-1} className={round} aria-label={t("play_photo")} title={t("play_photo")} onClick={photo}>
+              <button type="button" tabIndex={-1} className={`${round} ${game ? "max-sm:hidden" : ""}`} aria-label={t("play_photo")} title={t("play_photo")} onClick={photo}>
                 <Camera size={18} />
               </button>
               {canRecord() && (
@@ -339,7 +375,20 @@ export function Stage({
                   {clip && duration(recorded)}
                 </button>
               )}
-              <button type="button" tabIndex={-1} className={round} aria-label={t("play_settings")} aria-expanded={open} title={t("play_settings")} onClick={() => setOpen(!open)}>
+              {replays && canRecord() && (
+                <button type="button" tabIndex={-1} className={`${round} max-sm:hidden`} aria-label={t("replay_save")} title={t("replay_save")} onClick={saveReplay}>
+                  <History size={18} />
+                </button>
+              )}
+              <button type="button" tabIndex={-1} className={`${round} max-md:hidden`} aria-label={t("play_numbers")} aria-pressed={numbers} title={t("play_numbers")} onClick={() => showNumbers(!numbers)}>
+                <Gauge size={18} />
+              </button>
+              {game && (
+                <button type="button" tabIndex={-1} className={round} aria-label={t("play_tab_game")} aria-expanded={open && tab === "game"} title={t("play_tab_game")} onClick={() => openOn("game")}>
+                  <Gamepad2 size={18} />
+                </button>
+              )}
+              <button type="button" tabIndex={-1} className={round} aria-label={t("play_settings")} aria-expanded={open && tab !== "game"} title={t("play_settings")} onClick={() => (open && tab !== "game" ? setOpen(false) : openOn(tab === "game" ? "picture" : tab))}>
                 <SlidersHorizontal size={18} />
               </button>
             </>
@@ -363,10 +412,20 @@ export function Stage({
           sound={sound}
           onSound={setSound}
           numbers={numbers}
-          onNumbers={(to) => {
-            setNumbers(to);
-            localStorage.setItem(NUMBERS, to ? "1" : "0");
-          }}
+          onNumbers={showNumbers}
+          tab={tab}
+          onTab={setTab}
+          game={game?.({
+            photo,
+            record: canRecord() ? record : null,
+            recording: !!clip,
+            replay: replays,
+            onReplay: (to) => {
+              setReplays(to);
+              localStorage.setItem(REPLAYS, to ? "1" : "0");
+            },
+            saveReplay,
+          })}
           controls={controls}
           onClose={() => setOpen(false)}
         />

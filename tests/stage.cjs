@@ -63,6 +63,7 @@ async function run(browser, name, server) {
     if (what === "transfers") return route.fulfill({ json: [] });
     if (what === "consoles") return route.fulfill({ json: [{ id: "a", name: "Living room", host: "ps3.test", ftp_port: 21, http_port: 80, has_password: false }] });
     if (what.endsWith("/pairing")) return route.fulfill({ json: { slots: [], paired: 1, free: 5, missing: 0 } });
+    if (/\/(games|discs)$/.test(what)) return route.fulfill({ json: [] });
     if (what.endsWith("/files")) return route.fulfill({ json: { path: "/dev_hdd0", can_add: true, entries: [] } });
     return route.fulfill({ json: { volumes: [], running: null, helper: "9.9.9", sensors: {} } });
   });
@@ -218,6 +219,15 @@ async function run(browser, name, server) {
     await button("Stop and save the clip").click();
     await wait(1000);
     is("a clip is saved", saved.length === 2 && saved[1].length > 3000, true);
+    await page.mouse.move(685, 385);
+    await button("Game").click();
+    await page.getByRole("switch", { name: /Instant replay/ }).check();
+    await wait(1500);
+    await page.getByRole("dialog").getByRole("button", { name: "Save the last moments" }).click();
+    await wait(900);
+    is("the last moments are saved", saved.length === 3 && saved[2].length > 3000, true);
+    await shot("game");
+    await page.keyboard.press("Escape");
   }
   await page.mouse.move(680, 380);
   await button("Stop").click();
