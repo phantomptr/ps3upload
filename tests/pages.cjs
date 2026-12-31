@@ -72,6 +72,25 @@ async function open(browser, name, screen, says = {}, at = {}) {
 const see = async (locator) => locator.first().waitFor({ timeout: 4000 }).then(() => true, () => false);
 
 const TESTS = {
+  async "saves: an older state goes back"(b, n) {
+    const save = (name, title) => ({ path: `/dev_hdd0/home/00000001/savedata/${name}`, user: "00000001", name, title, detail: "Level 3", modified: "20261224201500" });
+    const state = (name, at) => ({ path: `/b/${at}/${name}`, at });
+    const { page, is, asked, dialog, errors, all } = await open(b, n, "saves", {
+      saves: { users: ["00000001"], saves: [save("A-1", "My Game")] }, picture: () => NO("none", 404), "saves/auto": null,
+      "saves/kept": [
+        { name: "A-1", user: "00000001", title: "My Game", detail: "Level 3", states: [state("A-1", "20261224201500"), state("A-1", "20261201120000")] },
+        { name: "B-1", user: "00000001", title: "Deleted Game", detail: null, states: [state("B-1", "20261101120000")] },
+      ],
+      "saves/restore": ({ body }) => ((all.sent = body), { transfer: {} }),
+    });
+    is("when it was backed up", await see(page.getByText("Backed up: 2026-12-24 20:15")), true);
+    is("also what is gone from the PS3", await see(page.getByText("Deleted Game")), true);
+    await page.getByRole("button", { name: "Older states of My Game" }).click();
+    await dialog.getByRole("radio", { name: /2026-12-01/ }).check();
+    await dialog.locator("button").last().click();
+    await wait(300);
+    is("that one goes back, to its user", [all.sent, errors], [{ source: "/b/20261201120000/A-1", user: "00000001" }, []]);
+  },
   async "files: names for people, search, sort, all at once"(b, n) {
     const one = (name, size, modified, dir = false) => ({ name, dir, size, modified, can_change: true });
     const { page, is, errors } = await open(b, n, "files", {

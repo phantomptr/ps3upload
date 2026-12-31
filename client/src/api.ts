@@ -419,6 +419,15 @@ export interface WindowView extends WindowChoice {
   mac: boolean;
 }
 
+export interface KeptSave {
+  name: string;
+  user: string;
+  title: string;
+  detail: string | null;
+  /** The newest first. `at`: as the PS3 writes times. */
+  states: { path: string; at: string }[];
+}
+
 export const api = {
   window: () => call<WindowView>("GET", "/window"),
   windowChoose: (choice: WindowChoice) => call<WindowView>("POST", "/window", choice),
@@ -488,6 +497,8 @@ export const api = {
   saves: (id: string) => call<{ users: string[]; saves: Save[] }>("GET", `${at(id)}/saves`),
   restore: (id: string, source: string, user: string) =>
     call<object>("POST", `${at(id)}/saves/restore`, { source, user }),
+  /** The backups that were made by themselves. */
+  keptSaves: (id: string) => call<KeptSave[]>("GET", `${at(id)}/saves/kept`),
   /** Backing saves up by itself; `null`: off. */
   localMkdir: (path: string, name: string) => call<LocalEntry>("POST", "/local/mkdir", { path, name }),
   autoSave: (id: string) => call<AutoSave | null>("GET", `${at(id)}/saves/auto`),

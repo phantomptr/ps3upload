@@ -987,3 +987,42 @@ async fn how_much_and_how_fast() {
     let (code, _) = ask(at, "POST /api/local/size", "", Some(json!({ "paths": ["photos"] }))).await;
     assert_eq!(code, 400);
 }
+
+#[tokio::test]
+async fn the_states_of_a_save_that_were_kept() {
+    let (dir, ps3, at) = start().await;
+    let id = on_the_list(at, &ps3).await;
+    let base = format!("/api/consoles/{id}/saves");
+    assert_eq!(json(at, &format!("GET {base}/kept"), None).await, json!([]));
+    let folder = dir.path().join("backups");
+    std::fs::create_dir(&folder).unwrap();
+    let on = json!({ "folder": folder });
+    json(at, &format!("POST {base}/auto"), Some(on)).await;
+    let name = json(at, "GET /api/consoles", None).await[0]["name"].as_str().unwrap().to_string();
+    let save = folder.join(format!("{name} {id}")).join("BLES01234-1 00000001");
+    let words = [
+        ("CATEGORY", "SD"),
+        ("SAVEDATA_DIRECTORY", "BLES01234-1"),
+        ("SUB_TITLE", "Level 3"),
+        ("TITLE", "A Game"),
+    ];
+    for state in ["20261201-120000", "20261224-201500"] {
+        let inside = save.join(state).join("BLES01234-1");
+        std::fs::create_dir_all(&inside).unwrap();
+        std::fs::write(inside.join("PARAM.SFO"), sfo(&words)).unwrap();
+    }
+    // One that never arrived whole.
+    std::fs::create_dir_all(save.join("20261225-000000/BLES01234-1")).unwrap();
+    let all = json(at, &format!("GET {base}/kept"), None).await;
+    let ours: Vec<_> =
+        all.as_array().unwrap().iter().filter(|k| k["name"] == "BLES01234-1").collect();
+    assert_eq!(ours.len(), 1, "{all}");
+    assert_eq!(
+        (&ours[0]["title"], &ours[0]["detail"], &ours[0]["user"]),
+        (&json!("A Game"), &json!("Level 3"), &json!("00000001"))
+    );
+    let states = ours[0]["states"].as_array().unwrap();
+    let times: Vec<_> = states.iter().map(|s| s["at"].as_str().unwrap()).collect();
+    assert_eq!(times, ["20261224201500", "20261201120000"]);
+    assert!(states[0]["path"].as_str().unwrap().ends_with("BLES01234-1"));
+}

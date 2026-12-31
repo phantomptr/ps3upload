@@ -252,6 +252,7 @@ pub const ROUTES: &[Route] = &[
     route("POST", "/consoles/{id}/saves/restore", Loses, "Puts a backup of a save back. The save that is there is moved aside, not deleted.", "transfer: the one that does it")
         .takes(&[need("source", Text, "The backup's folder on the engine's computer"), need("user", Text, "The user's number on the PS3, like 00000001")]),
     route("GET", "/consoles/{id}/saves/auto", Reads, "Whether saves are backed up by themselves.", "null when that is off; else folder, looked, problem"),
+    route("GET", "/consoles/{id}/saves/kept", Reads, "The backups of saves that were made by themselves, newest first. The path of one goes to saves/restore.", "A list: name, user, title, detail, states (path, at)"),
     route("POST", "/consoles/{id}/saves/auto", Changes, "Turns backing up saves by itself on or off.", "plan, started: how many saves it copies now")
         .takes(&[may("folder", Text, "Where the backups go, on the engine's computer. Left out: off")]),
     // Tidying up

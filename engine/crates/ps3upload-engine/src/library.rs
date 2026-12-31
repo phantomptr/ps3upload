@@ -235,6 +235,13 @@ pub fn backup_name(folder: &Path) -> Result<String, String> {
     name.ok_or_else(|| wrong.into())
 }
 
+/// What a backup is of: the game, and what the save says about itself.
+pub fn backup_words(folder: &Path) -> (Option<String>, Option<String>) {
+    let sfo = std::fs::read(folder.join("PARAM.SFO")).unwrap_or_default();
+    let text = |key| sfo_text(&sfo, key).filter(|t| !t.trim().is_empty());
+    (text("TITLE"), text("SUB_TITLE"))
+}
+
 /// The place of a save, when the PS3 has that user.
 pub async fn place(ftp: &mut Ftp, user: &str, name: &str) -> Result<Option<String>, FtpError> {
     let folder = saves_of(user);

@@ -1,11 +1,11 @@
-import { ArchiveRestore, Download, FolderSync, Save as Icon } from "lucide-react";
+import { ArchiveRestore, Download, FolderSync, History, Save as Icon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { api, type AutoSave, type Console, errorText, type Save } from "../api";
+import { api, type AutoSave, type Console, errorText, type KeptSave, type Save } from "../api";
 import { FolderDialog } from "../FolderDialog";
 import { place, stamp } from "../format";
 import { notify } from "../notices";
 import { t } from "../strings";
-import { ActionError, Button, Empty, IconButton, Notice, Page, Skeletons, useAction } from "../ui";
+import { ActionError, Button, Dialog, Empty, IconButton, Notice, Page, Skeletons, useAction } from "../ui";
 import { Picture } from "./Games";
 
 export function Saves({ console, onSent }: { console: Console; onSent: () => void }) {
@@ -14,6 +14,12 @@ export function Saves({ console, onSent }: { console: Console; onSent: () => voi
   /** What to back up, or "restore". */
   const [open, setOpen] = useState<Save[] | "restore" | null>(null);
   const [user, setUser] = useState("");
+  const [kept, setKept] = useState<KeptSave[]>([]);
+  const [older, setOlder] = useState<KeptSave | null>(null);
+  const look = useCallback(() => void api.keptSaves(console.id).then((all) => Array.isArray(all) && setKept(all), () => undefined), [console.id]);
+  useEffect(look, [look]);
+  const keptOf = (s: Save) => kept.find((k) => k.name === s.name && k.user === s.user);
+  const gone = found ? kept.filter((k) => !found.saves.some((s) => s.name === k.name && s.user === k.user)) : [];
 
   const load = useCallback(async () => {
     try {
@@ -56,7 +62,7 @@ export function Saves({ console, onSent }: { console: Console; onSent: () => voi
       <div className="mb-4 flex flex-col gap-3 empty:hidden">
         {problem && <Notice>{problem}</Notice>}
       </div>
-      <Auto console={console.id} />
+      <Auto console={console.id} onChanged={look} />
       {!found && !problem && (
         <div className="grid gap-3 md:grid-cols-2" role="status" aria-label={t("games_reading")}>
           <Skeletons count={6} className="h-19" />
@@ -81,14 +87,40 @@ export function Saves({ console, onSent }: { console: Console; onSent: () => voi
                   .filter(Boolean)
                   .join(" · ")}
               </p>
+              {keptOf(s) && <p className="truncate text-xs text-(--good)">{t("kept_last", { when: stamp(keptOf(s)!.states[0]!.at) })}</p>}
             </div>
+            {keptOf(s) && (
+              <IconButton label={t("kept_open", { name: s.title })} onClick={() => setOlder(keptOf(s)!)}>
+                <History size={18} />
+              </IconButton>
+            )}
             <IconButton label={t("saves_back_up", { name: s.title })} onClick={() => setOpen([s])}>
               <Download size={18} />
             </IconButton>
           </li>
         ))}
       </ul>
+      {gone.length > 0 && (
+        <section className="mt-6">
+          <h2 className="mb-1 font-semibold">{t("kept_gone")}</h2>
+          <p className="mb-3 text-sm text-(--muted)">{t("kept_gone_about")}</p>
+          <ul className="card divide-y divide-(--line)">
+            {gone.map((k) => (
+              <li key={`${k.name} ${k.user}`} className="flex items-center gap-3 px-4 py-2.5">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-medium">{k.title}</p>
+                  <p className="truncate text-xs text-(--muted)">{[k.detail ?? k.name, stamp(k.states[0]!.at)].join(" · ")}</p>
+                </div>
+                <IconButton label={t("kept_open", { name: k.title })} onClick={() => setOlder(k)}>
+                  <History size={18} />
+                </IconButton>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <p className="mt-4 text-xs text-(--muted)">{t("saves_untested")}</p>
+      {older && <Older console={console.id} save={older} onClose={() => setOlder(null)} onSent={onSent} />}
       {Array.isArray(open) && (
         <FolderDialog
           title={t("saves_pick")}
@@ -128,10 +160,58 @@ export function Saves({ console, onSent }: { console: Console; onSent: () => voi
   );
 }
 
+/** The states of one save that were kept, to put one back. */
+function Older({ console, save, onClose, onSent }: { console: string; save: KeptSave; onClose: () => void; onSent: () => void }) {
+  const [chosen, setChosen] = useState(save.states[0]!.path);
+  const { busy, error, run } = useAction();
+  return (
+    <Dialog
+      title={save.title}
+      busy={busy}
+      onClose={onClose}
+      footer={
+        <>
+          <Button disabled={busy} onClick={onClose}>
+            {t("cancel")}
+          </Button>
+          <Button
+            look="primary"
+            busy={busy}
+            onClick={() =>
+              run(async () => {
+                await api.restore(console, chosen, save.user);
+                onClose();
+                onSent();
+              })
+            }
+          >
+            {t("saves_restore_yes")}
+          </Button>
+        </>
+      }
+    >
+      <p className="mb-2 text-(--muted)">{t("kept_body")}</p>
+      <p className="mb-3 font-medium">{t("saves_restore_close")}</p>
+      <ul role="radiogroup" aria-label={save.title} className="divide-y divide-(--line) rounded-xl border border-(--line)">
+        {save.states.map((s, n) => (
+          <li key={s.path}>
+            <label className="flex min-h-11 cursor-pointer items-center gap-3 px-4 hover:bg-(--hover)">
+              <input type="radio" name="state" className="size-4 accent-(--color-accent-solid)" checked={chosen === s.path} onChange={() => setChosen(s.path)} />
+              <span className="flex-1 font-medium tabular-nums">{stamp(s.at)}</span>
+              {n === 0 && <span className="text-xs text-(--muted)">{t("kept_newest")}</span>}
+            </label>
+          </li>
+        ))}
+      </ul>
+      <ActionError text={error} />
+    </Dialog>
+  );
+}
+
 const FOLDER = "PS3Upload saves";
 
 /** Backs saves up by itself, into one folder. */
-function Auto({ console }: { console: string }) {
+function Auto({ console, onChanged }: { console: string; onChanged: () => void }) {
   /** Where they go when nobody chooses: a folder in the home folder. */
   const [home, setHome] = useState<string | null>(null);
   useEffect(() => void api.places().then((all) => setHome(all.find((p) => p.kind === "home")?.path ?? null), () => undefined), []);
@@ -143,6 +223,7 @@ function Auto({ console }: { console: string }) {
   const set = async (folder: string | null) => {
     setPlan((await api.setAutoSave(console, folder)).plan);
     setChoosing(false);
+    onChanged();
   };
   const usual = async () => set((await api.localMkdir(home!, FOLDER)).path);
   const look = async () => {

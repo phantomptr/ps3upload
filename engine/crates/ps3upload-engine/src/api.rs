@@ -161,6 +161,7 @@ pub fn router(
         .route("/consoles/{id}/leftovers", get(leftovers).post(leftovers_remove))
         .route("/consoles/{id}/saves", get(saves))
         .route("/consoles/{id}/saves/restore", post(save_restore))
+        .route("/consoles/{id}/saves/kept", get(saves_kept))
         .route("/consoles/{id}/saves/auto", get(autosave_get).post(autosave_set))
         .route("/consoles/{id}/picture", get(picture))
         .route("/consoles/{id}/play", get(play_here))
@@ -1448,6 +1449,17 @@ struct RestoreInput {
     /// A backup's folder on this computer.
     source: String,
     user: String,
+}
+
+/// The backups that were made by themselves, also of saves that are no longer on the PS3. Asks the PS3 nothing.
+async fn saves_kept(
+    State(app): State<App>,
+    Path(id): Path<String>,
+) -> Api<Vec<crate::autosave::Kept>> {
+    let c = console(&app, &id)?;
+    let Some(plan) = app.autosave.get(&id) else { return Ok(Json(Vec::new())) };
+    let all = tokio::task::spawn_blocking(move || crate::autosave::kept(&plan.folder, &c)).await;
+    Ok(Json(all.map_err(bad)?))
 }
 
 /// Puts a backup back. When all of it is on the PS3, the save that is there then is moved aside.

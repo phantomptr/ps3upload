@@ -129,6 +129,53 @@ fn place(folder: &Path, console: &Console, save: &Save) -> PathBuf {
         .join(plain(&format!("{} {}", save.name, save.user)))
 }
 
+/// What was kept of one save.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Kept {
+    pub name: String,
+    pub user: String,
+    pub title: String,
+    pub detail: Option<String>,
+    /// The newest first.
+    pub states: Vec<State>,
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+pub struct State {
+    /// The save's folder on this computer, for putting it back.
+    pub path: PathBuf,
+    /// `20261226114500`: when it was saved, or copied when the PS3's clock was wrong.
+    pub at: String,
+}
+
+/// The backups of a PS3's saves that are complete.
+pub fn kept(folder: &Path, console: &Console) -> Vec<Kept> {
+    let of_this = folder.join(plain(&format!("{} {}", console.name.trim(), console.id)));
+    let Ok(entries) = std::fs::read_dir(of_this) else { return Vec::new() };
+    let mut all: Vec<Kept> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let text = entry.file_name().into_string().ok()?;
+            let (_, user) = text.rsplit_once(' ')?;
+            let found = states(&entry.path()).into_iter().rev().filter_map(|state| {
+                let inside = std::fs::read_dir(entry.path().join(&state)).ok()?;
+                let folder = inside.flatten().map(|e| e.path()).find(|p| p.is_dir())?;
+                let name = library::backup_name(&folder).ok()?;
+                Some((name, State { path: folder, at: state.replace('-', "") }))
+            });
+            let found: Vec<_> = found.collect();
+            let (name, newest) = found.first()?;
+            let (title, detail) = library::backup_words(&newest.path);
+            let title = title.unwrap_or_else(|| name.clone());
+            let name = name.clone();
+            let states = found.into_iter().map(|(_, state)| state).collect();
+            Some(Kept { name, user: user.into(), title, detail, states })
+        })
+        .collect();
+    all.sort_by_cached_key(|k| (k.title.to_lowercase(), k.name.clone(), k.user.clone()));
+    all
+}
+
 /// `20261226114500` as a folder's name.
 fn state(save: &Save) -> String {
     match save.modified.split_at_checked(8) {
