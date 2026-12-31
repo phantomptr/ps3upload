@@ -68,7 +68,10 @@
 - Starts and closes games on the PS3, and puts disc images into its drive or takes them out (on a real PS3
   only a made-up image was tried yet)
 - Gives every game a page: its pictures, version, size, saves and data, and a look for updates on Sony's server when you ask
-- Backs saves up and puts them back, by hand or by itself when they changed. The newest 10 states of each are kept
+- Backs saves up and puts them back, by hand or by itself when they changed. The newest 10 states of each are kept, and an older
+  one goes back from the list
+- Says what may be wrong when a game does not start, looks for updates of all games at once, and counts how long you play while
+  PS3Upload is open
 
 **Files**
 
@@ -76,6 +79,8 @@
   window, or choose them
 - Checks every file as it arrives, and again on the PS3's drive if you ask. A file on the PS3 is only replaced once the
   new one is complete. After a break it goes on from the last part that is right
+- One that waits can go first; a speed limit; the computer stays awake; the PS3 can turn itself off when all is sent
+- Finds files on a whole drive by name, and shows texts and pictures without copying them
 - Browses the PS3's drives: new folder, rename, delete, copy to your computer, for one or several files at once
 - Copies and moves on the PS3 itself, for example a game to a USB drive, without the network. A moved original is deleted
   only after its copy was compared (from one drive to another: not tried on a real PS3 yet)
@@ -89,6 +94,9 @@
 - **Start and play here** starts a game and shows it in the window at once. Remote Play goes on when a game starts in it, and when it ends. A game that was not made for
   Remote Play comes with a smaller picture (480 x 272); on a PS3 without custom firmware it may not come at all
 - Or shows the PS3's menu without Remote Play: slower, without sound, and not in games
+- Beside the picture: close the game, start another one, choose the cooling, and keep the last half minute (instant replay)
+- A phone in the same network can be the controller: scan a code, allow it. Controls of its own for each game, and macros
+- Can take the picture from a capture device on the computer (not tried with a PS3 yet)
 
 **The console**
 
@@ -104,6 +112,8 @@
 
 - Finds your PS3 on your network
 - Speaks 21 languages
+- Can stay in the menu bar (Mac) or the system tray when its window is closed, and write to your phone when something is done or
+  goes wrong (ntfy, Discord, Telegram, or your own address)
 - Lets an AI assistant on your computer work with the PS3 (MCP, at `http://127.0.0.1:19510/mcp`), and your own scripts:
   [how](docs/MCP.md). You can let assistants only look
 - Updates itself on a computer when you say so, and brings the part on the PS3 up to date

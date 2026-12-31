@@ -54,6 +54,12 @@ want PS3Upload to rely on them.
   and what the app can do gets a tool in `mcp/tools.rs`. The page: `client/src/mcp.ts`, `screens/Mcp.tsx`.
 - Fan and clock: `ps3/common/fan.h` (who should have it, tested by `ps3/test/fan_sim.c`), `ps3/helper/source/helper_*.h`, `care.rs`,
   `Care.tsx`; read "Fan and clock" in `docs/LOADERS.md` first. Never set a fan speed that stays.
+- Newer (2026-12-31, tried with the pretend PS3 only): the queue's order, speed limit and staying awake (`jobs.rs` `turn`, `pace.rs`), off when
+  all is sent (`off.rs`), play time (`played.rs`), messages to a phone (`alerts.rs`: its addresses are secrets, never in a log or an answer),
+  why a game does not start (`doctor.rs`), find and speed (`survey.rs`), plugins used before (`plugins.rs`).
+- Menu bar and tray: the page asks the engine (`window.rs`), the desktop shell does it (`client/src-tauri/src/tray.rs`), `client/src/tray.tsx`.
+- Controls of one game alone and macros: `play/settings.ts` (`setGame`, `ownControls`), `play/macros.ts`. Names of drives and folders: `places.ts`.
+- One card per game with its updates and data: `libraryCards` in `library.ts`. Choosing files here: `LocalPicker.tsx`.
 - Game folders: `ps3upload-core/src/disc.rs`, `engine/.../builds.rs`, `docs/GAME_FOLDERS.md`.
 - `scripts/auto.py`: `check` runs every test side by side (say what failed from `output/auto/`), `mac` builds and installs the Mac app
   while it is closed, `ps3` tries the real PS3 with nobody there (own files only, no game, no restart; refuses while it is busy or

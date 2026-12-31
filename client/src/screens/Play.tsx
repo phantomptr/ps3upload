@@ -88,7 +88,6 @@ export function Play({ console, live, starter }: { console: Console; live: Live;
       <div className="flex flex-col gap-5">
         {note && <Notice action={ended && !on ? <Button onClick={() => start(console, lastWant())}>{t("retry")}</Button> : undefined}>{note}</Notice>}
 
-        {state === "off" && <SetUp live={live} pairing={pairing} onPair={() => setPairOpen(true)} />}
         <Stage box={stage} mine={mine} pad={fingers && on ? pad : null} controls={<ControlsSettings />} game={(capture) => <GamePanel console={console} live={live} starter={starter} capture={capture} />}>
           {!on ? (
             <div className="flex flex-col gap-4 p-5">
@@ -97,9 +96,7 @@ export function Play({ console, live, starter }: { console: Console; live: Live;
                 <p className="mt-1 text-sm text-(--muted)">{t(`play_way_${best}`)}</p>
               </div>
               <div className="flex flex-wrap gap-2.5">
-                {ways
-                  .toSorted((a, b) => Number(b.want === best) - Number(a.want === best))
-                  .map((w) => (
+                {ways.map((w) => (
                     <Button
                       key={w.want}
                       look={w.want === best ? "primary" : "plain"}
@@ -109,7 +106,7 @@ export function Play({ console, live, starter }: { console: Console; live: Live;
                     >
                       {w.label}
                     </Button>
-                  ))}
+                ))}
                 {canCapture() && (
                   <Button icon={<Cable size={17} aria-hidden />} onClick={() => setCapturing(true)} className="min-h-11">
                     {t("capture_title")}
@@ -131,6 +128,7 @@ export function Play({ console, live, starter }: { console: Console; live: Live;
             <p className="absolute inset-x-0 bottom-0 z-10 bg-black/70 p-3 text-center text-white">{t("play_in_game")}</p>
           )}
         </Stage>
+        {state === "off" && <SetUp live={live} pairing={pairing} onPair={() => setPairOpen(true)} />}
 
         <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
           <div className="flex min-w-0 flex-col gap-5">

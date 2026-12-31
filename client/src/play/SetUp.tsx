@@ -31,7 +31,7 @@ export function SetUp({ live, pairing, onPair }: { live: Live; pairing: RemotePa
       <ol className="space-y-3">
         {steps.map((s, n) => (
           <li key={s.title} className="flex gap-3" aria-current={n === next ? "step" : undefined}>
-            <span className={`grid size-6 shrink-0 place-items-center rounded-full text-xs font-semibold ${s.done ? "bg-(--good) text-(--color-surface)" : n === next ? "bg-(--color-accent-solid) text-white" : "bg-(--color-surface-3) text-(--muted)"}`}>
+            <span className={`grid size-6 shrink-0 place-items-center rounded-full text-xs font-semibold ${s.done ? "bg-(--good) text-white dark:text-black" : n === next ? "bg-(--color-accent-solid) text-white" : "bg-(--color-surface-3) text-(--muted)"}`}>
               {s.done ? <Check size={14} aria-label={t("st_done")} /> : n + 1}
             </span>
             <div className="min-w-0 flex-1">
