@@ -4,6 +4,7 @@ import { api, type Console, errorText, type Leftover, orMissing } from "../api";
 import { size, stamp } from "../format";
 import { notify } from "../notices";
 import type { Live } from "../status";
+import { driveName } from "../places";
 import { type Key, t } from "../strings";
 import { Button, Card, Confirm, Notice, Page, Skeletons, Spinner } from "../ui";
 
@@ -110,7 +111,7 @@ export function Storage({ console, live, openFolder }: { console: Console; live:
               return (
                 <button key={v.path} type="button" onClick={() => openFolder(v.path)} className="chip min-h-9 gap-2 px-4 text-sm">
                   <Drive size={15} aria-hidden className="text-(--muted)" />
-                  <span className="font-medium">{v.path.slice(1)}</span>
+                  <span className="font-medium">{driveName(v.path)}</span>
                   <span className="text-(--muted)">{t("free", { size: size(v.free) })}</span>
                 </button>
               );

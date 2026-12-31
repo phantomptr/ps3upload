@@ -5,6 +5,7 @@ import { isDisc, size } from "./format";
 import { SYSTEMS } from "./library";
 import { HowLong } from "./HowLong";
 import { LocalPicker } from "./LocalPicker";
+import { driveName } from "./places";
 import { t } from "./strings";
 import { ActionError, Button, Check, Dialog, Spinner, useAction } from "./ui";
 
@@ -172,7 +173,7 @@ export function DiscDialog({
             >
               {drives.map((d) => (
                 <option key={d.path} value={d.path}>
-                  {d.path.slice(1)} · {t("free", { size: size(d.free) })}
+                  {driveName(d.path)} · {t("free", { size: size(d.free) })}
                 </option>
               ))}
             </select>

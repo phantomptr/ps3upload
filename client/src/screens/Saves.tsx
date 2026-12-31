@@ -53,9 +53,8 @@ export function Saves({ console, onSent }: { console: Console; onSent: () => voi
         )
       }
     >
-      <div className="mb-4 flex flex-col gap-3">
+      <div className="mb-4 flex flex-col gap-3 empty:hidden">
         {problem && <Notice>{problem}</Notice>}
-        <p className="text-xs text-(--muted)">{t("saves_untested")}</p>
       </div>
       <Auto console={console.id} />
       {!found && !problem && (
@@ -89,6 +88,7 @@ export function Saves({ console, onSent }: { console: Console; onSent: () => voi
           </li>
         ))}
       </ul>
+      <p className="mt-4 text-xs text-(--muted)">{t("saves_untested")}</p>
       {Array.isArray(open) && (
         <FolderDialog
           title={t("saves_pick")}

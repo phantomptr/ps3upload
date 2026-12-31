@@ -4,6 +4,7 @@ import type { Console, LocalEntry } from "../api";
 import { DiscDialog } from "../DiscDialog";
 import { GameFolderDialog } from "../GameFolderDialog";
 import { asked, href } from "../nav";
+import { placeName } from "../places";
 import { SendDialog } from "../SendDialog";
 import { LinkDialog } from "../UnpackDialog";
 import type { Live } from "../status";
@@ -88,7 +89,7 @@ export function Send({
             {t("link_enter")}
           </Button>
         </Way>
-        <Way icon={FolderUp} title={t("send_files")} body={t("send_files_body", { path: into })}>
+        <Way icon={FolderUp} title={t("send_files")} body={t("send_files_body", { path: placeName(into) })}>
           <Button icon={<FolderUp size={16} />} onClick={() => setOpen("files")}>
             {t("choose_files")}
           </Button>

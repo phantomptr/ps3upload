@@ -1,6 +1,7 @@
 import {
   ChevronRight,
   CopyPlus,
+  Disc3,
   Download,
   File,
   Folder,
@@ -12,9 +13,12 @@ import {
   Package,
   PackagePlus,
   Pencil,
+  RefreshCw,
   Ruler,
+  Search,
   Trash2,
   Upload,
+  Usb,
   X,
 } from "lucide-react";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
@@ -23,6 +27,7 @@ import { isPackage, join, size, stamp } from "../format";
 import { FolderDialog } from "../FolderDialog";
 import { notify } from "../notices";
 import { PlaceDialog } from "../PlaceDialog";
+import { driveName, folderHint } from "../places";
 import { SendDialog } from "../SendDialog";
 import { t } from "../strings";
 import {
@@ -37,6 +42,7 @@ import {
   Notice,
   Page,
   Skeletons,
+  Spinner,
   useAction,
 } from "../ui";
 
@@ -44,6 +50,10 @@ type Open =
   | { what: "send" | "folder" }
   | { what: "rename"; entry: RemoteEntry }
   | { what: "delete" | "copy" | "place" | "move"; names: string[] };
+
+const SORT = "ps3upload.files.sort";
+const SORTS = ["name", "date", "size"] as const;
+type Sort = (typeof SORTS)[number];
 
 /** So many rows at first, and as many more whenever the end comes near: a folder can have thousands. */
 const ROWS = 150;
@@ -67,12 +77,16 @@ export function Files({
   /** By their whole path: an answer can come after another folder was opened. */
   const [measured, setMeasured] = useState<Record<string, string>>({});
   const [rows, setRows] = useState(ROWS);
+  const [words, setWords] = useState("");
+  const [sort, setSort] = useState<Sort>(() => SORTS.find((s) => s === localStorage.getItem(SORT)) ?? "name");
+  const [reading, setReading] = useState(false);
   const install = useAction();
   const latest = useRef(0);
 
   const load = useCallback(async () => {
     // A slow answer for a folder that was left must not replace the one that is open.
     const mine = ++latest.current;
+    setReading(true);
     try {
       const next = await api.files(console.id, path);
       if (mine === latest.current) {
@@ -81,6 +95,8 @@ export function Files({
       }
     } catch (e) {
       if (mine === latest.current) setProblem(errorText(e));
+    } finally {
+      if (mine === latest.current) setReading(false);
     }
   }, [console.id, path]);
 
@@ -90,10 +106,18 @@ export function Files({
     setChosen(new Set());
     setMeasured({});
     setRows(ROWS);
+    setWords("");
     void load();
   }, [load]);
 
-  const count = folder?.entries.length ?? 0;
+  const wanted = words.trim().toLowerCase();
+  const found = (folder?.entries ?? []).filter((e) => !wanted || e.name.toLowerCase().includes(wanted) || (path === "/" && driveName(e.name).toLowerCase().includes(wanted)));
+  // Folders stay before files. By name is how they come.
+  const shown =
+    sort === "name" || path === "/"
+      ? found
+      : found.toSorted((a, b) => Number(b.dir) - Number(a.dir) || (sort === "size" ? b.size - a.size : b.modified.localeCompare(a.modified)));
+  const count = shown.length;
   const end = useRef<HTMLLIElement>(null);
   useEffect(() => {
     if (!end.current || rows >= count) return;
@@ -183,13 +207,51 @@ export function Files({
             <span key={i} className="flex min-w-0 items-center">
               <ChevronRight size={16} className="shrink-0 text-(--muted) rtl:rotate-180" aria-hidden />
               <Crumb
-                label={part}
+                label={i === 0 ? driveName(part) : part}
                 last={i === parts.length - 1}
                 onClick={() => onPath(`/${parts.slice(0, i + 1).join("/")}`)}
               />
             </span>
           ))}
+          <span className="ms-auto">
+            <IconButton label={t("files_again")} disabled={reading} onClick={() => void load()}>
+              {reading ? <Spinner /> : <RefreshCw size={16} />}
+            </IconButton>
+          </span>
         </nav>
+        {folder && !problem && path !== "/" && folder.entries.length > 1 && (
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex min-h-9 cursor-pointer items-center gap-2.5 ps-3 pe-2 text-sm text-(--muted)">
+              <input
+                type="checkbox"
+                className="size-4 accent-(--color-accent-solid)"
+                aria-label={t("files_choose_all")}
+                checked={count > 0 && shown.every((e) => chosen.has(e.name))}
+                onChange={(e) => setChosen(new Set(e.target.checked ? shown.map((one) => one.name) : []))}
+              />
+              <span className="max-sm:hidden">{t("files_choose_all")}</span>
+            </label>
+            <label className="relative ms-auto min-w-40 flex-1 sm:max-w-72">
+              <Search size={15} aria-hidden className="absolute start-3.5 top-1/2 -translate-y-1/2 text-(--muted)" />
+              <input type="search" className="field rounded-full! py-1.5! ps-9!" aria-label={t("picker_find")} placeholder={t("picker_find")} value={words} onChange={(e) => setWords(e.target.value)} />
+            </label>
+            <select
+              className="field w-auto! rounded-full! py-1.5! text-sm!"
+              aria-label={t("games_sort")}
+              value={sort}
+              onChange={(e) => {
+                setSort(e.target.value as Sort);
+                localStorage.setItem(SORT, e.target.value);
+              }}
+            >
+              {SORTS.map((s) => (
+                <option key={s} value={s}>
+                  {t(`games_by_${s}`)}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
 
       {problem && (
         <Notice action={<Button onClick={load}>{t("retry")}</Button>}>{problem}</Notice>
@@ -208,7 +270,12 @@ export function Files({
       )}
 
       {folder && !problem && (
-        <ul className="space-y-2">
+        <ul className={count ? "card divide-y divide-(--line) overflow-hidden" : ""}>
+          {folder.entries.length > 0 && count === 0 && (
+            <li>
+              <Empty icon={FolderOpen} title={t("picker_not_found")} />
+            </li>
+          )}
           {folder.entries.length === 0 && (
             <li>
               <Empty icon={FolderOpen} title={t("folder_empty")}>
@@ -220,11 +287,12 @@ export function Files({
               </Empty>
             </li>
           )}
-          {folder.entries.slice(0, rows).map((entry) => (
+          {shown.slice(0, rows).map((entry) => (
             <Row
               key={entry.name}
               entry={entry}
               root={path === "/"}
+              hint={folderHint(join(path, entry.name))}
               chosen={chosen.has(entry.name)}
               measured={measured[join(path, entry.name)]}
               busy={install.busy}
@@ -348,6 +416,7 @@ type Act = (what: "open" | "choose" | "size" | "install" | "rename" | "copy" | "
 const Row = memo(function Row({
   entry,
   root,
+  hint,
   chosen,
   measured,
   busy,
@@ -355,13 +424,14 @@ const Row = memo(function Row({
 }: {
   entry: RemoteEntry;
   root: boolean;
+  hint: string | null;
   chosen: boolean;
   measured: string | undefined;
   busy: boolean;
   act: Act;
 }) {
   return (
-    <li className={`card flex items-center gap-1 pe-2 hover:bg-(--float) ${chosen ? "border-(--color-accent)/60!" : ""}`}>
+    <li className={`flex items-center gap-1 pe-2 hover:bg-(--hover) ${chosen ? "bg-(--color-accent-soft)" : ""}`}>
       {!root && (
         <label className="grid min-h-12 w-10 shrink-0 cursor-pointer place-items-center ps-2">
           <input
@@ -375,7 +445,7 @@ const Row = memo(function Row({
       )}
       {entry.dir ? (
         <button type="button" className="flex min-h-12 min-w-0 flex-1 items-center gap-3 px-2 text-start" onClick={() => act("open", entry)}>
-          <Info entry={entry} root={root} measured={measured} />
+          <Info entry={entry} root={root} hint={hint} measured={measured} />
         </button>
       ) : (
         <div className="flex min-h-12 min-w-0 flex-1 items-center gap-3 px-2">
@@ -424,8 +494,8 @@ function Crumb({ label, last, onClick }: { label: string; last: boolean; onClick
   );
 }
 
-function Info({ entry, root, measured }: { entry: RemoteEntry; root: boolean; measured?: string }) {
-  const Icon = root ? HardDrive : entry.dir ? Folder : isPackage(entry.name) ? Package : File;
+function Info({ entry, root, hint, measured }: { entry: RemoteEntry; root: boolean; hint?: string | null; measured?: string }) {
+  const Icon = root ? (entry.name.startsWith("dev_usb") ? Usb : entry.name === "dev_bdvd" ? Disc3 : HardDrive) : entry.dir ? Folder : isPackage(entry.name) ? Package : File;
   return (
     <>
       <Icon
@@ -433,13 +503,14 @@ function Info({ entry, root, measured }: { entry: RemoteEntry; root: boolean; me
         className={`shrink-0 ${entry.dir ? "text-(--accent)" : "text-(--muted)"}`}
         aria-hidden
       />
-      <span className="min-w-0 flex-1 truncate font-medium" title={entry.name}>
-        {entry.name}
+      <span className="min-w-0 flex-1" title={entry.name}>
+        <span className="block truncate font-medium">{root ? driveName(entry.name) : entry.name}</span>
+        {hint && <span className="block truncate text-xs text-(--muted)">{hint}</span>}
       </span>
       <span className="hidden text-xs text-(--muted) tabular-nums sm:inline">
         {!root && stamp(entry.modified)}
       </span>
-      <span className="w-20 shrink-0 text-end text-xs text-(--muted) tabular-nums">
+      <span className={`shrink-0 text-end text-xs text-(--muted) tabular-nums sm:w-20 ${entry.dir && !root && !measured ? "max-sm:hidden" : ""}`}>
         {root
           ? entry.size > 0 && t("free", { size: size(entry.size) })
           : entry.dir

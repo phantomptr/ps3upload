@@ -48,6 +48,7 @@ and updating the app from inside itself on Windows and Linux. Please report what
 - Every game has a page of its own: pictures, version, size, saves and data. There you can also look for updates on Sony's
   server and install them.
 - See the games and saves on the PS3; back saves up and put them back. The save that was there is kept.
+- Files: drives and folders say what they are, with search, sort and choosing all. Home shows your newest games, ready to start.
 - Choosing a folder or files: the places and folders you use at the side, search, sort, new folders, and the way to a folder to
   click on.
 - Backups of saves by themselves, turned on with one press: PS3Upload looks now and then, copies the saves that changed, and keeps the newest 10 of

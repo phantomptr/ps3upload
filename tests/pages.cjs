@@ -72,6 +72,34 @@ async function open(browser, name, screen, says = {}, at = {}) {
 const see = async (locator) => locator.first().waitFor({ timeout: 4000 }).then(() => true, () => false);
 
 const TESTS = {
+  async "files: names for people, search, sort, all at once"(b, n) {
+    const one = (name, size, modified, dir = false) => ({ name, dir, size, modified, can_change: true });
+    const { page, is, errors } = await open(b, n, "files", {
+      files: ({ path }) => (path === "/" ? folder("/", file("dev_hdd0", true), file("dev_usb000", true)) : folder(path, one("PS3ISO", 0, "20260101000000", true), one("a.txt", 9, "20260101000000"), one("b.txt", 5, "20261201000000"))),
+    });
+    const rows = () => page.locator("main ul.card > li").evaluateAll((all) => all.map((li) => li.querySelector("[title]").title));
+    await page.getByText("Disc images: PS3").waitFor();
+    is("folders first", await rows(), ["PS3ISO", "a.txt", "b.txt"]);
+    await page.getByRole("combobox", { name: "Sort" }).or(page.locator("main select")).first().selectOption("date");
+    is("the newest first", await rows(), ["PS3ISO", "b.txt", "a.txt"]);
+    await page.locator("main").getByRole("searchbox").fill("A.T");
+    is("only what has the words", await rows(), ["a.txt"]);
+    await page.getByRole("checkbox", { name: "Choose all" }).check();
+    is("all that are shown are chosen", await see(page.getByText(/^1 (chosen|selected)/)), true);
+    await page.getByRole("button", { name: "Drives" }).click();
+    is("drives have names", [await see(page.getByText("Internal drive").last()), await see(page.getByText("USB drive 1"))], [true, true]);
+    is("no errors", errors, []);
+  },
+  async "home: the newest games"(b, n) {
+    const game = (i) => ({ path: `/dev_hdd0/game/BLES0000${i}`, id: `BLES0000${i}`, title: `Game ${i}`, version: "01.00", kind: "game", modified: `2026120${i}000000` });
+    const { page, is, asked, errors } = await open(b, n, "home", { games: [1, 2, 3, 4, 5].map(game), picture: () => NO("none", 404) });
+    const shelf = page.getByRole("region", { name: "Your games" });
+    is("four, the newest first", await shelf.locator("li p").allInnerTexts(), ["Game 5", "Game 4", "Game 3", "Game 2"]);
+    await shelf.getByRole("button", { name: "Start: Game 5" }).click({ force: true });
+    await wait(300);
+    is("and one press starts one", asked.filter(([what]) => what === "start").map(([, path]) => path), ["/dev_hdd0/game/BLES00005"]);
+    is("no errors", errors, []);
+  },
   async "saves by themselves, and choosing a folder"(b, n) {
     let plan = null;
     const inside = { "/home/me": ["Games", "Photos"], "/home/me/Games": ["PS3"], "/home/me/Games/New one": [] };
@@ -88,6 +116,7 @@ const TESTS = {
     is("and again when wanted", await see(page.getByText("2 saves are being copied")), true);
     await button("Choose a folder…").click();
     const where = dialog.getByText(/^Chosen folder/);
+    await dialog.getByRole("button", { name: /^Photos/ }).waitFor();
     await dialog.getByRole("searchbox").fill("gam");
     is("only what has the words", [await dialog.getByRole("button", { name: /^Games/ }).count(), await dialog.getByRole("button", { name: /^Photos/ }).count()], [1, 0]);
     await dialog.getByRole("button", { name: /^Games/ }).click();
@@ -232,7 +261,7 @@ const TESTS = {
     });
     await page.getByRole("button", { name: "More for x" }).click();
     await page.getByRole("menuitem", { name: "Copy on the PS3" }).click();
-    await dialog.getByText("dev_usb000").click();
+    await dialog.getByText("USB drive 1").click();
     await dialog.getByText("slow").click();
     await dialog.getByRole("button", { name: /up/i }).click();
     await wait(1300);
@@ -312,7 +341,7 @@ const TESTS = {
     await page.getByRole("button", { name: /Bedroom/ }).last().click();
     await page.getByText("b.pkg").waitFor();
     await wait(700);
-    is("nothing of the first one is there", [await page.getByText("This one says no").count(), await page.locator("main nav").textContent()], [0, "Drivesdev_hdd0"]);
+    is("nothing of the first one is there", [await page.getByText("This one says no").count(), await page.locator("main nav").textContent()], [0, "DrivesInternal drive"]);
   },
   async "the list of PS3s closes"(b, n) {
     const { page, is } = await open(b, n, "home");

@@ -87,19 +87,23 @@ export function ConsoleForm({
         value={name}
         onChange={(e) => setName(e.target.value)}
       />
-      <Field
-        label={t("password")}
-        hint={console?.has_password ? t("password_kept") : t("password_hint")}
-        type="password"
-        maxLength={20}
-        autoComplete="new-password"
-        disabled={forget}
-        value={password}
-        onChange={(e) => setPassword(e.target.value)}
-      />
-      {console?.has_password && (
-        <Check label={t("password_forget")} checked={forget} onChange={setForget} />
-      )}
+      {/* PS3Upload's own way needs none. */}
+      <details className="mt-3" open={console?.has_password || undefined}>
+        <summary className="cursor-pointer text-sm text-(--muted) hover:text-(--color-text)">{t("password_for")}</summary>
+        <Field
+          label={t("password")}
+          hint={console?.has_password ? t("password_kept") : t("password_hint")}
+          type="password"
+          maxLength={20}
+          autoComplete="new-password"
+          disabled={forget}
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+        />
+        {console?.has_password && (
+          <Check label={t("password_forget")} checked={forget} onChange={setForget} />
+        )}
+      </details>
       <ActionError text={save.error} />
       <div className="mt-4 flex flex-wrap justify-end gap-2">
         {extra}

@@ -4,6 +4,7 @@ import { api, type LocalEntry, orMissing } from "./api";
 import { isArchive, isPackage, size } from "./format";
 import { HowLong, useSize } from "./HowLong";
 import { LocalPicker } from "./LocalPicker";
+import { placeName } from "./places";
 import { t } from "./strings";
 import { ActionError, Button, Check, Dialog, useAction } from "./ui";
 
@@ -86,7 +87,7 @@ export function SendDialog({
         </>
       }
     >
-      <p className="mb-3 truncate text-(--muted)">{t("choose_send_to", { path: into })}</p>
+      <p className="mb-3 truncate text-(--muted)">{t("choose_send_to", { path: placeName(into) })}</p>
       {start ? (
         <ul className="max-h-72 divide-y divide-(--line) overflow-y-auto rounded-lg border border-(--line)">
           {start.map((entry) => (

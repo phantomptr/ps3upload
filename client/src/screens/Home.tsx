@@ -19,11 +19,13 @@ import {
 import type { Console } from "../api";
 import { size } from "../format";
 import { go, href, type Screen } from "../nav";
-import { knownItems, libraryCards, sameGame } from "../library";
+import { knownItems, libraryCards, sameGame, useItems } from "../library";
+import { driveName } from "../places";
 import type { Starter } from "../starter";
 import type { Live } from "../status";
 import { t } from "../strings";
-import { Badge, Button, Metric } from "../ui";
+import { Badge, Button, Metric, Skeletons, Spinner } from "../ui";
+import { runs } from "./GamePage";
 import { Picture } from "./Games";
 
 const HEADING = "mb-1 text-[0.6875rem] font-medium uppercase tracking-[0.08em] text-(--muted)";
@@ -49,7 +51,9 @@ export function Home({
   const { status, problem } = live;
   const up = !!status && !problem;
   const off = problem ? t("offline_short") : status ? null : t("checking");
-  // What webMAN alone cannot do.
+  const cards = libraryCards(knownItems(console.id)).filter((g) => g.group !== "data" && g.id !== OURS);
+  const internal = up ? status.volumes.find((v) => v.path === "/dev_hdd0") : undefined;
+  const warm = Math.max(status?.sensors.cpu_c ?? 0, status?.sensors.rsx_c ?? 0);
   return (
     <div className="app-page">
       <header className="mb-7 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -88,16 +92,18 @@ export function Home({
             </a>
           </section>
 
+          {up && status.helper && <Shelf console={console.id} live={live} starter={starter} />}
+
           <section
             aria-label={t("home_actions")}
             className="grid grid-cols-2 gap-3 lg:grid-cols-3"
           >
-            <Tile to="send" icon={PackagePlus} label={t("nav_install")} blocked={off} />
-            <Tile to="games" icon={Gamepad2} label={t("nav_games")} blocked={off} />
-            <Tile to="files" icon={FolderTree} label={t("nav_files")} blocked={off} />
-            <Tile to="saves" icon={Save} label={t("nav_saves")} blocked={off} />
-            <Tile to="console" icon={Cpu} label={t("nav_console")} blocked={off} />
-            <Tile to="storage" icon={HardDrive} label={t("nav_storage")} blocked={off} />
+            <Tile to="send" icon={PackagePlus} label={t("nav_install")} blocked={off} says={t("tile_send")} />
+            <Tile to="games" icon={Gamepad2} label={t("nav_games")} blocked={off} says={cards.length ? t("tile_games", { count: cards.length }) : undefined} />
+            <Tile to="files" icon={FolderTree} label={t("nav_files")} blocked={off} says={up && status.volumes.length ? status.volumes.map((v) => driveName(v.path)).join(", ") : undefined} />
+            <Tile to="saves" icon={Save} label={t("nav_saves")} blocked={off} says={t("tile_saves")} />
+            <Tile to="console" icon={Cpu} label={t("nav_console")} blocked={off} says={warm ? t("cool_now", { degrees: warm, fan: status?.sensors.fan_percent ?? "–" }) : undefined} />
+            <Tile to="storage" icon={HardDrive} label={t("nav_storage")} blocked={off} says={internal && t("free", { size: size(internal.free) })} />
           </section>
         </div>
 
@@ -183,7 +189,7 @@ export function Home({
                     className="-mx-2 flex min-h-9 w-[calc(100%+1rem)] items-center gap-2.5 rounded-(--radius-field) px-2 text-start hover:bg-(--hover)"
                   >
                     <Icon size={16} aria-hidden className="shrink-0 text-(--muted)" />
-                    <span className="flex-1 font-medium">{v.path.slice(1)}</span>
+                    <span className="flex-1 font-medium">{driveName(v.path)}</span>
                     <span className="text-(--muted)">{t("free", { size: size(v.free) })}</span>
                   </button>
                 );
@@ -193,6 +199,55 @@ export function Home({
         </aside>
       </div>
     </div>
+  );
+}
+
+/** Our own app in the PS3's menu: nobody plays that. */
+const OURS = "PSUP00001";
+
+/** The newest games, ready to start. */
+function Shelf({ console, live, starter }: { console: string; live: Live; starter: Starter }) {
+  const { items } = useItems(console);
+  const games = libraryCards(items ?? [])
+    .filter((g) => (g.group === "game" || g.group === "disc") && g.id !== OURS)
+    .toSorted((a, b) => b.modified.localeCompare(a.modified))
+    .slice(0, 4);
+  if (items && !games.length) return null;
+  return (
+    <section aria-label={t("shelf_title")}>
+      <div className="mb-2.5 flex items-center justify-between gap-3 px-1">
+        <h2 className="font-semibold">{t("shelf_title")}</h2>
+        <a href={href("games")} className="inline-flex min-h-8 items-center gap-1 text-sm text-(--accent) hover:underline">
+          {t("shelf_all")}
+          <ChevronRight size={15} aria-hidden className="rtl:rotate-180" />
+        </a>
+      </div>
+      <ul className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {!items && <Skeletons count={4} className="aspect-[320/200]" />}
+        {games.map((g) => {
+          const can = starter.can && !g.encrypted && g.system !== "dvd" && g.system !== "bd" && !runs(g, live.status);
+          return (
+            <li key={g.path} className="group min-w-0">
+              <div className="cover">
+                <div>
+                  <a href={`${href("games")}?${new URLSearchParams({ game: g.path })}`} aria-label={g.title} className="absolute inset-0 grid place-items-center">
+                    <Picture key={g.picture} cover src={g.picture} or={g.orPicture} disc={g.group === "disc"} />
+                  </a>
+                  {can && (
+                    <button type="button" aria-label={`${t("start")}: ${g.title}`} title={t("start")} disabled={!!starter.starting} onClick={() => starter.start(g)} className="cover-start">
+                      {starter.starting === g.path ? <Spinner /> : <PlayIcon size={17} fill="currentColor" aria-hidden />}
+                    </button>
+                  )}
+                </div>
+              </div>
+              <p className="truncate px-1 pt-2 text-sm font-medium" title={g.title}>
+                {g.title}
+              </p>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
 
@@ -236,7 +291,7 @@ function Sensor(p: { label: string; value: number | null; unit: string; hot?: nu
 }
 
 /** An action as an even tile: "Ready", or why it is off, in words. */
-function Tile(p: { to: Screen; icon: LucideIcon; label: string; blocked: string | null }) {
+function Tile(p: { to: Screen; icon: LucideIcon; label: string; blocked: string | null; says?: string }) {
   const inside = (
     <span className="flex h-full flex-col items-start justify-between gap-4">
       <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-(--color-accent-soft) text-(--accent)">
@@ -248,7 +303,7 @@ function Tile(p: { to: Screen; icon: LucideIcon; label: string; blocked: string 
           {!p.blocked && <ChevronRight size={15} aria-hidden className="shrink-0 text-(--muted) rtl:rotate-180" />}
         </span>
         <span className="mt-0.5 block truncate text-[0.6875rem] text-(--muted)">
-          {p.blocked ?? t("ready")}
+          {p.blocked ?? p.says ?? t("ready")}
         </span>
       </span>
     </span>

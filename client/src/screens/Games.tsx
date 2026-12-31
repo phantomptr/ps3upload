@@ -284,7 +284,7 @@ export function Games({
             />
           </label>
           <div className="flex max-w-full gap-2 overflow-x-auto p-0.5">
-            {FILTERS.filter(([f]) => f !== "data" || filter === f || cards.some((g) => g.group === "data")).map(([f, label]) => (
+            {FILTERS.filter(([f]) => f === "all" || filter === f || cards.some((g) => g.group === f)).map(([f, label]) => (
               <Chip key={f} on={filter === f} count={of(f).length} onClick={() => setFilter(f)}>
                 {t(label)}
               </Chip>

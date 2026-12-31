@@ -2,6 +2,7 @@ import { ArrowUp, Folder, FolderPlus, HardDrive } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorText, type RemoteFolder } from "./api";
 import { baseName, drive, join, size } from "./format";
+import { driveName, placeName } from "./places";
 import { t } from "./strings";
 import { ActionError, Button, Dialog, IconButton, Skeletons, useAction } from "./ui";
 
@@ -87,7 +88,7 @@ export function PlaceDialog({
           <ArrowUp size={18} />
         </IconButton>
         <span dir={path === "/" ? undefined : "ltr"} className="min-w-0 flex-1 truncate text-(--muted)" title={path}>
-          {path === "/" ? t("copy_open") : path}
+          {path === "/" ? t("copy_open") : placeName(path)}
         </span>
         {folder?.can_add && (
           <IconButton label={t("new_folder")} onClick={() => setName(name === null ? "" : null)}>
@@ -140,7 +141,7 @@ export function PlaceDialog({
                   }}
                 >
                   <Icon size={16} className="shrink-0 text-(--accent)" aria-hidden />
-                  <span className="min-w-0 flex-1 truncate">{e.name}</span>
+                  <span className="min-w-0 flex-1 truncate">{path === "/" ? driveName(e.name) : e.name}</span>
                   {path === "/" && e.size > 0 && <span className="text-xs text-(--muted)">{t("free", { size: size(e.size) })}</span>}
                 </button>
               </li>
