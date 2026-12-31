@@ -6,6 +6,9 @@ import { chooseLanguage, chosenLanguage, type Language, LANGUAGES } from "../lan
 import { FIXED, href, SCREENS, SECTIONS } from "../nav";
 import { t } from "../strings";
 import { type Theme, THEMES } from "../theme";
+import { AlertsCard } from "../AlertsCard";
+import { LogCard } from "../LogCard";
+import { chooseTextSize, SIZES, type TextSize, textSize } from "../textSize";
 import { PaceCard } from "../Pace";
 import { TrayCard } from "../tray";
 import { ActionError, Button, Card, Page, useAction } from "../ui";
@@ -40,6 +43,7 @@ export function BugReport() {
           </p>
           <ActionError text={report.error} />
         </Card>
+        <LogCard />
         <Card icon={ShieldAlert} title={t("security_title")}>
           <p className="mb-4 max-w-3xl text-(--muted)">{t("security_body")}</p>
           <a className={LINK} href={RELEASES.replace("releases", "security/advisories/new")} target="_blank" rel="noreferrer">
@@ -52,6 +56,7 @@ export function BugReport() {
 }
 
 export function Settings({ theme, onTheme }: { theme: Theme; onTheme: (theme: Theme) => void }) {
+  const [letters, setLetters] = useState(textSize);
   return (
     <Page icon={Gear} title={t("nav_settings")} about={t("settings_about")}>
       <div className="flex flex-col gap-5">
@@ -85,8 +90,27 @@ export function Settings({ theme, onTheme }: { theme: Theme; onTheme: (theme: Th
               </button>
             ))}
           </div>
+          <label className="mt-4 flex min-h-10 flex-wrap items-center gap-x-3 gap-y-1">
+            {t("size_title")}
+            <select
+              className="field w-auto! py-1!"
+              value={letters}
+              onChange={(e) => {
+                const to = Number(e.target.value) as TextSize;
+                chooseTextSize(to);
+                setLetters(to);
+              }}
+            >
+              {SIZES.map((s) => (
+                <option key={s} value={s}>
+                  {s} %
+                </option>
+              ))}
+            </select>
+          </label>
         </Card>
         <PaceCard />
+        <AlertsCard />
         <TrayCard />
       </div>
     </Page>

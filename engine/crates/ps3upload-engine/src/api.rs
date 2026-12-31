@@ -23,6 +23,7 @@ use serde_json::{json, Value};
 use tokio::io::AsyncWriteExt;
 
 use crate::access::Access;
+use crate::alerts::{self, Alerts};
 use crate::autosave::AutoSave;
 use crate::builds::{self, Builds};
 use crate::care::{self, Care};
@@ -61,6 +62,7 @@ pub struct More {
     pub pace: Arc<Pace>,
     pub off: Arc<Off>,
     pub played: Arc<Book>,
+    pub alerts: Arc<Alerts>,
 }
 
 pub struct ApiError(StatusCode, String);
@@ -200,6 +202,10 @@ pub fn router(
         .route("/update/newest", get(update_newest))
         .route("/captures", post(capture))
         .route("/transfers", get(transfers).post(transfer_add))
+        .route("/alerts", get(alerts_get).post(alerts_choose))
+        .route("/alerts/channels", post(alerts_add))
+        .route("/alerts/channels/{id}", post(alerts_test).delete(alerts_remove))
+        .route("/consoles/{id}/text", get(text_file))
         .route("/pace", get(pace_get).post(pace_set))
         .route("/consoles/{id}/off-when-done", get(off_get).post(off_set))
         .route("/consoles/{id}/played", get(played_list).delete(played_forget))
@@ -522,6 +528,7 @@ async fn status(
         let _ = helper::renew_loader(&c, &mut ftp).await;
         let info = ftp.ask("XINFO").await?;
         let sensors = parse_helper_info(&info);
+        app.more.alerts.heat(&id, &c.name, sensors.warmest());
         let known = care::Info::read(&info);
         let boot = ftp.ask("XBOOT ask").await;
         let (mut running, mut disc) = (None, None);
@@ -1114,7 +1121,8 @@ async fn picture(
             None => StatusCode::NOT_FOUND.into_response(),
         });
     }
-    let photo = library::photo_kind(&folder);
+    let elsewhere = || library::image_kind(&folder).filter(|_| !mcp::holds_keys(&folder));
+    let photo = library::photo_kind(&folder).or_else(elsewhere);
     if photo.is_none() && !library::has_picture(&folder) {
         return Err(bad("This is not a game or a save"));
     }
@@ -2015,6 +2023,66 @@ async fn transfer_add(State(app): State<App>, Json(input): Json<TransferInput>) 
         }
     };
     Ok(Json(app.queue.add(kind, console, source, dest, options)))
+}
+
+async fn alerts_get(State(app): State<App>) -> Json<alerts::View> {
+    Json(app.more.alerts.view())
+}
+
+async fn alerts_choose(
+    State(app): State<App>,
+    Json(input): Json<alerts::Events>,
+) -> Api<alerts::View> {
+    app.more.alerts.choose(input).map(Json).map_err(bad)
+}
+
+async fn alerts_add(
+    State(app): State<App>,
+    Json(input): Json<alerts::NewChannel>,
+) -> Api<alerts::View> {
+    app.more.alerts.add(input).map(Json).map_err(bad)
+}
+
+async fn alerts_remove(State(app): State<App>, Path(id): Path<String>) -> Api<alerts::View> {
+    app.more.alerts.remove(&id).map(Json).map_err(bad)
+}
+
+async fn alerts_test(State(app): State<App>, Path(id): Path<String>) -> Api<Value> {
+    app.more.alerts.test(&id).await.map_err(bad)?;
+    Ok(Json(json!({})))
+}
+
+/// So much of a text is shown.
+const TEXT: u64 = 256 * 1024;
+
+/// The beginning of a file on the PS3, when it is a text.
+async fn text_file(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Query(q): Query<PathQuery>,
+) -> Api<Value> {
+    let path = paths::clean(&q.path.unwrap_or_default())?;
+    if mcp::holds_keys(&path) {
+        return Err(bad("PS3Upload does not show this file: it has what makes your PS3 yours"));
+    }
+    let mut ftp = connect(&reach(&app, &id)?).await?;
+    let size = ftp.size(&path).await?.ok_or_else(|| bad("This is not a file"))?;
+    let mut down = ftp.retrieve(&path, 0).await?;
+    let (mut all, mut part) = (Vec::new(), [0; 8192]);
+    while (all.len() as u64) < TEXT.min(size) {
+        match down.read(&mut part).await? {
+            0 => break,
+            n => all.extend_from_slice(&part[..n]),
+        }
+    }
+    drop(down);
+    drop(ftp);
+    all.truncate(TEXT as usize);
+    if all.iter().take(4096).any(|b| *b == 0) {
+        return Err(bad("This is not a text"));
+    }
+    let whole = all.len() as u64 >= size;
+    Ok(Json(json!({ "text": String::from_utf8_lossy(&all), "whole": whole })))
 }
 
 async fn pace_get(State(app): State<App>) -> Json<pace::Choice> {

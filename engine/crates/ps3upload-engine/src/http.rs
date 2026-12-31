@@ -323,9 +323,32 @@ pub struct Found {
 }
 
 async fn connect(url: &Url, from: u64, same: Option<&str>) -> io::Result<Answer<Body>> {
+    ask(url, &url.request(from, same)).await
+}
+
+/// Sends a little JSON somewhere. No redirects: it is for who was named.
+pub async fn post(url: &Url, json: &str) -> Result<(), String> {
+    let usual = url.port == if url.tls { 443 } else { 80 };
+    let port = if usual { String::new() } else { format!(":{}", url.port) };
+    let request = format!(
+        "POST {} HTTP/1.1\r\nHost: {}{port}\r\nUser-Agent: PS3Upload\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{json}",
+        url.path,
+        url.host,
+        json.len()
+    );
+    let answer = timeout(WAIT, ask(url, &request))
+        .await
+        .map_err(|_| format!("{} does not answer", url.host))?
+        .map_err(|e| format!("{} cannot be reached: {e}", url.host))?;
+    match answer.status {
+        200..=299 => Ok(()),
+        other => Err(format!("{} answered {other}", url.host)),
+    }
+}
+
+async fn ask(url: &Url, request: &str) -> io::Result<Answer<Body>> {
     let host = url.host.trim_matches(['[', ']']);
     let mut stream = TcpStream::connect((host, url.port)).await?;
-    let request = url.request(from, same);
     if !url.tls {
         stream.write_all(request.as_bytes()).await?;
         return Answer::read(Box::new(stream) as Body).await;

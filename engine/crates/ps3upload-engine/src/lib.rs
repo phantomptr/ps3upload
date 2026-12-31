@@ -3,6 +3,7 @@
 
 pub mod access;
 pub mod agents;
+pub mod alerts;
 pub mod api;
 pub mod autosave;
 pub mod bridge;
@@ -56,14 +57,16 @@ pub async fn serve(
     tokio::spawn(pace.clone().run(queue.clone()));
     let off = std::sync::Arc::new(off::Off::default());
     tokio::spawn(off.clone().run(consoles.clone(), queue.clone()));
+    let alerts = alerts::Alerts::open(state);
+    tokio::spawn(alerts.clone().run(queue.clone(), consoles.clone()));
     let played = played::Book::open(state);
-    tokio::spawn(played.clone().run(consoles.clone()));
+    tokio::spawn(played.clone().run(consoles.clone(), alerts.clone()));
     let router = api::router(
         consoles,
         queue,
         autosave,
         care,
-        api::More { plugins: plugins::Plugins::open(state), pace, off, played },
+        api::More { plugins: plugins::Plugins::open(state), pace, off, played, alerts },
         access,
         mcp::Mcp::open(state),
     );

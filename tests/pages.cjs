@@ -72,6 +72,35 @@ async function open(browser, name, screen, says = {}, at = {}) {
 const see = async (locator) => locator.first().waitFor({ timeout: 4000 }).then(() => true, () => false);
 
 const TESTS = {
+  async "messages to a phone, and a look into files"(b, n) {
+    let now = { channels: [], events: { done: true, failed: true, hot: true } };
+    const { page, is, button, dialog, errors, asked } = await open(b, n, "settings", {
+      alerts: ({ method, body }) => (method === "GET" ? now : (now = { ...now, events: body })),
+      "alerts/channels": ({ body }) => (now = { ...now, channels: [{ id: "x", service: body.service, at: "ntfy.sh/…opic" }] }),
+      files: ({ path }) => folder(path, file("a.txt"), file("b.bin")), text: { text: "Hello\nfrom the PS3", whole: false },
+      log: { lines: ["2026 one thing", "2026 another"] },
+    });
+    await button("Add a service").click();
+    await dialog.getByLabel("Address").fill("https://ntfy.sh/my-topic");
+    await dialog.getByRole("button", { name: "Add", exact: true }).click();
+    is("it is on the list without its secret", await see(page.getByText("ntfy.sh/…opic")), true);
+    await page.getByRole("switch", { name: "The PS3 is too warm" }).click();
+    await wait(300);
+    is("about what", now.events, { done: true, failed: true, hot: false });
+    await button("Send a test message: ntfy").click();
+    is("a test", [await see(page.getByText("The test message was sent")), asked.at(-1)[0]], [true, "alerts/channels/x"]);
+    await page.getByLabel("Text size").selectOption("125");
+    is("larger", await page.evaluate(() => getComputedStyle(document.documentElement).fontSize), "20px");
+    await page.evaluate(() => (location.hash = "#/files"));
+    await page.getByRole("button", { name: /a\.txt/ }).first().click();
+    is("a text", [await see(dialog.getByText("from the PS3")), await see(dialog.getByText("Only the beginning is shown."))], [true, true]);
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await page.evaluate(() => (location.hash = "#/bug-report"));
+    await button("Show it").click();
+    await page.getByRole("searchbox", { name: "Search in it" }).fill("ANOTHER");
+    is("what happened", await page.locator("main pre").innerText(), "2026 another");
+    is("no errors", errors, []);
+  },
   async "sending: first, slower, and off at the end"(b, n) {
     const job = (id, status, more = {}) => ({ id, kind: "upload", console: "a", source: `/x/${id}.pkg`, dest: `/dev_hdd0/packages/${id}.pkg`, options: {}, status, message: null, created: 1, finished: null, turn: 0, files_total: 1, files_done: 0, skipped: 0, links: 0, bytes_total: 10, bytes_done: 1, current: null, bytes_per_second: 1, ...more });
     const jobs = [job("one", "running"), job("two", "queued"), job("three", "queued")];
@@ -181,7 +210,7 @@ const TESTS = {
     await page.reload();
     await page.getByRole("heading", { name: "Appearance" }).waitFor();
     await wait(300);
-    is("only in the desktop app", [await page.getByRole("switch").count(), errors], [0, []]);
+    is("only in the desktop app", [await page.getByRole("switch", { name: /menu bar/ }).count(), errors], [0, []]);
   },
   async "plugins: what was started last, one used before, a new one"(b, n) {
     const mine = { name: "mine.sprx", path: "/home/me/mine.sprx" };

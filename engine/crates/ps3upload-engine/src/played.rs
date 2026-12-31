@@ -5,8 +5,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use ps3upload_core::webman::parse_helper_info;
 use serde::{Deserialize, Serialize};
 
+use crate::alerts::Alerts;
 use crate::games::{self, Running};
 use crate::jobs::now_ms;
 use crate::store::{self, Consoles};
@@ -99,7 +101,7 @@ impl Book {
     }
 
     /// Looks once a minute, when nobody else did.
-    pub async fn run(self: Arc<Self>, consoles: Arc<Consoles>) {
+    pub async fn run(self: Arc<Self>, consoles: Arc<Consoles>, alerts: Arc<Alerts>) {
         let mut rest: HashMap<String, u32> = HashMap::new();
         loop {
             tokio::time::sleep(EVERY).await;
@@ -120,6 +122,10 @@ impl Book {
                         true => games::running(&mut ftp).await.ok(),
                         false => None,
                     };
+                    if let Ok(info) = ftp.ask("XINFO").await {
+                        let warm = parse_helper_info(&info).warmest();
+                        alerts.heat(&console.id, &console.name, warm);
+                    }
                     ftp.quit().await;
                     running
                 };

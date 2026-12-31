@@ -27,6 +27,7 @@ import { isPackage, join, size, stamp } from "../format";
 import { FolderDialog } from "../FolderDialog";
 import { notify } from "../notices";
 import { PlaceDialog } from "../PlaceDialog";
+import { canPreview, Preview } from "../Preview";
 import { driveName, folderHint } from "../places";
 import { SendDialog } from "../SendDialog";
 import { t } from "../strings";
@@ -48,7 +49,7 @@ import {
 
 type Open =
   | { what: "send" | "folder" }
-  | { what: "rename"; entry: RemoteEntry }
+  | { what: "rename" | "look"; entry: RemoteEntry }
   | { what: "delete" | "copy" | "place" | "move"; names: string[] };
 
 const SORT = "ps3upload.files.sort";
@@ -160,7 +161,10 @@ export function Files({
 
   const doing = useRef<Act>(() => undefined);
   doing.current = (what, entry) => {
-    if (what === "open") onPath(join(path, entry.name));
+    if (what === "open") {
+      if (entry.dir) onPath(join(path, entry.name));
+      else setOpen({ what: "look", entry });
+    }
     else if (what === "choose") toggle(entry.name);
     else if (what === "size") void measure(entry.name);
     else if (what === "rename") setOpen({ what, entry });
@@ -329,6 +333,9 @@ export function Files({
           }}
         />
       )}
+      {open?.what === "look" && (
+        <Preview console={console.id} path={join(path, open.entry.name)} entry={open.entry} onCopy={() => setOpen({ what: "copy", names: [open.entry.name] })} onClose={close} />
+      )}
       {open?.what === "delete" && (
         <Confirm
           title={open.names.length > 1 ? t("delete_many", { count: open.names.length }) : t("delete_ask", { name: open.names[0]! })}
@@ -443,7 +450,7 @@ const Row = memo(function Row({
           />
         </label>
       )}
-      {entry.dir ? (
+      {entry.dir || canPreview(entry) ? (
         <button type="button" className="flex min-h-12 min-w-0 flex-1 items-center gap-3 px-2 text-start" onClick={() => act("open", entry)}>
           <Info entry={entry} root={root} hint={hint} measured={measured} />
         </button>

@@ -114,15 +114,18 @@ const MEDIA_DEPTH: usize = 4;
 
 /// The type of a photo, by its name, when it is in the PS3's folder for them.
 pub fn photo_kind(path: &str) -> Option<&'static str> {
-    let inside = path.strip_prefix(PHOTOS)?.starts_with('/');
-    let kind = match path.rsplit_once('.')?.1.to_ascii_lowercase().as_str() {
+    path.strip_prefix(PHOTOS)?.starts_with('/').then(|| image_kind(path))?
+}
+
+/// By its ending.
+pub fn image_kind(path: &str) -> Option<&'static str> {
+    Some(match path.rsplit_once('.')?.1.to_ascii_lowercase().as_str() {
         "png" => "image/png",
         "jpg" | "jpeg" => "image/jpeg",
         "gif" => "image/gif",
         "bmp" => "image/bmp",
         _ => return None,
-    };
-    inside.then_some(kind)
+    })
 }
 
 fn is_video(name: &str) -> bool {

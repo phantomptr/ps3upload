@@ -444,9 +444,25 @@ export interface Pace {
   awake: boolean;
 }
 
+export type AlertService = "ntfy" | "discord" | "telegram" | "webhook";
+/** Messages to a phone (engine: alerts.rs). */
+export interface Alerts {
+  channels: { id: string; service: AlertService; at: string }[];
+  events: { done: boolean; failed: boolean; hot: boolean };
+}
+
 export const api = {
   window: () => call<WindowView>("GET", "/window"),
   windowChoose: (choice: WindowChoice) => call<WindowView>("POST", "/window", choice),
+  alerts: () => call<Alerts>("GET", "/alerts"),
+  chooseAlerts: (events: Alerts["events"]) => call<Alerts>("POST", "/alerts", events),
+  addAlert: (service: AlertService, secret: string, chat: string) => call<Alerts>("POST", "/alerts/channels", { service, secret, chat }),
+  testAlert: (id: string) => call<object>("POST", `/alerts/channels/${id}`),
+  removeAlert: (id: string) => call<Alerts>("DELETE", `/alerts/channels/${id}`),
+  /** The beginning of a text on the PS3. */
+  text: (id: string, path: string) => call<{ text: string; whole: boolean }>("GET", `${at(id)}/text?path=${encodeURIComponent(path)}`),
+  /** What happened last, the newest last. */
+  log: (lines: number) => call<{ lines: string[] }>("GET", `/log?lines=${lines}`),
   pace: () => call<Pace>("GET", "/pace"),
   setPace: (pace: Partial<Pace>) => call<Pace>("POST", "/pace", pace),
   /** Whether the PS3 is turned off when everything was sent. */

@@ -313,6 +313,14 @@ pub const ROUTES: &[Route] = &[
     route("GET", "/transfers", Reads, "All transfers.", TRANSFER),
     route("POST", "/transfers", Loses, "Starts a transfer. Files with the same names on the PS3 are replaced unless `options` says otherwise.", TRANSFER)
         .takes(&[need("kind", One(&["upload", "download", "copy"]), "upload: to the PS3. download: from it. copy: on the PS3 itself"), need("console", Text, "The PS3's id"), need("source", Text, "The full path of the file or folder"), need("into", Text, "The folder it goes into"), may("options", Object, OPTIONS)]),
+    route("GET", "/alerts", Reads, "Which services PS3Upload writes to when something is done or goes wrong, and about what.", "channels (id, service, at), events (done, failed, hot)").closed(OWNER),
+    route("POST", "/alerts", Changes, "Chooses about what.", "channels, events")
+        .takes(&[may("done", Flag, "All transfers are over"), may("failed", Flag, "One stopped"), may("hot", Flag, "A PS3 is too warm")]).closed(OWNER),
+    route("POST", "/alerts/channels", Changes, "Adds a service.", "channels, events")
+        .takes(&[need("service", One(&["ntfy", "discord", "telegram", "webhook"]), "Which"), need("secret", Text, "Its address, or a Telegram bot's token"), may("chat", Text, "Telegram's chat")]).closed(OWNER),
+    route("POST", "/alerts/channels/{id}", Changes, "Sends a message to try it.", NONE).closed(OWNER),
+    route("DELETE", "/alerts/channels/{id}", Changes, "Takes a service off the list.", "channels, events").closed(OWNER),
+    route("GET", "/consoles/{id}/text", Reads, "The first 256 KB of a text file on the PS3.", "text, whole").asks(&[need("path", Text, "The file")]),
     route("GET", "/pace", Reads, "How fast transfers may be, and whether this computer stays awake for them.", "limit: bytes per second, null when there is none; awake"),
     route("POST", "/pace", Changes, "Chooses that. Without `limit` there is none.", "limit, awake")
         .takes(&[may("limit", Number(0, 1_000_000_000), "Bytes per second. 0 or nothing: as fast as it goes"), may("awake", Flag, "The computer does not sleep while something is sent")]),

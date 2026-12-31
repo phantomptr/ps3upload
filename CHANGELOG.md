@@ -20,6 +20,8 @@ and updating the app from inside itself on Windows and Linux. Please report what
   Activity says how long everything that waits still needs.
 - One that waits can go first, transfers can be slowed down so that others can use the network, the computer stays awake for them,
   and the PS3 can turn itself off when everything was sent.
+- Messages to your phone when transfers are done or stop, or the PS3 gets too warm: by ntfy, Discord, Telegram or your own address.
+- Look at texts and pictures on the PS3 without copying them, read what PS3Upload did last, and choose how large everything is.
 - PS3Upload counts how long you play while it is open. Home shows what you played last.
 - Install packages from the computer: the game is unpacked while it is sent.
 - Copy the folder of a disc game into the PS3's Game menu, or save it on the computer as a `.pkg`. You see how far it

@@ -150,7 +150,7 @@ pub fn owner<S: Clone + Send + Sync + 'static>(mcp: Arc<Mcp>, private: bool) -> 
 
 /// Places with what makes a PS3 this one: its settings and numbers, the licences of its users, and folders with such
 /// things in them. They can be listed, but an assistant does not get them copied or moved.
-fn holds_keys(path: &str) -> bool {
+pub fn holds_keys(path: &str) -> bool {
     let Ok(path) = paths::clean(path) else { return false };
     let low = path.to_ascii_lowercase();
     let store = paths::check_change(&format!("{}/x", paths::volume(&low))).is_ok();

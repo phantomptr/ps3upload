@@ -172,6 +172,13 @@ fn strip_tags(html: &str) -> String {
     out
 }
 
+impl Sensors {
+    /// The warmer one of its two chips; 0 when neither is known.
+    pub fn warmest(&self) -> u8 {
+        self.cpu_c.max(self.rsx_c).unwrap_or(0)
+    }
+}
+
 /// Reads our helper's `cpu=61 rsx=57 fan=38 mode=0`.
 pub fn parse_helper_info(text: &str) -> Sensors {
     let number = |key: &str| {
