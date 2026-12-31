@@ -1240,6 +1240,11 @@ class Installs(Helper):
             self.ask("POST", f"{at}/close", {"id": "BLES99999"})
         self.assertIn("Another game runs", e.exception.read().decode())
         self.ask("POST", f"{at}/close", {"id": "BLUS30000"})
+        # The engine holds it for some seconds more, so that Remote Play does not come too early.
+        self.assertEqual(self.ask("GET", f"{at}/status")["running"]["state"], "busy")
+        end = time.monotonic() + 15
+        while self.ask("GET", f"{at}/status")["running"]["state"] == "busy" and time.monotonic() < end:
+            time.sleep(0.2)
         self.assertEqual(self.ask("GET", f"{at}/status")["running"]["state"], "menu")
         self.ask("POST", f"{at}/delete", {"path": "/dev_hdd0/game/BLUS30000"})
         # The menu is not all back yet: the next one waits for it.

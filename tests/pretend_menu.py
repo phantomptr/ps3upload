@@ -157,6 +157,10 @@ def a_game_starts_and_ends(rig):
         watcher.join()
     assert {"game", "busy"} <= set(looks), set(looks)
     rig.ps3.until(menu="calm")
+    # The engine holds it for some seconds more, so that Remote Play does not come too early.
+    end = time.monotonic() + 15
+    while rig.status()["running"]["state"] == "busy" and time.monotonic() < end:
+        time.sleep(0.2)
     assert rig.status()["running"] == {"state": "menu", "id": None, "title": None}
 
 

@@ -181,7 +181,14 @@ pub async fn start(ftp: &mut Ftp, path: Option<&str>) -> Result<(), String> {
         }
         None => "XGAME disc".into(),
     };
-    ftp.ask_slowly(&line).await.map(|_| ()).map_err(|e| e.to_string())
+    let mut started = ftp.ask_slowly(&line).await;
+    // Seen once on a real PS3: its menu took no notice of the press. The next one worked.
+    let ignored = started.as_ref().is_err_and(|e| e.to_string().contains("did not start it"));
+    if ignored && running(ftp).await.is_ok_and(|now| now.state == "menu") {
+        crate::log::note("The PS3 did not start it: once more");
+        started = ftp.ask_slowly(&line).await;
+    }
+    started.map(|_| ()).map_err(|e| e.to_string())
 }
 
 /// Whether this may be changed or deleted now: not the game that runs, and not the disc it runs from.
