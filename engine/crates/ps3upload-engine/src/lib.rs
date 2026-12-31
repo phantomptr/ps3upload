@@ -31,6 +31,7 @@ pub mod plugins;
 pub mod report;
 pub mod source;
 pub mod store;
+pub mod survey;
 pub mod transfer;
 pub mod unpack;
 pub mod update;

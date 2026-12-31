@@ -4,6 +4,10 @@
 <dict>
   <key>NSLocalNetworkUsageDescription</key>
   <string>PS3Upload finds your PS3 on your network and sends files to it.</string>
+  <key>NSCameraUsageDescription</key>
+  <string>PS3Upload shows the picture of a capture device that your PS3 is connected to.</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>PS3Upload plays the sound of a capture device that your PS3 is connected to.</string>
   <key>NSAppTransportSecurity</key>
   <dict>
     <key>NSAllowsLocalNetworking</key>

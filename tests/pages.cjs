@@ -157,6 +157,7 @@ const TESTS = {
     const game = (i) => ({ path: `/dev_hdd0/game/BLES0000${i}`, id: `BLES0000${i}`, title: `Game ${i}`, version: "01.00", kind: "game", modified: `2026120${i}000000` });
     const { page, is, asked, errors } = await open(b, n, "home", { games: [1, 2, 3, 4, 5].map(game), picture: () => NO("none", 404) });
     const shelf = page.getByRole("region", { name: "Your games" });
+    await shelf.getByText("Game 2").waitFor();
     is("four, the newest first", await shelf.locator("li p").allInnerTexts(), ["Game 5", "Game 4", "Game 3", "Game 2"]);
     await shelf.getByRole("button", { name: "Start: Game 5" }).click({ force: true });
     await wait(300);

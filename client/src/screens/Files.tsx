@@ -24,6 +24,7 @@ import {
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { api, type Console, errorText, type RemoteEntry, type RemoteFolder } from "../api";
 import { isPackage, join, size, stamp } from "../format";
+import { FindDialog } from "../FindDialog";
 import { FolderDialog } from "../FolderDialog";
 import { notify } from "../notices";
 import { PlaceDialog } from "../PlaceDialog";
@@ -49,6 +50,7 @@ import {
 
 type Open =
   | { what: "send" | "folder" }
+  | { what: "find"; words: string }
   | { what: "rename" | "look"; entry: RemoteEntry }
   | { what: "delete" | "copy" | "place" | "move"; names: string[] };
 
@@ -237,8 +239,9 @@ export function Files({
             </label>
             <label className="relative ms-auto min-w-40 flex-1 sm:max-w-72">
               <Search size={15} aria-hidden className="absolute start-3.5 top-1/2 -translate-y-1/2 text-(--muted)" />
-              <input type="search" className="field rounded-full! py-1.5! ps-9!" aria-label={t("picker_find")} placeholder={t("picker_find")} value={words} onChange={(e) => setWords(e.target.value)} />
+              <input type="search" className="field rounded-full! py-1.5! ps-9!" aria-label={t("picker_find")} placeholder={t("picker_find")} value={words} onChange={(e) => setWords(e.target.value)} onKeyDown={(e) => e.key === "Enter" && wanted && setOpen({ what: "find", words: words.trim() })} />
             </label>
+            {wanted && <Button onClick={() => setOpen({ what: "find", words: words.trim() })}>{t("find_all")}</Button>}
             <select
               className="field w-auto! rounded-full! py-1.5! text-sm!"
               aria-label={t("games_sort")}
@@ -330,6 +333,18 @@ export function Files({
           onName={async (name) => {
             await api.rename(console.id, join(path, open.entry.name), join(path, name));
             changed();
+          }}
+        />
+      )}
+      {open?.what === "find" && (
+        <FindDialog
+          console={console.id}
+          words={open.words}
+          path={path}
+          onClose={close}
+          onOpen={(folder) => {
+            close();
+            onPath(folder);
           }}
         />
       )}

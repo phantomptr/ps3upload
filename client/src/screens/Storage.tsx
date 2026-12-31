@@ -2,6 +2,8 @@ import { Archive, Clapperboard, Disc3, Gamepad2, HardDrive as Icon, Image, type 
 import { useCallback, useEffect, useState } from "react";
 import { api, type Console, errorText, type Leftover, orMissing } from "../api";
 import { size, stamp } from "../format";
+import { KeepCard } from "../KeepCard";
+import { LargestCard } from "../LargestCard";
 import { notify } from "../notices";
 import type { Live } from "../status";
 import { driveName } from "../places";
@@ -23,7 +25,7 @@ const PLACES: { label: Key; icon: LucideIcon; color: string; paths: string[] }[]
 const KINDS = ["package", "waiting", "part", "save", "settings"] as const satisfies Leftover["kind"][];
 
 /** What takes the room on the PS3, and what may go. */
-export function Storage({ console, live, openFolder }: { console: Console; live: Live; openFolder: (path: string) => void }) {
+export function Storage({ console, live, openFolder, onSent }: { console: Console; live: Live; openFolder: (path: string) => void; onSent: () => void }) {
   const [sizes, setSizes] = useState<Record<string, number | null>>({});
   const [left, setLeft] = useState<Leftover[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -120,6 +122,8 @@ export function Storage({ console, live, openFolder }: { console: Console; live:
           </div>
         </Card>
 
+        <LargestCard console={console.id} openFolder={openFolder} />
+
         <Card title={t("tidy_title")} icon={Sparkles}>
           {!left && !problem && (
             <div className="grid gap-2">
@@ -165,6 +169,8 @@ export function Storage({ console, live, openFolder }: { console: Console; live:
             </>
           )}
         </Card>
+
+        <KeepCard console={console} onSent={onSent} />
       </div>
       {asking && (
         <Confirm

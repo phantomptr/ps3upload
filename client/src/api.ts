@@ -471,6 +471,11 @@ export const api = {
   invitePhone: (id: string) => call<Invitation>("POST", `${at(id)}/phone`),
   phonesUrl: () => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/phones`,
   checkGame: (id: string, path: string) => call<Finding[]>("GET", `${at(id)}/game/check?path=${encodeURIComponent(path)}`),
+  /** Files and folders whose name has all the words. `whole`: everything was looked at. */
+  find: (id: string, words: string, path: string) =>
+    call<{ found: { path: string; dir: boolean; size: number }[]; whole: boolean }>("GET", `${at(id)}/find?words=${encodeURIComponent(words)}&path=${encodeURIComponent(path)}`),
+  /** Sends 24 MB there and back. Bytes per second. */
+  testSpeed: (id: string) => call<{ answer_ms: number; up: number; down: number }>("POST", `${at(id)}/speed`),
   alerts: () => call<Alerts>("GET", "/alerts"),
   chooseAlerts: (events: Alerts["events"]) => call<Alerts>("POST", "/alerts", events),
   addAlert: (service: AlertService, secret: string, chat: string) => call<Alerts>("POST", "/alerts/channels", { service, secret, chat }),

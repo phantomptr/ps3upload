@@ -198,7 +198,7 @@ export function App() {
       case "files":
         return <Files key={console.id} console={console} path={path} onPath={setPath} onSent={sent} />;
       case "storage":
-        return <Storage key={console.id} console={console} live={live} openFolder={openFolder} />;
+        return <Storage key={console.id} console={console} live={live} openFolder={openFolder} onSent={sent} />;
       case "photos":
         return <Photos key={console.id} console={console} onSent={sent} />;
       case "health":

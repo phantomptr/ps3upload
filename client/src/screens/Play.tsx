@@ -1,8 +1,10 @@
-import { Gamepad2, Info, Keyboard, LayoutGrid, Link2, MonitorPlay } from "lucide-react";
+import { Cable, Gamepad2, Info, Keyboard, LayoutGrid, Link2, MonitorPlay } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { api, type Console, errorText, type RemotePairing } from "../api";
 import { useTouchScreen } from "../Controller";
 import { REST } from "../pad";
+import { canCapture, stopCapture, useCapture } from "../play/capture";
+import { CaptureDialog, CapturePicture } from "../play/CaptureDialog";
 import { ControlsSettings } from "../play/ControlsSettings";
 import { input } from "../play/input";
 import { KeyList } from "../play/KeySettings";
@@ -29,6 +31,12 @@ export function Play({ console, live, starter }: { console: Console; live: Live;
   const [pairing, setPairing] = useState<RemotePairing | null>(null);
   const [pairProblem, setPairProblem] = useState<string | null>(null);
   const [pairOpen, setPairOpen] = useState(false);
+  const [capturing, setCapturing] = useState(false);
+  const capture = useCapture();
+  // The device is free again when nothing plays.
+  useEffect(() => {
+    if (!on && capture && !capturing) stopCapture();
+  }, [!!on, capture, capturing]);
   const [pairNote, setPairNote] = useState<string | null>(null);
   const stage = useRef<HTMLDivElement>(null);
   const [sent, setSent] = useState<Uint8Array>(REST);
@@ -102,10 +110,17 @@ export function Play({ console, live, starter }: { console: Console; live: Live;
                       {w.label}
                     </Button>
                   ))}
+                {canCapture() && (
+                  <Button icon={<Cable size={17} aria-hidden />} onClick={() => setCapturing(true)} className="min-h-11">
+                    {t("capture_title")}
+                  </Button>
+                )}
               </div>
             </div>
           ) : on.state !== "on" ? (
             <Words busy>{t(stateText(on))}</Words>
+          ) : capture && on.want === "control" ? (
+            <CapturePicture />
           ) : !on.picture ? (
             // The controller may cover the page, and with it why there is no picture.
             <Words>{note ?? t("play_on")}</Words>
@@ -186,6 +201,7 @@ export function Play({ console, live, starter }: { console: Console; live: Live;
         </div>
       </div>
 
+      {capturing && <CaptureDialog console={console} onClose={() => setCapturing(false)} />}
       {pairOpen && (
         <Confirm
           title={t("pair_ask")}

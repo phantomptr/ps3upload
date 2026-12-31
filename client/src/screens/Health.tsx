@@ -4,6 +4,7 @@ import { api, type AutoSave, type Console, type Leftover, type Status } from "..
 import { size } from "../format";
 import { href, type Screen } from "../nav";
 import type { Live } from "../status";
+import { SpeedCard } from "../SpeedCard";
 import { t } from "../strings";
 import { ActionError, Button, IconButton, Notice, Page, Skeletons, Spinner, useAction } from "../ui";
 
@@ -172,6 +173,9 @@ export function Health({ console, live }: { console: Console; live: Live }) {
             })}
           </ul>
           <ActionError text={error} />
+          <div className="mt-6">
+            <SpeedCard console={console.id} />
+          </div>
         </>
       )}
     </Page>

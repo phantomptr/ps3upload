@@ -220,6 +220,9 @@ pub const ROUTES: &[Route] = &[
         .asks(&[may("path", Text, "The folder, like /dev_hdd0/packages. The drives when left out")]),
     route("GET", "/consoles/{id}/size", Reads, "How much is in a folder on the PS3. A large game takes some seconds.", "bytes, files, folders, whole").asks(&[PATH]),
     route("GET", "/consoles/{id}/speed", Reads, "How fast this PS3 took large files so far.", "bytes_per_second, or null before the first one"),
+    route("POST", "/consoles/{id}/speed", Changes, "Measures it now: sends 24 MB to the PS3 and gets them back. Not while a transfer or a game runs.", "answer_ms, up, down: bytes per second"),
+    route("GET", "/consoles/{id}/find", Reads, "Files and folders whose name has all the words. At most 300, and 45 seconds.", "found (path, dir, size), whole: everything was looked at")
+        .asks(&[need("words", Text, "What the name has in it"), may("path", Text, "Where to begin. The internal drive when left out")]),
     route("POST", "/consoles/{id}/mkdir", Changes, "Makes a folder on the PS3.", "path").takes(&[PATH]),
     route("POST", "/consoles/{id}/rename", Changes, "Renames or moves something within one drive of the PS3, never over something that is there.", "path")
         .takes(&[need("from", Text, "What, on the PS3"), need("to", Text, "Its new path")]),

@@ -1404,6 +1404,33 @@ class Installs(Helper):
         self.ask("DELETE", "/unpack")
         self.assertFalse(file.exists())
 
+    def test_what_is_wrong_and_where(self):
+        import urllib.parse
+        game = self.hdd("game/TEST00009")
+        (game / "USRDIR").mkdir(parents=True)
+        (game / "PARAM.SFO").write_bytes(sfo("Broken Game"))
+
+        def check():
+            return {f["what"]: f["level"] for f in self.ask("GET", f"/consoles/{self.c}/game/check?path=/dev_hdd0/game/TEST00009")}
+        self.assertEqual(check()["program"], "bad")
+        (game / "USRDIR/EBOOT.BIN").write_bytes(b"oops" * 100)
+        self.assertEqual(check()["damaged"], "bad")
+        (game / "USRDIR/EBOOT.BIN").write_bytes(b"SCE\0" + os.urandom(3000000))
+        self.assertEqual(check()["starts"], "ok")
+        self.hdd("PS3ISO").mkdir(exist_ok=True)
+        for part in ("0", "2"):
+            self.hdd(f"PS3ISO/big one.iso.{part}").write_bytes(b"x")
+        found = self.ask("GET", f"/consoles/{self.c}/game/check?path=" + urllib.parse.quote("/dev_hdd0/PS3ISO/big one.iso.0"))
+        self.assertIn({"what": "part", "level": "bad", "detail": "big one.iso.1"}, found)
+        hits = self.ask("GET", f"/consoles/{self.c}/find?words=" + urllib.parse.quote("ONE big"))
+        self.assertEqual((sorted(h["path"] for h in hits["found"]), hits["whole"]), ([f"/dev_hdd0/PS3ISO/big one.iso.{n}" for n in "02"], True))
+        speed = self.ask("POST", f"/consoles/{self.c}/speed")
+        self.assertTrue(speed["up"] > 0 and speed["down"] > 0 and speed["answer_ms"] > 0, speed)
+        self.assertFalse(self.hdd("tmp/ps3upload/speed.bin").exists())
+        self.hdd("tmp/a text.txt").write_bytes(b"hello " * 60000)
+        text = self.ask("GET", f"/consoles/{self.c}/text?path=" + urllib.parse.quote("/dev_hdd0/tmp/a text.txt"))
+        self.assertEqual((len(text["text"]), text["whole"]), (256 * 1024, False))
+
     def test_run_a_plugin(self):
         mine = self.t / "mine.sprx"
         mine.write_bytes((HERE / "../dist/play.sprx").read_bytes())

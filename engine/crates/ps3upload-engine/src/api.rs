@@ -38,6 +38,7 @@ use crate::play;
 use crate::played::{Book, Played};
 use crate::plugins::Plugins;
 use crate::store::{ftp_port, helper_port, http_port, loader_port, Console, Consoles};
+use crate::survey;
 use crate::transfer::{address, connect};
 use crate::updates::{self, Updates};
 use crate::walk;
@@ -157,7 +158,8 @@ pub fn router(
         .route("/consoles/{id}/status", get(status))
         .route("/consoles/{id}/files", get(files))
         .route("/consoles/{id}/size", get(measure))
-        .route("/consoles/{id}/speed", get(speed))
+        .route("/consoles/{id}/speed", get(speed).post(speed_test))
+        .route("/consoles/{id}/find", get(find_files))
         .route("/consoles/{id}/mkdir", post(make_dir))
         .route("/consoles/{id}/rename", post(rename))
         .route("/consoles/{id}/delete", post(delete))
@@ -698,6 +700,44 @@ async fn exists(ftp: &mut Ftp, path: &str) -> Result<bool, FtpError> {
 async fn speed(State(app): State<App>, Path(id): Path<String>) -> Api<Value> {
     let c = console(&app, &id)?;
     Ok(Json(json!({ "bytes_per_second": app.queue.speed(&c.id) })))
+}
+
+#[derive(Deserialize)]
+struct FindQuery {
+    words: String,
+    path: Option<String>,
+}
+
+/// Files and folders by their name, on one drive or in one folder.
+async fn find_files(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Query(q): Query<FindQuery>,
+) -> Api<survey::Hits> {
+    let path = paths::clean(q.path.as_deref().unwrap_or("/dev_hdd0"))?;
+    if q.words.trim().is_empty() {
+        return Err(bad("Say what to look for"));
+    }
+    let mut ftp = connect(&reach(&app, &id)?).await?;
+    let hits = survey::find(&mut ftp, &path, &q.words).await?;
+    ftp.quit().await;
+    Ok(Json(hits))
+}
+
+/// Sends 24 MB to the PS3 and gets them back. Not while something else uses the way, or a game runs.
+async fn speed_test(State(app): State<App>, Path(id): Path<String>) -> Api<survey::Speed> {
+    let running = |j: &View| j.console == id && j.status == JobStatus::Running;
+    if app.queue.views().iter().any(running) {
+        return Err(ApiError(StatusCode::CONFLICT, "A transfer is running. Pause it first".into()));
+    }
+    let mut ftp = player(&app, &id).await?;
+    if games::running(&mut ftp).await?.state != "menu" {
+        ftp.quit().await;
+        return Err(bad("Something runs on the PS3 now. Close it first"));
+    }
+    let speed = survey::speed(&mut ftp).await?;
+    ftp.quit().await;
+    Ok(Json(speed))
 }
 
 async fn measure(
