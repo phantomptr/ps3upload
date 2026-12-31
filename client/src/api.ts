@@ -317,6 +317,8 @@ export interface Options {
 }
 
 export interface Transfer {
+  /** The smallest goes first; 0 when nobody chose. */
+  turn?: number;
   id: string;
   kind: "upload" | "download" | "copy";
   console: string;
@@ -428,9 +430,30 @@ export interface KeptSave {
   states: { path: string; at: string }[];
 }
 
+/** What was played while PS3Upload was there to see it (engine: played.rs). */
+export interface Played {
+  id: string;
+  title: string | null;
+  last: number;
+  seconds: number;
+  times: number;
+}
+/** `limit`: bytes per second; `null`: as fast as it goes. */
+export interface Pace {
+  limit: number | null;
+  awake: boolean;
+}
+
 export const api = {
   window: () => call<WindowView>("GET", "/window"),
   windowChoose: (choice: WindowChoice) => call<WindowView>("POST", "/window", choice),
+  pace: () => call<Pace>("GET", "/pace"),
+  setPace: (pace: Partial<Pace>) => call<Pace>("POST", "/pace", pace),
+  /** Whether the PS3 is turned off when everything was sent. */
+  offWhenDone: (id: string) => call<{ on: boolean }>("GET", `${at(id)}/off-when-done`),
+  setOffWhenDone: (id: string, on: boolean) => call<{ on: boolean }>("POST", `${at(id)}/off-when-done`, { on }),
+  played: (id: string) => call<Played[]>("GET", `${at(id)}/played`),
+  forgetPlayed: (id: string) => call<object>("DELETE", `${at(id)}/played`),
   update: () => call<Update>("GET", "/update"),
   /** What SourceForge has, signed by us. */
   updateNewest: () => call<{ version: string }>("GET", "/update/newest"),
@@ -552,7 +575,7 @@ export const api = {
     call<Transfer>("POST", "/transfers", { kind: "copy", console, source, into, options: { moves } }),
   measure: (id: string, path: string) =>
     call<{ bytes: number; files: number; folders: number; whole: boolean }>("GET", `${at(id)}/size?path=${encodeURIComponent(path)}`),
-  act: (id: string, action: "pause" | "resume" | "cancel") =>
+  act: (id: string, action: "pause" | "resume" | "cancel" | "first") =>
     call<Transfer>("POST", `/transfers/${id}/${action}`),
   forget: (id: string) => call<object>("DELETE", `/transfers/${id}`),
   /** The MCP & API screen (engine: mcp/, agents.rs). */

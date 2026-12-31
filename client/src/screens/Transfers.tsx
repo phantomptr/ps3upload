@@ -2,6 +2,7 @@ import {
   Activity,
   ArrowDownToLine,
   ArrowUpFromLine,
+  ArrowUpToLine,
   CircleAlert,
   CircleCheck,
   Copy,
@@ -12,6 +13,7 @@ import {
 } from "lucide-react";
 import { api, type Console, type Transfer } from "../api";
 import { baseName, duration, place, size } from "../format";
+import { PaceBar } from "../Pace";
 import { t } from "../strings";
 import { ActionError, Button, Empty, IconButton, Page, Spinner, useAction } from "../ui";
 import { go } from "../nav";
@@ -45,7 +47,7 @@ export function Transfers({
   const groups = [
     [t("group_now"), now],
     [t("group_stopped"), transfers.filter((j) => j.status === "failed" || j.status === "paused")],
-    [t("group_next"), transfers.filter((j) => j.status === "queued")],
+    [t("group_next"), transfers.filter((j) => j.status === "queued").toSorted((a, b) => (a.turn ?? 0) - (b.turn ?? 0))],
     [t("group_over"), done.toReversed()],
   ] as const;
   return (
@@ -70,6 +72,7 @@ export function Transfers({
       }
     >
       <ActionError text={clear.error} />
+      {coming.length > 0 && <PaceBar console={coming.every((j) => j.console === coming[0]!.console) ? coming[0]!.console : null} />}
       {coming.length > 1 && known && speed && rest > 0 ? (
         <p className="mb-5 text-(--muted)">{t("activity_left", { time: duration(rest / speed) })}</p>
       ) : null}
@@ -90,9 +93,10 @@ export function Transfers({
                   <span className="rounded-full bg-(--color-surface-3) px-2 leading-5 tabular-nums">{jobs.length}</span>
                 </h2>
                 <ul className="flex flex-col gap-3">
-                  {jobs.map((j) => (
+                  {jobs.map((j, n) => (
                     <Item
                       key={j.id}
+                      canGoFirst={j.status === "queued" && n > 0}
                       job={j}
                       console={consoles.length > 1 ? consoles.find((c) => c.id === j.console) : undefined}
                       onChange={onChange}
@@ -115,10 +119,12 @@ const COLOR: Partial<Record<Transfer["status"], string>> = {
 
 function Item({
   job,
+  canGoFirst,
   console,
   onChange,
 }: {
   job: Transfer;
+  canGoFirst: boolean;
   console?: Console;
   onChange: () => Promise<void>;
 }) {
@@ -178,6 +184,11 @@ function Item({
             ? `${Math.floor((job.bytes_done / Math.max(1, job.bytes_total)) * 100)}%`
             : t(`st_${job.status}`)}
         </span>
+        {canGoFirst && (
+          <IconButton label={`${t("send_first")}: ${name}`} disabled={busy} onClick={() => act(() => api.act(job.id, "first"))}>
+            <ArrowUpToLine size={17} />
+          </IconButton>
+        )}
         {(job.status === "running" || job.status === "queued") && (
           <IconButton
             label={`${t("pause")}: ${name}`}

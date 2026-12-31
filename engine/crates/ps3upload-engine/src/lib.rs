@@ -20,7 +20,10 @@ pub mod library;
 pub mod log;
 pub mod mcp;
 pub mod newest;
+pub mod off;
+pub mod pace;
 pub mod play;
+pub mod played;
 pub mod plugins;
 pub mod report;
 pub mod source;
@@ -49,12 +52,18 @@ pub async fn serve(
     let autosave = autosave::AutoSave::open(state);
     tokio::spawn(autosave.clone().run(consoles.clone(), queue.clone()));
     let care = care::Care::open(state);
+    let pace = pace::Pace::open(state);
+    tokio::spawn(pace.clone().run(queue.clone()));
+    let off = std::sync::Arc::new(off::Off::default());
+    tokio::spawn(off.clone().run(consoles.clone(), queue.clone()));
+    let played = played::Book::open(state);
+    tokio::spawn(played.clone().run(consoles.clone()));
     let router = api::router(
         consoles,
         queue,
         autosave,
         care,
-        plugins::Plugins::open(state),
+        api::More { plugins: plugins::Plugins::open(state), pace, off, played },
         access,
         mcp::Mcp::open(state),
     );

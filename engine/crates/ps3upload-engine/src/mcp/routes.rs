@@ -313,8 +313,15 @@ pub const ROUTES: &[Route] = &[
     route("GET", "/transfers", Reads, "All transfers.", TRANSFER),
     route("POST", "/transfers", Loses, "Starts a transfer. Files with the same names on the PS3 are replaced unless `options` says otherwise.", TRANSFER)
         .takes(&[need("kind", One(&["upload", "download", "copy"]), "upload: to the PS3. download: from it. copy: on the PS3 itself"), need("console", Text, "The PS3's id"), need("source", Text, "The full path of the file or folder"), need("into", Text, "The folder it goes into"), may("options", Object, OPTIONS)]),
+    route("GET", "/pace", Reads, "How fast transfers may be, and whether this computer stays awake for them.", "limit: bytes per second, null when there is none; awake"),
+    route("POST", "/pace", Changes, "Chooses that. Without `limit` there is none.", "limit, awake")
+        .takes(&[may("limit", Number(0, 1_000_000_000), "Bytes per second. 0 or nothing: as fast as it goes"), may("awake", Flag, "The computer does not sleep while something is sent")]),
+    route("GET", "/consoles/{id}/off-when-done", Reads, "Whether the PS3 is turned off when everything was sent.", "on"),
+    route("POST", "/consoles/{id}/off-when-done", Loses, "Turns the PS3 off once everything that waits was sent, this one time. Not under a game.", "on").takes(&[need("on", Flag, "Yes or no")]),
+    route("GET", "/consoles/{id}/played", Reads, "What was played on this PS3 while PS3Upload was there to see it, the last played first.", "A list: id, title, last, seconds, times"),
+    route("DELETE", "/consoles/{id}/played", Changes, "Forgets that list.", NONE),
     route("DELETE", "/transfers/{id}", Changes, "Takes a transfer that is over off the list. No file is deleted.", NONE),
-    route("POST", "/transfers/{id}/{action}", Changes, "Pauses, goes on with, or cancels a transfer: `action` is pause, resume or cancel.", TRANSFER),
+    route("POST", "/transfers/{id}/{action}", Changes, "Pauses, goes on with, or cancels a transfer, or takes it before the others: `action` is pause, resume, cancel or first.", TRANSFER),
     // Assistants
     route("GET", "/mcp/access", Reads, "Whether assistants may change something.", "read_only: what counts; setting: the app's switch; locked: the engine's environment decides").closed(OWNER),
     route("PUT", "/mcp/access", Changes, "Lets assistants change something, or only look.", "read_only, setting, locked")

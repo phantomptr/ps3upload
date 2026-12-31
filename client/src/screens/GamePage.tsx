@@ -1,8 +1,8 @@
 import { ArrowLeft, CircleArrowUp, CopyPlus, Disc3, Download, FolderTree, LockKeyhole, MonitorPlay, Play, Square, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api, type Console, type Fetching, type GameDetails, type GameUpdate, type Save, type Status } from "../api";
+import { api, type Console, type Fetching, type GameDetails, type GameUpdate, type Played, type Save, type Status } from "../api";
 import { FolderDialog } from "../FolderDialog";
-import { size, stamp } from "../format";
+import { duration, size, stamp } from "../format";
 import { type Item, sameGame, SYSTEMS } from "../library";
 import type { Starter } from "../starter";
 import { t } from "../strings";
@@ -53,6 +53,9 @@ export function GamePage({
   const [saves, setSaves] = useState<Save[] | null>(null);
   const [backUp, setBackUp] = useState<Save | null>(null);
   const [moving, setMoving] = useState(false);
+  const [played, setPlayed] = useState<Played[]>([]);
+  useEffect(() => void api.played(console.id).then((all) => Array.isArray(all) && setPlayed(all), () => undefined), [console.id]);
+  const time = played.find((p) => sameGame(p.id, item.id) && p.seconds >= 60);
   const [noBackground, setNoBackground] = useState(false);
   const disc = item.group === "disc";
   useEffect(() => {
@@ -199,6 +202,8 @@ export function GamePage({
           <Metric label={t("game_needs")} value={details?.needs} />
           <Metric label={t("game_size")} value={bytes === undefined ? null : size(bytes)} />
           <Metric label={t("game_added")} value={stamp(item.modified)} />
+          {time && <Metric label={t("played_time")} value={duration(time.seconds)} />}
+          {time && <Metric label={t("played_last")} value={new Date(time.last).toLocaleDateString(document.documentElement.lang || undefined, { dateStyle: "medium" })} />}
           <div className="mt-4 grid gap-1">
             <Row icon={Download} label={t("copy_here")} onClick={onCopyHere} />
             <Row icon={CopyPlus} label={t("copy_to")} onClick={onCopyThere} />

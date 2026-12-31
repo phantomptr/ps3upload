@@ -18,6 +18,9 @@ and updating the app from inside itself on Windows and Linux. Please report what
 - Send files and folders to a jailbroken PS3 over the network, pause them and go on later, and copy files back.
 - Before you send something PS3Upload says how much it is and about how long it takes, once it knows how fast your PS3 is.
   Activity says how long everything that waits still needs.
+- One that waits can go first, transfers can be slowed down so that others can use the network, the computer stays awake for them,
+  and the PS3 can turn itself off when everything was sent.
+- PS3Upload counts how long you play while it is open. Home shows what you played last.
 - Install packages from the computer: the game is unpacked while it is sent.
 - Copy the folder of a disc game into the PS3's Game menu, or save it on the computer as a `.pkg`. You see how far it
   is and can stop it, and PS3Upload asks before it replaces a game that is there. Updates and add-ons in the folder can

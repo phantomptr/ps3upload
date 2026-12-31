@@ -72,6 +72,21 @@ async function open(browser, name, screen, says = {}, at = {}) {
 const see = async (locator) => locator.first().waitFor({ timeout: 4000 }).then(() => true, () => false);
 
 const TESTS = {
+  async "sending: first, slower, and off at the end"(b, n) {
+    const job = (id, status, more = {}) => ({ id, kind: "upload", console: "a", source: `/x/${id}.pkg`, dest: `/dev_hdd0/packages/${id}.pkg`, options: {}, status, message: null, created: 1, finished: null, turn: 0, files_total: 1, files_done: 0, skipped: 0, links: 0, bytes_total: 10, bytes_done: 1, current: null, bytes_per_second: 1, ...more });
+    const jobs = [job("one", "running"), job("two", "queued"), job("three", "queued")];
+    let [pace, off] = [{ limit: null, awake: true }, false];
+    const { page, is, errors, all } = await open(b, n, "activity", {
+      transfers: () => jobs, pace: ({ method, body }) => (method === "GET" ? pace : (pace = { ...pace, ...body })), "off-when-done": ({ method, body }) => ({ on: method === "GET" ? off : (off = body.on) }),
+      "transfers/three/first": () => ((jobs[2].turn = -1), jobs[2]),
+    });
+    await page.getByRole("button", { name: "Send next: three.pkg" }).click();
+    await page.getByRole("button", { name: "Send next: two.pkg" }).waitFor();
+    is("it is before the other", await page.getByRole("button", { name: "Send next: three.pkg" }).count(), 0);
+    await page.getByLabel("Speed limit").selectOption("1");
+    await page.getByRole("switch", { name: /Turn the PS3 off/ }).click();
+    is("what was chosen", [await see(page.getByText(/A minute after the last one/)), pace, off, errors], [true, { limit: 1000000, awake: true }, true, []]);
+  },
   async "saves: an older state goes back"(b, n) {
     const save = (name, title) => ({ path: `/dev_hdd0/home/00000001/savedata/${name}`, user: "00000001", name, title, detail: "Level 3", modified: "20261224201500" });
     const state = (name, at) => ({ path: `/b/${at}/${name}`, at });

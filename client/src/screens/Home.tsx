@@ -16,10 +16,11 @@ import {
   Usb,
   WifiOff,
 } from "lucide-react";
-import type { Console } from "../api";
+import { useEffect, useState } from "react";
+import { api, type Console, type Played } from "../api";
 import { size } from "../format";
 import { go, href, type Screen } from "../nav";
-import { knownItems, libraryCards, sameGame, useItems } from "../library";
+import { type Item, knownItems, libraryCards, sameGame, useItems } from "../library";
 import { driveName } from "../places";
 import type { Starter } from "../starter";
 import type { Live } from "../status";
@@ -208,9 +209,13 @@ const OURS = "PSUP00001";
 /** The newest games, ready to start. */
 function Shelf({ console, live, starter }: { console: string; live: Live; starter: Starter }) {
   const { items } = useItems(console);
+  const [played, setPlayed] = useState<Played[]>([]);
+  useEffect(() => void api.played(console).then((all) => Array.isArray(all) && setPlayed(all), () => undefined), [console]);
+  /** What was played last comes first, then the newest. */
+  const last = (g: Item) => played.find((p) => sameGame(p.id, g.id))?.last ?? 0;
   const games = libraryCards(items ?? [])
     .filter((g) => (g.group === "game" || g.group === "disc") && g.id !== OURS)
-    .toSorted((a, b) => b.modified.localeCompare(a.modified))
+    .toSorted((a, b) => last(b) - last(a) || b.modified.localeCompare(a.modified))
     .slice(0, 4);
   if (items && !games.length) return null;
   return (

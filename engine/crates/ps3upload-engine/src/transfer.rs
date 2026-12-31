@@ -27,6 +27,7 @@ use crate::copy;
 use crate::helper;
 use crate::install;
 use crate::jobs::{now_ms, Existing, Handle, Kind, Options, Part, Restore, Signal, Status};
+use crate::pace::Brake;
 use crate::source::Source;
 use crate::store::{Console, Consoles};
 use crate::walk::{self, Plan, PlanFile, WalkError};
@@ -885,6 +886,7 @@ async fn send_bytes(
     let mut left = size - start;
     let mut stop = None;
     let mut hash = Sum::with_seed(0);
+    let mut brake = Brake::default();
     while left > 0 {
         if let Err(e) = check(handle) {
             stop = Some(e);
@@ -905,6 +907,7 @@ async fn send_bytes(
         hash.write(&buf[..n]);
         left -= n as u64;
         handle.live.lock().unwrap().moved(n as u64);
+        brake.after(n).await;
     }
     let theirs = up.finish().await?;
     let clean = theirs.is_none_or(|sum| sum == hash.finish());

@@ -6,6 +6,7 @@ import { chooseLanguage, chosenLanguage, type Language, LANGUAGES } from "../lan
 import { FIXED, href, SCREENS, SECTIONS } from "../nav";
 import { t } from "../strings";
 import { type Theme, THEMES } from "../theme";
+import { PaceCard } from "../Pace";
 import { TrayCard } from "../tray";
 import { ActionError, Button, Card, Page, useAction } from "../ui";
 import { COPIES, newerVersion, RELEASES } from "../update";
@@ -85,6 +86,7 @@ export function Settings({ theme, onTheme }: { theme: Theme; onTheme: (theme: Th
             ))}
           </div>
         </Card>
+        <PaceCard />
         <TrayCard />
       </div>
     </Page>

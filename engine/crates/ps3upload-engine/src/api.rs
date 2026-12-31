@@ -30,7 +30,10 @@ use crate::helper;
 use crate::jobs::{
     now_ms, Existing, Kind, Options, Queue, Refused, Restore, Status as JobStatus, View,
 };
+use crate::off::Off;
+use crate::pace::{self, Pace};
 use crate::play;
+use crate::played::{Book, Played};
 use crate::plugins::Plugins;
 use crate::store::{ftp_port, helper_port, http_port, loader_port, Console, Consoles};
 use crate::transfer::{address, connect};
@@ -48,7 +51,16 @@ struct App {
     autosave: Arc<AutoSave>,
     care: Arc<Care>,
     updates: Arc<Updates>,
-    plugins: Arc<Plugins>,
+    more: More,
+}
+
+/// The smaller things, each with a file of its own.
+#[derive(Clone)]
+pub struct More {
+    pub plugins: Arc<Plugins>,
+    pub pace: Arc<Pace>,
+    pub off: Arc<Off>,
+    pub played: Arc<Book>,
 }
 
 pub struct ApiError(StatusCode, String);
@@ -114,7 +126,7 @@ pub fn router(
     queue: Arc<Queue>,
     autosave: Arc<AutoSave>,
     care: Arc<Care>,
-    plugins: Arc<Plugins>,
+    more: More,
     access: Access,
     assistants: Arc<mcp::Mcp>,
 ) -> Router {
@@ -126,7 +138,7 @@ pub fn router(
         autosave,
         care,
         updates: Default::default(),
-        plugins,
+        more,
     };
     let private = access.is_private();
     let api = Router::new()
@@ -188,6 +200,9 @@ pub fn router(
         .route("/update/newest", get(update_newest))
         .route("/captures", post(capture))
         .route("/transfers", get(transfers).post(transfer_add))
+        .route("/pace", get(pace_get).post(pace_set))
+        .route("/consoles/{id}/off-when-done", get(off_get).post(off_set))
+        .route("/consoles/{id}/played", get(played_list).delete(played_forget))
         .route("/transfers/{id}", axum::routing::delete(transfer_remove))
         .route("/transfers/{id}/{action}", post(transfer_action))
         .fallback(|| async { ApiError(StatusCode::NOT_FOUND, "No such address".into()) });
@@ -514,6 +529,9 @@ async fn status(
             running = Some(games::Running { state: "busy", ..Default::default() });
         } else if ftp.can_play() {
             running = games::running(&mut ftp).await.ok();
+            if let Some(running) = &running {
+                app.more.played.seen(&id, running, now_ms());
+            }
             disc = games::in_drive(&mut ftp).await.ok();
         }
         let quiet = running.as_ref().is_some_and(|r| r.state == "menu");
@@ -891,7 +909,7 @@ const LARGEST_PLUGIN: u64 = 16 << 20;
 /// What was started last on this PS3, and what was used before. Asks the PS3 nothing.
 async fn plugins_known(State(app): State<App>, Path(id): Path<String>) -> Api<Value> {
     console(&app, &id)?;
-    Ok(Json(json!({ "last": app.plugins.last(&id), "used": app.plugins.used() })))
+    Ok(Json(json!({ "last": app.more.plugins.last(&id), "used": app.more.plugins.used() })))
 }
 
 /// Runs somebody's plugin, through our helper and not the loader: that would stop the helper for it.
@@ -916,7 +934,7 @@ async fn run_plugin(
     let mut ftp = our_helper(&c).await?.ok_or_else(|| bad(NEEDS_HELPER))?;
     // The old one first: its file must not change under it.
     ftp.ask("XRUN stop").await?;
-    app.plugins.stopped(&id);
+    app.more.plugins.stopped(&id);
     let Some(file) = file else { return Ok(Json(json!({ "answer": "stopped" }))) };
     ftp.make_dir("/dev_hdd0/tmp").await?;
     ftp.make_dir(paths::parent(RUN_ON_PS3)).await?;
@@ -927,7 +945,7 @@ async fn run_plugin(
     let answer = ftp.ask("XRUN start").await?;
     ftp.quit().await;
     if let Some(path) = &input.path {
-        app.plugins.started(&id, std::path::Path::new(path));
+        app.more.plugins.started(&id, std::path::Path::new(path));
     }
     Ok(Json(json!({ "answer": answer })))
 }
@@ -1040,14 +1058,14 @@ async fn power(
         let word = if what == Power::Restart { "restart" } else { "off" };
         ftp.ask(&format!("XPOWER {word}")).await?;
         app.consoles.leave_alone(&id, Duration::from_secs(45));
-        app.plugins.stopped(&id);
+        app.more.plugins.stopped(&id);
         return Ok(Json(json!({})));
     }
     // Also when the answer does not come: it may be on its way down already.
     let result = webman(&c).await?.power(what).await;
     if !matches!(result, Err(WebError::Refused(_))) {
         app.consoles.leave_alone(&id, Duration::from_secs(45));
-        app.plugins.stopped(&id);
+        app.more.plugins.stopped(&id);
     }
     result?;
     Ok(Json(json!({})))
@@ -1999,6 +2017,50 @@ async fn transfer_add(State(app): State<App>, Json(input): Json<TransferInput>) 
     Ok(Json(app.queue.add(kind, console, source, dest, options)))
 }
 
+async fn pace_get(State(app): State<App>) -> Json<pace::Choice> {
+    Json(app.more.pace.get())
+}
+
+#[derive(Deserialize)]
+struct PaceInput {
+    /// Bytes per second; 0 or nothing: as fast as it goes.
+    limit: Option<u64>,
+    /// Left out: as it was.
+    awake: Option<bool>,
+}
+
+async fn pace_set(State(app): State<App>, Json(input): Json<PaceInput>) -> Api<pace::Choice> {
+    let awake = input.awake.unwrap_or_else(|| app.more.pace.get().awake);
+    Ok(Json(app.more.pace.set(pace::Choice { limit: input.limit, awake })?))
+}
+
+async fn off_get(State(app): State<App>, Path(id): Path<String>) -> Api<Value> {
+    console(&app, &id)?;
+    Ok(Json(json!({ "on": app.more.off.is_wanted(&id) })))
+}
+
+/// Turns the PS3 off when everything that waits now was sent. This one time.
+async fn off_set(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Json(input): Json<BootInput>,
+) -> Api<Value> {
+    console(&app, &id)?;
+    app.more.off.want(&id, input.on, &app.queue).map_err(bad)?;
+    Ok(Json(json!({ "on": input.on })))
+}
+
+async fn played_list(State(app): State<App>, Path(id): Path<String>) -> Api<Vec<Played>> {
+    console(&app, &id)?;
+    Ok(Json(app.more.played.of(&id)))
+}
+
+async fn played_forget(State(app): State<App>, Path(id): Path<String>) -> Api<Value> {
+    console(&app, &id)?;
+    app.more.played.forget(&id)?;
+    Ok(Json(json!({})))
+}
+
 async fn transfer_action(
     State(app): State<App>,
     Path((id, action)): Path<(String, String)>,
@@ -2007,6 +2069,7 @@ async fn transfer_action(
         "pause" => app.queue.pause(&id),
         "resume" => app.queue.resume(&id),
         "cancel" => app.queue.cancel(&id),
+        "first" => app.queue.first(&id),
         _ => return Err(ApiError(StatusCode::NOT_FOUND, "No such action".into())),
     };
     Ok(Json(view?))

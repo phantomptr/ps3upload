@@ -120,6 +120,9 @@ pub struct Job {
     pub after: Option<String>,
     #[serde(default)]
     pub finished: Option<u64>,
+    /// Somebody wants it before the others: the smallest goes first.
+    #[serde(default)]
+    pub turn: i64,
     /// In a file of its own: it can be large, and the rest is saved after every file.
     #[serde(skip)]
     pub plan: Option<Arc<Plan>>,
@@ -172,6 +175,7 @@ pub struct View {
     pub message: Option<String>,
     pub created: u64,
     pub finished: Option<u64>,
+    pub turn: i64,
     pub files_total: usize,
     pub files_done: usize,
     pub skipped: usize,
@@ -307,6 +311,7 @@ impl Handle {
             message: job.message.clone(),
             created: job.created,
             finished: job.finished,
+            turn: job.turn,
             files_total: files.len(),
             files_done: job.next,
             skipped: job.skipped,
@@ -523,6 +528,7 @@ impl Queue {
             created: stamp,
             after,
             finished: None,
+            turn: 0,
             plan: None,
             next: 0,
             part: None,
@@ -597,6 +603,27 @@ impl Queue {
         }
         let view = self.resume_one(id)?;
         self.with_waiting(id, Self::resume_one);
+        Ok(view)
+    }
+
+    /// Before all others that wait, and the ones that wait for it right after it.
+    pub fn first(&self, id: &str) -> Result<View, Refused> {
+        let turn = self.views().iter().map(|j| j.turn).min().unwrap_or(0).min(0) - 1;
+        let to_front = |queue: &Self, id: &str| {
+            queue.change(id, |_, job| {
+                let can = job.status == Status::Queued;
+                if can {
+                    job.turn = turn;
+                }
+                can
+            })
+        };
+        let before = self.get(id).and_then(|h| h.edit(|j| j.after.clone()));
+        if let Some(before) = before {
+            let _ = to_front(self, &before); // it may be there already
+        }
+        let view = to_front(self, id)?;
+        self.with_waiting(id, to_front);
         Ok(view)
     }
 
@@ -711,7 +738,11 @@ impl Queue {
         let jobs = self.jobs.lock().unwrap();
         // One that is off the list was done or cancelled.
         let over = |id: String| jobs.get(&id).is_none_or(|h| h.edit(|j| j.status == Status::Done));
-        jobs.values()
+        let mut waiting: Vec<_> = jobs.values().collect();
+        // Those of the same turn stay in the order they came in.
+        waiting.sort_by_key(|h| h.edit(|j| j.turn));
+        waiting
+            .into_iter()
             .find(|h| {
                 let ready = h.edit(|j| j.after.clone()).is_none_or(over);
                 let ready = ready || *h.signal.borrow() == Signal::Cancel;

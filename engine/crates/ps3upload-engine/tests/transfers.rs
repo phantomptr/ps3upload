@@ -561,3 +561,25 @@ async fn says_how_much_waits() {
     assert_eq!(rig.over(&first).await.status, Status::Done);
     assert_eq!(rig.over(&second).await.bytes_done, 1000);
 }
+
+#[tokio::test]
+async fn one_that_is_wanted_goes_first() {
+    let rig = Rig::new().await;
+    rig.runner.abort();
+    let ids: Vec<_> = ["a", "b", "c", "d"]
+        .map(|n| rig.upload(&rig.file(n, b"x"), &format!("{DIR}/{n}"), Options::default()))
+        .into();
+    assert!(rig.queue.first("nothing").is_err());
+    rig.queue.first(&ids[2]).unwrap();
+    rig.queue.first(&ids[3]).unwrap();
+    let runner = tokio::spawn(rig.queue.clone().run());
+    let mut ends = Vec::new();
+    for id in &ids {
+        ends.push((rig.over(id).await.finished.unwrap(), id.clone()));
+    }
+    assert!(rig.queue.first(&ids[0]).is_err(), "it is over");
+    runner.abort();
+    // Several can end within the same moment, but none before one that goes first.
+    let end = |n: usize| ends.iter().find(|(_, id)| *id == ids[n]).unwrap().0;
+    assert!(end(3) <= end(2) && end(2) <= end(0) && end(0) <= end(1), "{ends:?}");
+}
