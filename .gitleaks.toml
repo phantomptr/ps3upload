@@ -1,0 +1,8 @@
+# gitleaks: its usual rules, and made-up values that only look like keys.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "The sample of RFC 6455 (Sec-WebSocket-Key), in a test of phone.rs"
+regexTarget = "line"
+regexes = ['''Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==''']

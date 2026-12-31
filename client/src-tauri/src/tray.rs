@@ -62,7 +62,7 @@ fn available() -> bool {
         ]
         .iter()
         // SAFETY: a system library, which the icon loads anyway.
-        .any(|name| unsafe { libloading::Library::new(name) }.is_ok())
+        .any(|name| unsafe { libloading::Library::new(*name) }.is_ok())
     }
     #[cfg(not(target_os = "linux"))]
     true
