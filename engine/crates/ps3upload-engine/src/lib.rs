@@ -11,6 +11,7 @@ pub mod builds;
 pub mod care;
 pub mod copy;
 pub mod discs;
+pub mod doctor;
 pub mod games;
 pub mod helper;
 pub mod http;

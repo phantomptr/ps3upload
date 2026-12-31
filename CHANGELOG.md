@@ -45,6 +45,8 @@ and updating the app from inside itself on Windows and Linux. Please report what
   you used before again. Plugins is under Diagnostics.
 - Keep PS3Upload running in the menu bar (Mac) or the system tray (Windows, Linux) when its window is closed: turn it on in
   Settings. Transfers go on. Tried on a Mac, not on Windows or Linux.
+- "Does it not start?" on a game's page looks for what is wrong: a missing or damaged program, an encrypted or incomplete disc image,
+  system software that is too old, or no room. And one button looks for updates of all games.
 - Your phone as the controller: scan a code, allow the phone, and play on the computer's screen. Nothing to install.
 - Controls of its own for each game, macros (one key presses several buttons in order), steps that show how to set up Play, and a
   picture that floats over other windows where the browser can do that.

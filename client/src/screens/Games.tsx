@@ -1,4 +1,5 @@
 import {
+  CircleArrowUp,
   Copy,
   CopyPlus,
   Disc3,
@@ -21,6 +22,7 @@ import { FolderDialog } from "../FolderDialog";
 import { size, stamp } from "../format";
 import { find, libraryCards, type Group, type Item, SYSTEMS, useItems, useSizes, withParts } from "../library";
 import { asked, go } from "../nav";
+import { lookForAll, useNewer } from "../newer";
 import { notify } from "../notices";
 import { PlaceDialog } from "../PlaceDialog";
 import type { Starter } from "../starter";
@@ -127,6 +129,7 @@ export function Games({
   };
 
   const { status, refresh } = live;
+  const newer = useNewer();
   const openPage = (g: Item) => {
     if (!page) was.current = scroller()?.scrollTop ?? 0;
     go("games", { game: g.path });
@@ -259,9 +262,24 @@ export function Games({
       title={t("nav_games")}
       about={t("games_about")}
       actions={
-        <Button look="primary" icon={<PackagePlus size={16} />} onClick={() => go("send", { open: "package" })}>
-          {t("choose_package")}
-        </Button>
+        <>
+          {!!games?.length && (
+            <Button
+              icon={<CircleArrowUp size={16} />}
+              busy={!!newer.looking}
+              onClick={() =>
+                void lookForAll(console.id, cards).then(({ newer, failed }) =>
+                  notify({ tone: failed ? "info" : "good", title: newer ? t("newer_found", { count: newer }) : t("newer_none"), body: failed ? t("newer_failed", { count: failed }) : undefined }),
+                )
+              }
+            >
+              {newer.looking ? t("newer_looking", { left: newer.looking.left }) : t("updates_look")}
+            </Button>
+          )}
+          <Button look="primary" icon={<PackagePlus size={16} />} onClick={() => go("send", { open: "package" })}>
+            {t("choose_package")}
+          </Button>
+        </>
       }
     >
       {problem && (
@@ -365,6 +383,12 @@ export function Games({
                     <Picture key={g.picture} cover src={g.picture} or={g.orPicture} disc={g.group === "disc"} />
                   </button>
                   {tagOf(g) && <span className="cover-tag pointer-events-none absolute start-2 top-2">{tagOf(g)}</span>}
+                  {newer.has(g.id) && !runs(g, status) && (
+                    <span className="cover-tag pointer-events-none absolute end-2 top-2 flex items-center gap-1 text-(--accent)">
+                      <CircleArrowUp size={13} aria-hidden />
+                      {t("newer_tag")}
+                    </span>
+                  )}
                   {g.group !== "data" && runs(g, status) && (
                     <span className="cover-tag pointer-events-none absolute end-2 top-2 flex items-center gap-1.5 text-(--good)">
                       <span aria-hidden className="size-1.5 rounded-full bg-current" />

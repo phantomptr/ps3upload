@@ -228,6 +228,7 @@ pub const ROUTES: &[Route] = &[
     route("GET", "/consoles/{id}/games", Reads, "The games, apps and their data on the internal drive.", "A list: path, id, title, version, kind (game, app, data, other), modified"),
     route("GET", "/consoles/{id}/game", Reads, "One game: its version and what it needs.", "path, id, title, version, needs, category, content_id, starts, background")
         .asks(&[need("path", Text, "The game's folder, like /dev_hdd0/game/BLES01234")]),
+    route("GET", "/consoles/{id}/game/check", Reads, "Why a game does not start, as far as that can be seen from outside.", "A list: what, level (ok, hint, bad), detail").asks(&[need("path", Text, "The game's folder or disc image")]),
     route("GET", "/consoles/{id}/picture", Reads, "The picture of a game, save, disc image or photo.", "The picture itself, or 404 when it has none")
         .asks(&[PATH, may("large", Flag, "The one behind the PS3's menu"), may("size", Number(0, u64::MAX), "A disc image's size, from the list"), may("at", Text, "A disc image's time, from the list")]),
     route("POST", "/consoles/{id}/start", Changes, "Starts a game or a disc image. Nothing may be open on the PS3.", NONE)

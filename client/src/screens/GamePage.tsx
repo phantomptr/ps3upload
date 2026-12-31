@@ -1,9 +1,11 @@
 import { ArrowLeft, CircleArrowUp, CopyPlus, Disc3, Download, FolderTree, LockKeyhole, MonitorPlay, Play, Square, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, type Console, type Fetching, type GameDetails, type GameUpdate, type Played, type Save, type Status } from "../api";
+import { DoctorCard } from "../DoctorCard";
 import { FolderDialog } from "../FolderDialog";
 import { duration, size, stamp } from "../format";
 import { type Item, sameGame, SYSTEMS } from "../library";
+import { remember } from "../newer";
 import type { Starter } from "../starter";
 import { t } from "../strings";
 import { ActionError, Button, Card, IconButton, Metric, Notice, useAction } from "../ui";
@@ -176,6 +178,7 @@ export function GamePage({
             )}
           </Card>
           {/^[A-Z]{4}\d{5}$/.test(item.id ?? "") && !film && <Updates key={item.id} console={console.id} id={item.id!} name={item.title} />}
+          {!film && <DoctorCard key={`check ${item.path}`} console={console.id} path={item.path} />}
           {family.length > 0 && (
             <Card title={t("game_family")}>
               <ul className="divide-y divide-(--line)">
@@ -296,7 +299,7 @@ function Updates({ console, id, name }: { console: string; id: string; name: str
       ) : (
         <div className="flex flex-wrap items-center gap-3">
           <p className="min-w-48 flex-1 text-(--muted)">{t("updates_body")}</p>
-          <Button busy={busy} onClick={() => run(async () => setFound(await api.gameUpdates(console, id)))}>
+          <Button busy={busy} onClick={() => run(async () => setFound(remember(id, await api.gameUpdates(console, id))))}>
             {t("updates_look")}
           </Button>
         </div>

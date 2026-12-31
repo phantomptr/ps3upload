@@ -458,11 +458,19 @@ export interface Invitation {
   size: number;
 }
 
+/** One thing about a game that was looked at (engine: doctor.rs). */
+export interface Finding {
+  what: "gone" | "empty" | "part" | "encrypted" | "disc" | "unreadable" | "sfo" | "update" | "program" | "starts" | "damaged" | "system" | "system_old" | "room" | "room_ok" | "hot" | "busy";
+  level: "ok" | "hint" | "bad";
+  detail: string | null;
+}
+
 export const api = {
   window: () => call<WindowView>("GET", "/window"),
   windowChoose: (choice: WindowChoice) => call<WindowView>("POST", "/window", choice),
   invitePhone: (id: string) => call<Invitation>("POST", `${at(id)}/phone`),
   phonesUrl: () => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/phones`,
+  checkGame: (id: string, path: string) => call<Finding[]>("GET", `${at(id)}/game/check?path=${encodeURIComponent(path)}`),
   alerts: () => call<Alerts>("GET", "/alerts"),
   chooseAlerts: (events: Alerts["events"]) => call<Alerts>("POST", "/alerts", events),
   addAlert: (service: AlertService, secret: string, chat: string) => call<Alerts>("POST", "/alerts/channels", { service, secret, chat }),

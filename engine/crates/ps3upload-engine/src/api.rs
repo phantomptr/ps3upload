@@ -41,7 +41,9 @@ use crate::store::{ftp_port, helper_port, http_port, loader_port, Console, Conso
 use crate::transfer::{address, connect};
 use crate::updates::{self, Updates};
 use crate::walk;
-use crate::{discs, games, inbox, library, log, mcp, newest, report, unpack, update, window};
+use crate::{
+    discs, doctor, games, inbox, library, log, mcp, newest, report, unpack, update, window,
+};
 
 #[derive(Clone)]
 struct App {
@@ -168,6 +170,7 @@ pub fn router(
         .route("/consoles/{id}/clock", get(clock_look).post(clock_set))
         .route("/consoles/{id}/games", get(games))
         .route("/consoles/{id}/game", get(game_details))
+        .route("/consoles/{id}/game/check", get(game_check))
         .route("/consoles/{id}/discs", get(discs_list))
         .route("/consoles/{id}/media", get(media_list))
         .route("/consoles/{id}/disc", get(disc_look).post(disc_load))
@@ -1175,6 +1178,27 @@ async fn game_details(
     })
 }
 
+/// Why a game does not start, as far as that can be seen from outside.
+async fn game_check(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Query(q): Query<PathQuery>,
+) -> Api<Vec<doctor::Finding>> {
+    let path = paths::clean(&q.path.unwrap_or_default())?;
+    if paths::parent(&path) != library::GAMES && discs::system_of(&path).is_none() {
+        return Err(bad("This is not a game"));
+    }
+    let mut ftp = player(&app, &id).await?;
+    let running = games::running(&mut ftp).await?;
+    let warmest = parse_helper_info(&ftp.ask("XINFO").await?).warmest();
+    let drives = volumes(ftp.list("/").await?.map(|l| l.entries).unwrap_or_default());
+    let free = drives.iter().find(|v| v.path == "/dev_hdd0").map(|v| v.free);
+    let mut all = doctor::look(&mut ftp, &path).await?;
+    ftp.quit().await;
+    all.extend(doctor::around(free, warmest, Some(running.state)));
+    Ok(Json(all))
+}
+
 async fn discs_list(State(app): State<App>, Path(id): Path<String>) -> Api<Vec<discs::Disc>> {
     let mut ftp = connect(&reach(&app, &id)?).await?;
     let list = discs::list(&mut ftp).await?;
@@ -2087,17 +2111,22 @@ async fn text_file(
     }
     let mut ftp = connect(&reach(&app, &id)?).await?;
     let size = ftp.size(&path).await?.ok_or_else(|| bad("This is not a file"))?;
-    let mut down = ftp.retrieve(&path, 0).await?;
-    let (mut all, mut part) = (Vec::new(), [0; 8192]);
-    while (all.len() as u64) < TEXT.min(size) {
-        match down.read(&mut part).await? {
-            0 => break,
-            n => all.extend_from_slice(&part[..n]),
+    let mut all = Vec::new();
+    if ftp.helper().is_some() {
+        all = ftp.part(&path, 0, TEXT.min(size) as usize).await?;
+        ftp.quit().await;
+    } else {
+        // webMAN sends all of it; the connection ends when that is enough.
+        let mut down = ftp.retrieve(&path, 0).await?;
+        let mut part = [0; 8192];
+        while (all.len() as u64) < TEXT.min(size) {
+            match down.read(&mut part).await? {
+                0 => break,
+                n => all.extend_from_slice(&part[..n]),
+            }
         }
+        all.truncate(TEXT as usize);
     }
-    drop(down);
-    drop(ftp);
-    all.truncate(TEXT as usize);
     if all.iter().take(4096).any(|b| *b == 0) {
         return Err(bad("This is not a text"));
     }
