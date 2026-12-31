@@ -27,6 +27,7 @@ use crate::alerts::{self, Alerts};
 use crate::autosave::AutoSave;
 use crate::builds::{self, Builds};
 use crate::care::{self, Care};
+use crate::clocked::{Clocked, Task};
 use crate::helper;
 use crate::jobs::{
     now_ms, Existing, Kind, Options, Queue, Refused, Restore, Status as JobStatus, View,
@@ -40,6 +41,7 @@ use crate::plugins::Plugins;
 use crate::store::{ftp_port, helper_port, http_port, loader_port, Console, Consoles};
 use crate::survey;
 use crate::transfer::{address, connect};
+use crate::trophies;
 use crate::updates::{self, Updates};
 use crate::walk;
 use crate::{
@@ -68,6 +70,7 @@ pub struct More {
     pub played: Arc<Book>,
     pub alerts: Arc<Alerts>,
     pub phones: Arc<Phones>,
+    pub clocked: Arc<Clocked>,
 }
 
 pub struct ApiError(StatusCode, String);
@@ -211,6 +214,9 @@ pub fn router(
         .route("/transfers", get(transfers).post(transfer_add))
         .route("/consoles/{id}/phone", post(phone_invite).delete(phone_close))
         .route("/phones", get(phone_host))
+        .route("/consoles/{id}/trophies", get(trophies_of))
+        .route("/consoles/{id}/tasks", get(tasks_list).post(tasks_add))
+        .route("/consoles/{id}/tasks/{task}", axum::routing::delete(tasks_remove))
         .route("/alerts", get(alerts_get).post(alerts_choose))
         .route("/alerts/channels", post(alerts_add))
         .route("/alerts/channels/{id}", post(alerts_test).delete(alerts_remove))
@@ -735,9 +741,24 @@ async fn speed_test(State(app): State<App>, Path(id): Path<String>) -> Api<surve
         ftp.quit().await;
         return Err(bad("Something runs on the PS3 now. Close it first"));
     }
-    let speed = survey::speed(&mut ftp).await?;
-    ftp.quit().await;
-    Ok(Json(speed))
+    if let Ok(speed) = survey::speed(&mut ftp).await {
+        ftp.quit().await;
+        return Ok(Json(speed));
+    }
+    // A Wi-Fi loses a connection now and then (seen on a real PS3): once more, on a new one.
+    drop(ftp);
+    let mut ftp = player(&app, &id).await?;
+    let speed = survey::speed(&mut ftp).await;
+    if speed.is_err() {
+        // The file may still be there, and this connection is of no more use.
+        if let Ok(mut last) = player(&app, &id).await {
+            let _ = last.delete_file(survey::FILE).await;
+            last.quit().await;
+        }
+    } else {
+        ftp.quit().await;
+    }
+    Ok(Json(speed?))
 }
 
 async fn measure(
@@ -2107,6 +2128,70 @@ async fn phone_close(State(app): State<App>) -> Json<Value> {
 async fn phone_host(State(app): State<App>, socket: WebSocketUpgrade) -> Response {
     let phones = app.more.phones.clone();
     socket.max_message_size(512).on_upgrade(move |page| async move { phones.host(page).await })
+}
+
+#[derive(Deserialize)]
+struct TitleQuery {
+    title: String,
+}
+
+/// A game's trophies, for each user who played it. Only read.
+async fn trophies_of(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Query(q): Query<TitleQuery>,
+) -> Api<Vec<trophies::Set>> {
+    let mut ftp = connect(&reach(&app, &id)?).await?;
+    let sets = trophies::of(&mut ftp, &q.title).await?;
+    ftp.quit().await;
+    Ok(Json(sets))
+}
+
+#[derive(Deserialize)]
+struct ZoneQuery {
+    /// Minutes that the person's time is ahead of UTC.
+    zone: Option<i64>,
+}
+
+async fn tasks_list(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Query(q): Query<ZoneQuery>,
+) -> Api<Vec<Task>> {
+    console(&app, &id)?;
+    if let Some(zone) = q.zone {
+        app.more.clocked.set_zone(zone);
+    }
+    Ok(Json(app.more.clocked.of(&id)))
+}
+
+#[derive(Deserialize)]
+struct TaskInput {
+    what: crate::clocked::What,
+    at: u16,
+    #[serde(default)]
+    days: Vec<u8>,
+    zone: i64,
+}
+
+async fn tasks_add(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Json(i): Json<TaskInput>,
+) -> Api<Vec<Task>> {
+    console(&app, &id)?;
+    let (what, at, days) = (i.what, i.at, i.days);
+    let task = Task { id: String::new(), console: id.clone(), what, at, days, done: 0 };
+    app.more.clocked.add(task, i.zone).map_err(bad)?;
+    Ok(Json(app.more.clocked.of(&id)))
+}
+
+async fn tasks_remove(
+    State(app): State<App>,
+    Path((id, task)): Path<(String, String)>,
+) -> Api<Vec<Task>> {
+    app.more.clocked.remove(&task).map_err(bad)?;
+    Ok(Json(app.more.clocked.of(&id)))
 }
 
 async fn alerts_get(State(app): State<App>) -> Json<alerts::View> {

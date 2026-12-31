@@ -3,6 +3,7 @@ import { useState } from "react";
 import { api, type Console } from "../api";
 import type { Live } from "../status";
 import { t } from "../strings";
+import { TasksCard } from "../TasksCard";
 import { ActionError, Button, Card, Check, Confirm, Metric, Notice, Page, useAction } from "../ui";
 import { ClockCard, Cooling } from "./Care";
 
@@ -37,6 +38,7 @@ export function ConsoleScreen({ console, live }: { console: Console; live: Live 
         </Card>
         <Cooling console={console} live={live} />
         <ClockCard console={console} live={live} />
+        <TasksCard console={console.id} />
         <Card icon={MessageSquare} title={t("message_label")}>
           <form
             className="flex gap-2"

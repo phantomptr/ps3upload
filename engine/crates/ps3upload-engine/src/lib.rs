@@ -9,6 +9,7 @@ pub mod autosave;
 pub mod bridge;
 pub mod builds;
 pub mod care;
+pub mod clocked;
 pub mod copy;
 pub mod discs;
 pub mod doctor;
@@ -33,6 +34,7 @@ pub mod source;
 pub mod store;
 pub mod survey;
 pub mod transfer;
+pub mod trophies;
 pub mod unpack;
 pub mod update;
 pub mod updates;
@@ -60,6 +62,8 @@ pub async fn serve(
     tokio::spawn(pace.clone().run(queue.clone()));
     let off = std::sync::Arc::new(off::Off::default());
     tokio::spawn(off.clone().run(consoles.clone(), queue.clone()));
+    let clocked = clocked::Clocked::open(state);
+    tokio::spawn(clocked.clone().run(consoles.clone(), queue.clone(), autosave.clone()));
     let alerts = alerts::Alerts::open(state);
     tokio::spawn(alerts.clone().run(queue.clone(), consoles.clone()));
     let played = played::Book::open(state);
@@ -76,6 +80,7 @@ pub async fn serve(
             played,
             alerts,
             phones: Default::default(),
+            clocked,
         },
         access,
         mcp::Mcp::open(state),

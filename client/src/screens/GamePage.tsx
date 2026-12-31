@@ -8,6 +8,7 @@ import { type Item, sameGame, SYSTEMS } from "../library";
 import { remember } from "../newer";
 import type { Starter } from "../starter";
 import { t } from "../strings";
+import { TrophiesCard } from "../TrophiesCard";
 import { ActionError, Button, Card, IconButton, Metric, Notice, useAction } from "../ui";
 import { Picture } from "./Games";
 
@@ -178,6 +179,7 @@ export function GamePage({
             )}
           </Card>
           {/^[A-Z]{4}\d{5}$/.test(item.id ?? "") && !film && <Updates key={item.id} console={console.id} id={item.id!} name={item.title} />}
+          {!film && <TrophiesCard key={`trophies ${item.path}`} console={console.id} title={item.title} />}
           {!film && <DoctorCard key={`check ${item.path}`} console={console.id} path={item.path} />}
           {family.length > 0 && (
             <Card title={t("game_family")}>

@@ -56,7 +56,7 @@ pub async fn find(ftp: &mut Ftp, start: &str, words: &str) -> Result<Hits, FtpEr
 }
 
 const TRY: usize = 24 << 20;
-const FILE: &str = "/dev_hdd0/tmp/ps3upload/speed.bin";
+pub const FILE: &str = "/dev_hdd0/tmp/ps3upload/speed.bin";
 const BLOCK: usize = 256 * 1024;
 
 #[derive(Debug, Serialize)]
@@ -93,7 +93,9 @@ async fn both_ways(ftp: &mut Ftp) -> Result<(u64, u64), FtpError> {
     let begin = Instant::now();
     let mut up = ftp.store(FILE, 0).await?;
     for _ in 0..TRY / BLOCK {
-        up.write(&block).await?;
+        if let Err(e) = up.write(&block).await {
+            return Err(up.failure(e).await);
+        }
     }
     up.finish().await?;
     let sent = per_second(begin);

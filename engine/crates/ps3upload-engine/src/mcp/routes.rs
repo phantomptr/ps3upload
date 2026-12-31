@@ -328,6 +328,11 @@ pub const ROUTES: &[Route] = &[
     route("POST", "/alerts/channels/{id}", Changes, "Sends a message to try it.", NONE).closed(OWNER),
     route("DELETE", "/alerts/channels/{id}", Changes, "Takes a service off the list.", "channels, events").closed(OWNER),
     route("GET", "/consoles/{id}/text", Reads, "The first 256 KB of a text file on the PS3.", "text, whole").asks(&[need("path", Text, "The file")]),
+    route("GET", "/consoles/{id}/trophies", Reads, "A game's trophies, and which of them were earned, for each user.", "A list: user, title, trophies (id, grade, hidden, name, detail, earned, at, picture)").asks(&[need("title", Text, "The game's name")]),
+    route("GET", "/consoles/{id}/tasks", Reads, "What PS3Upload does at a time of day.", "A list: id, console, what, at, days, done").asks(&[may("zone", Whole(-1440, 1440), "Minutes the person's time is ahead of UTC")]),
+    route("POST", "/consoles/{id}/tasks", Loses, "Adds one: `send` goes on with paused transfers, `backup` backs up saves, `off` turns the PS3 off when nothing runs. Every day.", "The list")
+        .takes(&[need("what", One(&["send", "backup", "off"]), "What"), need("at", Number(0, 1439), "Minutes since midnight"), need("zone", Whole(-1440, 1440), "Minutes the person's time is ahead of UTC")]),
+    route("DELETE", "/consoles/{id}/tasks/{task}", Changes, "Takes one off the list.", "The list"),
     route("GET", "/pace", Reads, "How fast transfers may be, and whether this computer stays awake for them.", "limit: bytes per second, null when there is none; awake"),
     route("POST", "/pace", Changes, "Chooses that. Without `limit` there is none.", "limit, awake")
         .takes(&[may("limit", Number(0, 1_000_000_000), "Bytes per second. 0 or nothing: as fast as it goes"), may("awake", Flag, "The computer does not sleep while something is sent")]),

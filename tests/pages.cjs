@@ -72,6 +72,28 @@ async function open(browser, name, screen, says = {}, at = {}) {
 const see = async (locator) => locator.first().waitFor({ timeout: 4000 }).then(() => true, () => false);
 
 const TESTS = {
+  async "trophies, and what happens at a time"(b, n) {
+    const game = { path: "/dev_hdd0/game/BLES00001", id: "BLES00001", title: "My Game", version: "01.00", kind: "game", modified: "20261201100000" };
+    const cup = (id, more = {}) => ({ id, grade: "bronze", hidden: false, name: `Cup ${id}`, detail: `Do ${id}`, earned: false, at: null, picture: `/t/${id}.PNG`, ...more });
+    let list = [];
+    const { page, is, button, errors } = await open(b, n, "games?game=/dev_hdd0/game/BLES00001", {
+      games: [game], game: { ...game, needs: null, category: "HG", content_id: null, starts: true, background: false }, picture: () => NO("none", 404), played: [],
+      trophies: [{ user: "00000001", title: "My Game", trophies: [cup(0, { grade: "platinum" }), cup(1, { hidden: true }), cup(2, { earned: true, at: 1798000000000 }), ...[3, 4, 5, 6, 7].map((i) => cup(i))] }],
+      tasks: ({ method, body }) => (method === "GET" ? list : (list = [{ id: "x", what: body.what, at: body.at, days: body.days }])),
+    });
+    is("how many", await see(page.getByText("1 of 8 earned (12 %)")), true);
+    const rows = page.locator("li", { hasText: /^(Cup|A secret)/ });
+    is("the earned one first, a secret stays one", [(await rows.first().innerText()).split("\n")[0], await page.getByText("A secret trophy").count(), await page.getByText("Cup 1").count()], ["Cup 2", 1, 0]);
+    await button("Show all 8").click();
+    is("all of them", await page.getByText("Cup 7").count(), 1);
+    await page.evaluate(() => (location.hash = "#/console"));
+    await button("Add a time").click();
+    await page.getByLabel("Time", { exact: true }).fill("02:30");
+    await page.getByLabel("What to do").selectOption("off");
+    await button("Fri").click();
+    await button("Add").click();
+    is("a time", [await see(page.getByText("02:30")), list, errors], [true, [{ id: "x", what: "off", at: 150, days: [4] }], []]);
+  },
   async "remote play while a game runs"(b, n) {
     const game = { path: "/dev_hdd0/game/BLES00001", id: "BLES00001", title: "My Game", version: "01.00", kind: "game", modified: "20261201100000" };
     let running = { state: "game", id: "BLES00001", title: "My Game" };

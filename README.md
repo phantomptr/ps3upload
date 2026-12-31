@@ -70,7 +70,7 @@
 - Gives every game a page: its pictures, version, size, saves and data, and a look for updates on Sony's server when you ask
 - Backs saves up and puts them back, by hand or by itself when they changed. The newest 10 states of each are kept, and an older
   one goes back from the list
-- Says what may be wrong when a game does not start, looks for updates of all games at once, and counts how long you play while
+- Shows a game's trophies, says what may be wrong when it does not start, looks for updates of all games at once, and counts how long you play while
   PS3Upload is open
 
 **Files**

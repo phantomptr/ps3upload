@@ -465,6 +465,32 @@ export interface Finding {
   detail: string | null;
 }
 
+export interface Trophy {
+  id: number;
+  grade: "bronze" | "silver" | "gold" | "platinum";
+  hidden: boolean;
+  name: string;
+  detail: string;
+  earned: boolean;
+  /** Milliseconds since 1970, by the PS3's clock. */
+  at: number | null;
+  picture: string;
+}
+export interface TrophySet {
+  user: string;
+  title: string;
+  trophies: Trophy[];
+}
+/** What happens at a time of day while PS3Upload is open (engine: clocked.rs). */
+export interface Task {
+  id: string;
+  what: "send" | "backup" | "off";
+  /** Minutes since midnight here. */
+  at: number;
+  /** Monday is 0; none: every day. */
+  days: number[];
+}
+
 export const api = {
   window: () => call<WindowView>("GET", "/window"),
   windowChoose: (choice: WindowChoice) => call<WindowView>("POST", "/window", choice),
@@ -476,6 +502,10 @@ export const api = {
     call<{ found: { path: string; dir: boolean; size: number }[]; whole: boolean }>("GET", `${at(id)}/find?words=${encodeURIComponent(words)}&path=${encodeURIComponent(path)}`),
   /** Sends 24 MB there and back. Bytes per second. */
   testSpeed: (id: string) => call<{ answer_ms: number; up: number; down: number }>("POST", `${at(id)}/speed`),
+  trophies: (id: string, title: string) => call<TrophySet[]>("GET", `${at(id)}/trophies?title=${encodeURIComponent(title)}`),
+  tasks: (id: string) => call<Task[]>("GET", `${at(id)}/tasks?zone=${-new Date().getTimezoneOffset()}`),
+  addTask: (id: string, task: Omit<Task, "id">) => call<Task[]>("POST", `${at(id)}/tasks`, { ...task, zone: -new Date().getTimezoneOffset() }),
+  removeTask: (id: string, task: string) => call<Task[]>("DELETE", `${at(id)}/tasks/${task}`),
   alerts: () => call<Alerts>("GET", "/alerts"),
   chooseAlerts: (events: Alerts["events"]) => call<Alerts>("POST", "/alerts", events),
   addAlert: (service: AlertService, secret: string, chat: string) => call<Alerts>("POST", "/alerts/channels", { service, secret, chat }),

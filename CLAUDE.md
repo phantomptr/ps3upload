@@ -56,7 +56,8 @@ want PS3Upload to rely on them.
   `Care.tsx`; read "Fan and clock" in `docs/LOADERS.md` first. Never set a fan speed that stays.
 - Newer (2026-12-31, tried with the pretend PS3 only): the queue's order, speed limit and staying awake (`jobs.rs` `turn`, `pace.rs`), off when
   all is sent (`off.rs`), play time (`played.rs`), messages to a phone (`alerts.rs`: its addresses are secrets, never in a log or an answer),
-  why a game does not start (`doctor.rs`), find and speed (`survey.rs`), plugins used before (`plugins.rs`).
+  why a game does not start (`doctor.rs`), find and speed (`survey.rs`), trophies (`trophies.rs`), at a time of day (`clocked.rs`): trophies, the
+  check, find and speed worked on the real PS3 (2026-12-31), plugins used before (`plugins.rs`).
 - Menu bar and tray: the page asks the engine (`window.rs`), the desktop shell does it (`client/src-tauri/src/tray.rs`), `client/src/tray.tsx`.
 - Controls of one game alone and macros: `play/settings.ts` (`setGame`, `ownControls`), `play/macros.ts`. Names of drives and folders: `places.ts`.
 - One card per game with its updates and data: `libraryCards` in `library.ts`. Choosing files here: `LocalPicker.tsx`.

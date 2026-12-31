@@ -166,10 +166,16 @@ fn is_user(name: &str) -> bool {
     name.len() == 8 && name.bytes().all(|b| b.is_ascii_digit())
 }
 
-pub async fn saves(ftp: &mut Ftp) -> Result<(Vec<String>, Vec<Save>), FtpError> {
+/// The PS3's users, by their folders.
+pub async fn users(ftp: &mut Ftp) -> Result<Vec<String>, FtpError> {
     let users = folders(ftp, HOME).await?.into_iter().map(|e| e.name).filter(|n| is_user(n));
     let mut users: Vec<String> = users.collect();
     users.sort();
+    Ok(users)
+}
+
+pub async fn saves(ftp: &mut Ftp) -> Result<(Vec<String>, Vec<Save>), FtpError> {
+    let users = users(ftp).await?;
     let mut saves = Vec::new();
     for user in &users {
         for entry in folders(ftp, &saves_of(user)).await? {

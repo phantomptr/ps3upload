@@ -21,7 +21,7 @@ pub struct Off {
     wanted: Mutex<HashMap<String, Option<Instant>>>,
 }
 
-fn busy(queue: &Queue, console: &str) -> bool {
+pub fn busy(queue: &Queue, console: &str) -> bool {
     let open = |s| matches!(s, Status::Running | Status::Queued);
     queue.views().iter().any(|j| j.console == console && open(j.status))
 }
@@ -71,7 +71,7 @@ impl Off {
 }
 
 /// Not under a game, nor while something starts. Whether it was done.
-async fn turn_off(console: &Console) -> Result<bool, ps3upload_core::ftp::FtpError> {
+pub async fn turn_off(console: &Console) -> Result<bool, ps3upload_core::ftp::FtpError> {
     let mut ftp = connect(console).await?;
     if !ftp.can_play()
         || games::Busy::is(&console.id)

@@ -48,6 +48,8 @@ and updating the app from inside itself on Windows and Linux. Please report what
 - Play with the picture of a capture device, for those who have one. Not tried with a PS3 yet.
 - Find files on the whole drive by name, see which folders take the most room, measure the connection, and back up all saves, photos,
   videos and music into one folder.
+- A game's page shows its trophies: how many were earned, and which are missing.
+- At a time of day PS3Upload can go on with paused transfers, back up saves, or turn the PS3 off.
 - The start button on a game's picture asks whether to play here or on the TV. When a game runs already, Remote Play says so and can
   close it and start it again here.
 - "Does it not start?" on a game's page looks for what is wrong: a missing or damaged program, an encrypted or incomplete disc image,
