@@ -5,6 +5,8 @@
 #[cfg(target_os = "macos")]
 mod smooth;
 #[cfg(desktop)]
+mod tray;
+#[cfg(desktop)]
 mod update;
 
 use tauri::webview::NewWindowResponse;
@@ -72,6 +74,10 @@ pub fn run() {
             folders(app)?;
             #[cfg(desktop)]
             let url = {
+                // Hidden in the menu bar or the tray, and started again: that one comes back, and this one ends.
+                if tauri::async_runtime::block_on(ps3upload_engine::show_the_other()) {
+                    std::process::exit(0);
+                }
                 let port = tauri::async_runtime::block_on(ps3upload_engine::start_or_join())?;
                 format!("http://127.0.0.1:{port}/")
             };
@@ -104,7 +110,10 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             page.with_webview(|view| smooth::as_fast_as_the_screen(view.inner().cast()))?;
             #[cfg(desktop)]
+            tray::set_up(app.handle());
+            #[cfg(desktop)]
             page.clone().on_window_event(move |event| {
+                tray::on_event(&page, event);
                 let tauri::WindowEvent::DragDrop(event) = event else {
                     return;
                 };
@@ -116,6 +125,13 @@ pub fn run() {
             let _ = page;
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("PS3Upload could not start");
+        .build(tauri::generate_context!())
+        .expect("PS3Upload could not start")
+        .run(|_app, _event| {
+            // Its icon in the Dock or Applications, while the window is hidden.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { has_visible_windows: false, .. } = _event {
+                tray::show(_app);
+            }
+        });
 }

@@ -36,7 +36,7 @@ use crate::store::{ftp_port, helper_port, http_port, loader_port, Console, Conso
 use crate::transfer::{address, connect};
 use crate::updates::{self, Updates};
 use crate::walk;
-use crate::{discs, games, inbox, library, log, mcp, newest, report, unpack, update};
+use crate::{discs, games, inbox, library, log, mcp, newest, report, unpack, update, window};
 
 #[derive(Clone)]
 struct App {
@@ -180,6 +180,8 @@ pub fn router(
         .route("/game-folders/import", post(game_folder_import))
         .route("/inbox", post(inbox_add))
         .route("/report", post(bug_report))
+        .route("/window", get(|| async { Json(window::view()) }).post(window_choose))
+        .route("/window/show", post(|| async { Json(json!({ "shown": window::bring() })) }))
         .route("/update", get(|| async { Json(update::view()) }).post(update_start))
         .route("/update/newest", get(update_newest))
         .route("/captures", post(capture))
@@ -1735,6 +1737,12 @@ async fn update_newest() -> Api<Value> {
 }
 
 /// The app starts again after it, which would break off whatever goes on.
+async fn window_choose(Json(choice): Json<window::Choice>) -> Api<window::View> {
+    // It waits for the app's main thread.
+    let done = tokio::task::spawn_blocking(move || window::choose(choice)).await;
+    done.map_err(bad)?.map(Json).map_err(bad)
+}
+
 async fn update_start(State(app): State<App>) -> Api<update::View> {
     let busy = app
         .queue

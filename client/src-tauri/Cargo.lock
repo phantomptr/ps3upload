@@ -2796,6 +2796,8 @@ dependencies = [
 name = "ps3upload-desktop"
 version = "0.0.1"
 dependencies = [
+ "block2",
+ "libloading",
  "objc2",
  "ps3upload-engine",
  "serde_json",

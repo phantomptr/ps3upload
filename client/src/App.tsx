@@ -3,6 +3,7 @@ import { api, type Console, EngineGone, type GameFolder, type LocalEntry, type T
 import { android } from "./device";
 import { DropHere } from "./drop";
 import { DiscDialog } from "./DiscDialog";
+import { useTray } from "./tray";
 import { isArchive, isDisc, isPackage, isPlugin } from "./format";
 import { GameFolderDialog } from "./GameFolderDialog";
 import { Shell } from "./layout/Shell";
@@ -43,6 +44,7 @@ const NONE: Console[] = [];
 
 export function App() {
   const screen = useScreen();
+  useTray();
   const { theme, setTheme, dark } = useTheme();
   const [consoles, setConsoles] = useState<Console[] | null>(null);
   const [chosen, setChosen] = useState(() => localStorage.getItem(CHOSEN));

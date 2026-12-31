@@ -19,28 +19,29 @@ import { useDeferredValue, useEffect, useLayoutEffect, useRef, useState } from "
 import { api, type Console, errorText } from "../api";
 import { FolderDialog } from "../FolderDialog";
 import { size, stamp } from "../format";
-import { find, libraryCards, type Group, type Item, plays, SYSTEMS, useItems, useSizes } from "../library";
+import { find, libraryCards, type Group, type Item, SYSTEMS, useItems, useSizes, withParts } from "../library";
 import { asked, go } from "../nav";
 import { notify } from "../notices";
 import { PlaceDialog } from "../PlaceDialog";
 import type { Starter } from "../starter";
 import type { Live } from "../status";
 import { t } from "../strings";
-import { Button, Chip, Confirm, Empty, IconButton, Menu, type MenuItem, Notice, Page, Skeletons, Spinner } from "../ui";
+import { Button, Check, Chip, Confirm, Empty, IconButton, Menu, type MenuItem, Notice, Page, Skeletons, Spinner } from "../ui";
 import { GamePage, inDrive, runs } from "./GamePage";
 
 /** A picture out of the PS3, or an icon in its place. `cover`: it fills its frame. */
-export function Picture({ src, cover = false, disc = false }: { src: string; cover?: boolean; disc?: boolean }) {
+export function Picture({ src, or, cover = false, disc = false }: { src: string; or?: string; cover?: boolean; disc?: boolean }) {
   const Icon = disc ? Disc3 : Gamepad2;
   const [state, setState] = useState<"loading" | "there" | "gone">("loading");
+  const [other, setOther] = useState(false);
   const image = state !== "gone" && (
     <img
-      src={src}
+      src={other ? or : src}
       alt=""
       loading="lazy"
       className={`size-full object-cover transition-opacity duration-300 ${state === "there" ? "" : "opacity-0"}`}
       onLoad={() => setState("there")}
-      onError={() => setState("gone")}
+      onError={() => (or && !other ? setOther(true) : setState("gone"))}
     />
   );
   const icon = state === "gone" && <Icon size={cover ? 40 : 22} strokeWidth={1.5} className="text-(--muted)" aria-hidden />;
@@ -84,6 +85,9 @@ export function Games({
   const [filter, setFilter] = useState<Filter>("all");
   const [grid, setGrid] = useState(() => localStorage.getItem(LOOK) !== "list");
   const [open, setOpen] = useState<{ what: "copy" | "place" | "delete"; game: Item } | null>(null);
+  /** Whether a game's updates and data are deleted with it. */
+  const [partsToo, setPartsToo] = useState(false);
+  useEffect(() => setPartsToo(false), [open]);
   const [page, setPage] = useState(() => asked("game"));
   /** How far down the list was when a game was opened. */
   const was = useRef(0);
@@ -104,17 +108,19 @@ export function Games({
     return () => window.removeEventListener("hashchange", changed);
   }, []);
 
-  const found = find(games ?? [], useDeferredValue(search));
-  const cards = libraryCards(found);
-  const of = (f: Filter) => (f === "all" ? cards : found.filter((g) => g.group === f));
+  const cards = libraryCards(games ?? []);
+  const found = find(cards, useDeferredValue(search));
+  const of = (f: Filter) => (f === "all" ? found : found.filter((g) => g.group === f));
+  /** Of a card: with its updates and data. */
+  const allOf = (g: Item) => withParts(g, sizeOf);
   // By name is how they come.
   const shown =
     sort === "name"
       ? of(filter)
       : of(filter).toSorted((a, b) =>
-          sort === "size" ? (sizeOf(b) ?? -1) - (sizeOf(a) ?? -1) : b.modified.localeCompare(a.modified),
+          sort === "size" ? (allOf(b) ?? -1) - (allOf(a) ?? -1) : b.modified.localeCompare(a.modified),
         );
-  const total = (filter === "all" ? found : shown).reduce((sum, g) => sum + (sizeOf(g) ?? Number.NaN), 0);
+  const total = shown.reduce((sum, g) => sum + (allOf(g) ?? Number.NaN), 0);
   const look = (next: boolean) => {
     setGrid(next);
     localStorage.setItem(LOOK, next ? "grid" : "list");
@@ -172,9 +178,8 @@ export function Games({
     />
   );
   const facts = (g: Item) => {
-    const bytes = sizeOf(g);
-    const version = plays(g, games ?? []);
-    return [g.id, version && `v${version}`, bytes !== undefined && size(bytes)].filter(Boolean).join(" · ");
+    const bytes = allOf(g);
+    return [g.id, g.version && `v${g.version}`, bytes !== undefined && size(bytes)].filter(Boolean).join(" · ");
   };
 
   const dialogs = (
@@ -205,17 +210,23 @@ export function Games({
           yes={t("delete")}
           onYes={async () => {
             if (inDrive(open.game, status)) await api.loadDisc(console.id, null);
-            for (const file of open.game.files) await api.remove(console.id, file);
+            for (const file of [...open.game.files, ...(partsToo ? (open.game.parts ?? []).flatMap((p) => p.files) : [])]) await api.remove(console.id, file);
             if (page) go("games");
             load();
           }}
           onClose={() => setOpen(null)}
-        />
+        >
+          {!!open.game.parts?.length && (
+            <div className="mt-3">
+              <Check label={t("games_remove_parts")} checked={partsToo} onChange={setPartsToo} />
+            </div>
+          )}
+        </Confirm>
       )}
     </>
   );
 
-  const shownPage = page && games?.find((g) => g.path === page);
+  const shownPage = page && (cards.find((g) => g.path === page) ?? games?.find((g) => g.path === page));
   if (shownPage) {
     return (
       <>
@@ -224,7 +235,8 @@ export function Games({
           status={status}
           item={shownPage}
           others={games ?? []}
-          bytes={sizeOf(shownPage)}
+          bytes={allOf(shownPage)}
+          sizeOf={sizeOf}
           starter={starter}
           onBack={() => go("games")}
           onOpen={openPage}
@@ -271,7 +283,7 @@ export function Games({
             />
           </label>
           <div className="flex max-w-full gap-2 overflow-x-auto p-0.5">
-            {FILTERS.map(([f, label]) => (
+            {FILTERS.filter(([f]) => f !== "data" || filter === f || cards.some((g) => g.group === "data")).map(([f, label]) => (
               <Chip key={f} on={filter === f} count={of(f).length} onClick={() => setFilter(f)}>
                 {t(label)}
               </Chip>
@@ -349,7 +361,7 @@ export function Games({
               <div className="cover">
                 <div>
                   <button type="button" onClick={() => openPage(g)} aria-label={g.title} className="absolute inset-0 grid place-items-center">
-                    <Picture key={g.picture} cover src={g.picture} disc={g.group === "disc"} />
+                    <Picture key={g.picture} cover src={g.picture} or={g.orPicture} disc={g.group === "disc"} />
                   </button>
                   {tagOf(g) && <span className="cover-tag pointer-events-none absolute start-2 top-2">{tagOf(g)}</span>}
                   {g.group !== "data" && runs(g, status) && (
@@ -390,7 +402,7 @@ export function Games({
             {shown.map((g) => (
               <li key={g.path} className="flex items-center gap-3 px-3 py-2 hover:bg-(--hover)">
                 <button type="button" onClick={() => openPage(g)} className="flex min-w-0 flex-1 items-center gap-3 text-start">
-                  <Picture key={g.picture} src={g.picture} disc={g.group === "disc"} />
+                  <Picture key={g.picture} src={g.picture} or={g.orPicture} disc={g.group === "disc"} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium" title={g.title}>
                       {g.title}

@@ -197,6 +197,11 @@ pub const ROUTES: &[Route] = &[
     route("GET", "/log", Reads, "What happened last, without addresses, names of PS3s, passwords and keys.", "lines: the newest last")
         .asks(&[may("lines", Number(1, 1000), "How many, 200 when left out")]),
     route("POST", "/report", Changes, "Saves a bug report into the Downloads folder, without addresses, passwords and keys. Asks every PS3 on the list.", "path"),
+    route("GET", "/window", Reads, "Whether PS3Upload stays open in the menu bar or the system tray when its window is closed.", "can, available, mac, close, minimize, show, quit"),
+    route("POST", "/window", Changes, "Chooses that. Only a desktop app can do it.", "can, available, mac, close, minimize, show, quit")
+        .takes(&[may("close", Flag, "Closing the window hides it"), may("minimize", Flag, "Making it small hides it, not on a Mac"),
+            may("show", Text, "The word in the icon's menu that brings the window back"), may("quit", Text, "The word that ends PS3Upload")]),
+    route("POST", "/window/show", Changes, "Brings the window back when it may be hidden.", "shown"),
     route("GET", "/update", Reads, "Whether this PS3Upload can update itself, and how far that is.", "can, running, done, total, error"),
     route("GET", "/update/newest", Reads, "The newest PS3Upload on SourceForge, for when GitHub cannot be reached.", "version"),
     route("POST", "/update", Loses, "Installs the newest PS3Upload. The app starts again after it.", "can, running, done, total, error"),

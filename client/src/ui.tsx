@@ -121,12 +121,15 @@ export function Dialog({
 export function Confirm({
   title,
   body,
+  children,
   yes,
   onYes,
   onClose,
 }: {
   title: string;
   body: string;
+  /** More to choose. */
+  children?: ReactNode;
   yes: string;
   onYes: () => Promise<unknown>;
   onClose: () => void;
@@ -153,6 +156,7 @@ export function Confirm({
       }
     >
       <p className="text-(--muted)">{body}</p>
+      {children}
       <ActionError text={action.error} />
     </Dialog>
   );

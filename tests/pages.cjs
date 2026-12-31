@@ -154,7 +154,9 @@ const TESTS = {
     await page.getByRole("button", { name: "My Disc", exact: true }).waitFor();
     const update = page.getByRole("button", { name: /^My Update/ });
     is("All shows the playable disc without a second card for its update", await update.count(), 0);
-    await page.getByRole("button", { name: /^Updates and data/ }).click();
+    is("and no list of its own", await page.getByRole("button", { name: /^Updates and data/ }).count(), 0);
+    is("with the version that plays", await see(page.getByText(/^BLES00001 · v/)), true);
+    await page.getByRole("button", { name: "My Disc", exact: true }).click();
     await update.first().click();
     await button("Start").click();
     await wait(300);

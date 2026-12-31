@@ -78,7 +78,7 @@ export function Palette(p: {
   ];
   const wanted = words.trim().toLowerCase();
   const games: Item[] = wanted
-    ? libraryCards(find(knownItems(p.console?.id), wanted))
+    ? find(libraryCards(knownItems(p.console?.id)), wanted)
         .slice(0, 6)
         .map((g) => ({
           key: g.path,

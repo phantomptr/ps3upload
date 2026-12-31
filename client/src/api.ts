@@ -403,7 +403,23 @@ export interface Plugins {
   used: { name: string; path: string }[];
 }
 
+/** Staying open in the menu bar or the system tray (engine: window.rs). */
+export interface WindowChoice {
+  close: boolean;
+  minimize: boolean;
+  /** The words in the icon's menu. */
+  show: string;
+  quit: string;
+}
+export interface WindowView extends WindowChoice {
+  can: boolean;
+  available: boolean;
+  mac: boolean;
+}
+
 export const api = {
+  window: () => call<WindowView>("GET", "/window"),
+  windowChoose: (choice: WindowChoice) => call<WindowView>("POST", "/window", choice),
   update: () => call<Update>("GET", "/update"),
   /** What SourceForge has, signed by us. */
   updateNewest: () => call<{ version: string }>("GET", "/update/newest"),

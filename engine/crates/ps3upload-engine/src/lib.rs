@@ -30,6 +30,7 @@ pub mod unpack;
 pub mod update;
 pub mod updates;
 pub mod walk;
+pub mod window;
 
 /// Taken by siblings: 19113-19114 PS5Upload, 19310-19319 PS4Upload, 19410 NS2Upload.
 pub const PORT: u16 = 19510;
@@ -80,6 +81,12 @@ pub async fn start_or_join() -> std::io::Result<u16> {
     Ok(port)
 }
 
+/// For a desktop app that was started a second time: whether the first one, which may be hidden in the menu bar or the system
+/// tray, came to the front for it.
+pub async fn show_the_other() -> bool {
+    says_at(PORT, "POST /api/window/show", "\"shown\":true").await
+}
+
 /// For the phone app: an engine of its own, which only answers to the page opened at this address. One that
 /// is there already is never used: any app could have put it there.
 pub async fn start_private() -> std::io::Result<String> {
@@ -104,14 +111,20 @@ pub async fn start_private() -> std::io::Result<String> {
 
 /// Whether PS3Upload answers there.
 pub async fn is_ours(port: u16) -> bool {
+    says_at(port, "GET /api/version", "\"app\":\"PS3Upload\"").await
+}
+
+async fn says_at(port: u16, line: &str, what: &str) -> bool {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let ask = async {
         let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port)).await?;
-        let request = "GET /api/version HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
+        let request = format!(
+            "{line} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        );
         stream.write_all(request.as_bytes()).await?;
         let mut answer = String::new();
         stream.take(4096).read_to_string(&mut answer).await?;
-        std::io::Result::Ok(answer.contains("\"app\":\"PS3Upload\""))
+        std::io::Result::Ok(answer.contains(what))
     };
     matches!(tokio::time::timeout(std::time::Duration::from_secs(3), ask).await, Ok(Ok(true)))
 }

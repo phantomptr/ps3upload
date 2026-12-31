@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { api, type Console, type Fetching, type GameDetails, type GameUpdate, type Save, type Status } from "../api";
 import { FolderDialog } from "../FolderDialog";
 import { size, stamp } from "../format";
-import { type Item, plays, sameGame, SYSTEMS } from "../library";
+import { type Item, sameGame, SYSTEMS } from "../library";
 import type { Starter } from "../starter";
 import { t } from "../strings";
 import { ActionError, Button, Card, IconButton, Metric, Notice, useAction } from "../ui";
@@ -22,6 +22,7 @@ export function GamePage({
   item,
   others,
   bytes,
+  sizeOf,
   starter,
   onBack,
   onOpen,
@@ -37,6 +38,7 @@ export function GamePage({
   item: Item;
   others: Item[];
   bytes: number | undefined;
+  sizeOf: (item: Item) => number | undefined;
   starter: Starter;
   onBack: () => void;
   onOpen: (item: Item) => void;
@@ -73,7 +75,7 @@ export function GamePage({
 
   const mine = saves?.filter((s) => sameGame(item.id, s.name));
   const family = others.filter((o) => o.path !== item.path && sameGame(item.id, o.id));
-  const version = plays(item, others);
+  const { version } = item;
   const running = runs(item, status);
   const lies = inDrive(item, status);
   const film = item.system === "dvd" || item.system === "bd";
@@ -102,7 +104,7 @@ export function GamePage({
         <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/40 to-black/10" />
         <div className="relative z-10 flex flex-col gap-5 p-5 pt-16 sm:flex-row sm:items-end sm:p-7 sm:pt-28">
           <div className="grid aspect-[320/176] w-44 shrink-0 place-items-center overflow-hidden rounded-2xl bg-white/10 shadow-2xl ring-1 ring-white/20 sm:w-60">
-            <Picture key={item.picture} cover src={item.picture} disc={disc} />
+            <Picture key={item.picture} cover src={item.picture} or={item.orPicture} disc={disc} />
           </div>
           <div className="min-w-0 flex-1">
             <h1 className="text-2xl leading-tight font-bold tracking-[-0.02em] [overflow-wrap:anywhere] sm:text-3xl">{item.title}</h1>
@@ -181,7 +183,7 @@ export function GamePage({
                       <span className="min-w-0 flex-1">
                         <span className="block truncate font-medium">{o.title}</span>
                         <span className="block truncate text-xs text-(--muted)">
-                          {[o.system ? SYSTEMS[o.system] : t("games_data"), o.version && t("about_version", { version: o.version })].filter(Boolean).join(" · ")}
+                          {[o.system ? SYSTEMS[o.system] : t("games_data"), o.version && t("about_version", { version: o.version }), sizeOf(o) !== undefined && size(sizeOf(o)!)].filter(Boolean).join(" · ")}
                         </span>
                       </span>
                     </button>

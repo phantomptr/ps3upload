@@ -11,12 +11,16 @@ export interface Item {
   version: string | null;
   group: Group;
   picture: string;
+  /** When there is no such picture. */
+  orPicture?: string;
   modified: string;
   /** Of a disc image; a game's folder has to be added up first (useSizes). */
   size?: number;
   system?: System;
   /** Nobody can start it. */
   encrypted?: boolean;
+  /** Of a card: the installed updates and data that belong to the game. */
+  parts?: Item[];
   /** What is deleted with it. */
   files: string[];
 }
@@ -123,22 +127,27 @@ export function useItems(console: string) {
   return { items, problem, reading, load };
 }
 
-/** Keep the playable entry in All and search. Data stays separate for file actions and storage totals. */
+/** One card per game: its installed updates and data belong to it, and are its `parts`. The card has the version that plays,
+ *  and the picture of that, as in the PS3's own menu. Data without its game stays a card. */
 export function libraryCards(items: Item[]): Item[] {
-  const playable = new Set(
-    items
-      .filter((g) => g.group === "game" || (g.group === "disc" && g.system === "ps3" && !g.encrypted))
-      .map((g) => g.id?.toUpperCase()),
-  );
-  return items.filter((g) => g.group !== "data" || !g.id || !playable.has(g.id.toUpperCase()));
+  const playable = items.filter((g) => g.group === "game" || (g.group === "disc" && g.system === "ps3" && !g.encrypted));
+  return items.flatMap((g) => {
+    if (g.group === "data") return playable.some((p) => sameGame(p.id, g.id)) ? [] : [g];
+    if (!playable.includes(g)) return [g];
+    const parts = items.filter((o) => o.group === "data" && sameGame(g.id, o.id));
+    if (!parts.length) return [g];
+    const newest = parts.reduce((best, o) => (later(o.version, best.version) ? o : best), g);
+    return [{ ...g, version: newest.version, picture: newest.picture, ...(newest !== g && { orPicture: g.picture }), parts }];
+  });
 }
+const later = (a: string | null, b: string | null) => !!a && (!b || a.localeCompare(b, undefined, { numeric: true }) > 0);
 
-/** The version that plays: a game or its disc starts with the update that is installed for it. */
-export function plays(item: Item, all: Item[]): string | null {
-  if (item.group !== "disc" && item.group !== "game") return item.version;
-  const versions = [item, ...all.filter((o) => o.group === "data" && sameGame(item.id, o.id))].flatMap((o) => o.version ?? []);
-  return versions.toSorted((a, b) => b.localeCompare(a, undefined, { numeric: true }))[0] ?? null;
-}
+/** With what belongs to it. `undefined`: not all of it is known yet. */
+export const withParts = (item: Item, sizeOf: (item: Item) => number | undefined) =>
+  [item, ...(item.parts ?? [])].reduce<number | undefined>((sum, i) => {
+    const one = sizeOf(i);
+    return sum === undefined || one === undefined ? undefined : sum + one;
+  }, 0);
 
 /** The ones that have all the words, in the title or the ID. */
 export function find<T extends { title: string; id: string | null }>(items: T[], words: string): T[] {

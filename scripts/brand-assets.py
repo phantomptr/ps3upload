@@ -53,6 +53,15 @@ def icon(ink, paper):
 """
 
 
+def menu_bar():
+    """The Mac's menu bar: black and see-through, macOS gives it its color."""
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="28 28 200 200" width="200" height="200">
+  <mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="256" height="256">{mark("#fff", "#000")}</mask>
+  <rect width="256" height="256" mask="url(#m)"/>
+</svg>
+"""
+
+
 def name(height):
     """PS3UPLOAD as a path with capitals this high, from (0, 0); and its width."""
     font = TTFont(ROOT / "branding/fonts/TitanOne-Regular.ttf")
@@ -188,12 +197,13 @@ def main():
     png(icon(BLACK, WHITE), ROOT / "site/assets/favicon.png", 64)
     # Square and without see-through corners: the phone rounds them itself.
     png(icon(BLACK, WHITE).replace(' rx="58"', ""), ROOT / "site/assets/apple-touch-icon.png", 180)
+    png(menu_bar(), ROOT / "client/src-tauri/icons/menu-bar.png", 44)
     with tempfile.TemporaryDirectory() as t:
         png(icon(BLACK, WHITE), f"{t}/icon.png", 1024)
         subprocess.run(["npx", "tauri", "icon", f"{t}/icon.png", "-o", f"{t}/out"], cwd=ROOT / "client", check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         icons = ROOT / "client/src-tauri/icons"
         for old in icons.iterdir():
-            if old.is_file():
+            if old.is_file() and old.name != "menu-bar.png":
                 old.write_bytes((pathlib.Path(t) / "out" / old.name).read_bytes())
         for phone in ("android", "ios"):
             shutil.rmtree(icons / phone, ignore_errors=True)

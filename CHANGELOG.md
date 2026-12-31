@@ -24,8 +24,8 @@ and updating the app from inside itself on Windows and Linux. Please report what
   be chosen along with it. A game whose program only starts from a disc needs a package that replaces the program.
 - Remote Play is smoother: short stops of the PS3's Wi-Fi are hidden, and a tap on a button is answered at once. A network
   cable to the PS3 should make it better still.
-- A game and its installed updates are one card in Games, with the version that plays. The updates are on the game's page and
-  under Updates and data.
+- A game and its installed updates are one card in Games, with the picture and version that play and the size of all of it.
+  The updates are on the game's page, and you choose whether they are deleted with the game.
 - Start and close games on the PS3 from the app. Home shows what is running.
 - Make a disc image of a disc game's folder, for games that only start from a disc.
 - Send disc images of PS3, PS2 and PS1 games. PS3Upload finds out what each one is, puts it into the right folder, shows its
@@ -38,6 +38,8 @@ and updating the app from inside itself on Windows and Linux. Please report what
 - While a game starts in Remote Play, PS3Upload says so, and that the picture comes back, in place of "The connection broke".
 - Run your own plugins (`.sprx`) on the PS3: choose or drop a file, see which one was started last, stop it, and run those
   you used before again. Plugins is under Diagnostics.
+- Keep PS3Upload running in the menu bar (Mac) or the system tray (Windows, Linux) when its window is closed: turn it on in
+  Settings. Transfers go on. Tried on a Mac, not on Windows or Linux.
 - Remote Play plays the sound of games that were not made for it, and their smaller picture.
 - Health says whether the PS3 is too warm, too full, has a wrong clock or an empty battery, with a button for what helps.
 - Look at the photos and videos on the PS3, and copy them to your computer.
