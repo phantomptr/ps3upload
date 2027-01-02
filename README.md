@@ -50,6 +50,9 @@
 > a game from a USB drive, the phone apps
 > with a real PS3 (they ran in simulators), and updating the app from inside itself on Windows and Linux. Please report what
 > does not work there. Copy your saves somewhere safe first.
+>
+> **Known problem:** on that PS3, closing LittleBigPlanet 3 from the app was followed by a restart of the PS3, three times. The cause is not
+> known yet. Save in the game before you close it from the app.
 
 ## What it does
 

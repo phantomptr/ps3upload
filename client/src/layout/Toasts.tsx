@@ -1,5 +1,6 @@
 import { Bell, CircleAlert, CircleCheck, Info, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { href } from "../nav";
 import { clearNotices, dismiss, type Note, readAll, useNotices, useToasts } from "../notices";
 import { t } from "../strings";
@@ -18,12 +19,20 @@ function Mark({ tone }: { tone: Note["tone"] }) {
 /** The newest few, at the bottom right; on a phone at the top. */
 export function Toasts() {
   const shown = useToasts();
-  return (
+  // Of a page in full screen only what is inside of that element is seen.
+  const [full, setFull] = useState<Element | null>(null);
+  useEffect(() => {
+    const changed = () => setFull(document.fullscreenElement);
+    changed();
+    document.addEventListener("fullscreenchange", changed);
+    return () => document.removeEventListener("fullscreenchange", changed);
+  }, []);
+  const all = (
     <div
       role="region"
       aria-label={t("notices")}
       aria-live="polite"
-      className="pointer-events-none fixed z-40 flex flex-col gap-2 max-md:inset-x-3 max-md:top-[calc(env(safe-area-inset-top)+3.25rem)] md:end-5 md:bottom-12 md:w-96"
+      className="pointer-events-none fixed z-60 flex flex-col gap-2 max-md:inset-x-3 max-md:top-[calc(env(safe-area-inset-top)+3.25rem)] md:end-5 md:bottom-12 md:w-96"
     >
       {shown.map((n) => (
         <div
@@ -45,6 +54,7 @@ export function Toasts() {
       ))}
     </div>
   );
+  return full && full !== document.documentElement ? createPortal(all, full) : all;
 }
 
 function Words({ note, onOpen, when }: { note: Note; onOpen: () => void; when?: string }) {

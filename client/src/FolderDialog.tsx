@@ -23,10 +23,11 @@ export function FolderDialog({
     <Dialog
       wide
       title={title}
+      busy={busy}
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose}>{t("cancel")}</Button>
+          <Button disabled={busy} onClick={onClose}>{t("cancel")}</Button>
           <Button
             look="primary"
             busy={busy}

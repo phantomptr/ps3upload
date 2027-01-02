@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Disc, type DiscInfo, errorText, type Game, type Status, type System } from "./api";
 
 export type Group = "game" | "disc" | "app" | "data";
@@ -89,6 +89,9 @@ export function useItems(console: string) {
   const [problem, setProblem] = useState<string | null>(null);
   const [reading, setReading] = useState(true);
   const [round, setRound] = useState(0);
+  /** How often it answered again after it did not: pictures that failed meanwhile are asked for anew. */
+  const [back, setBack] = useState(0);
+  const failed = useRef(false);
   const load = useCallback(() => setRound((n) => n + 1), []);
   useEffect(() => {
     let on = true;
@@ -101,6 +104,8 @@ export function useItems(console: string) {
         if (!on) return;
         setItems(knownItems(console));
         setProblem(null);
+        if (failed.current) setBack((n) => n + 1);
+        failed.current = false;
         const discs = await api.discs(console);
         known.set(console, { games, discs });
         if (!on) return;
@@ -116,6 +121,7 @@ export function useItems(console: string) {
         }
       } catch (e) {
         if (on) setProblem(errorText(e));
+        failed.current = true;
       } finally {
         if (on) setReading(false);
       }
@@ -124,7 +130,7 @@ export function useItems(console: string) {
       on = false;
     };
   }, [console, round]);
-  return { items, problem, reading, load };
+  return { items, problem, reading, load, back };
 }
 
 /** One card per game: its installed updates and data belong to it, and are its `parts`. The card has the version that plays,

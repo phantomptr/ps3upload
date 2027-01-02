@@ -11,11 +11,12 @@ import {
   Send,
   X,
 } from "lucide-react";
+import { useState } from "react";
 import { api, type Console, type Transfer } from "../api";
 import { baseName, duration, place, size } from "../format";
 import { PaceBar } from "../Pace";
 import { t } from "../strings";
-import { ActionError, Button, Empty, IconButton, Page, Spinner, useAction } from "../ui";
+import { ActionError, Button, Confirm, Empty, IconButton, Page, Spinner, useAction } from "../ui";
 import { go } from "../nav";
 
 const isOver = (j: Transfer) => ["done", "failed", "cancelled"].includes(j.status);
@@ -134,6 +135,7 @@ function Item({
   onChange: () => Promise<void>;
 }) {
   const { busy, error, run } = useAction();
+  const [asks, setAsks] = useState(false);
   const act = (what: () => Promise<unknown>) =>
     run(async () => {
       await what();
@@ -215,7 +217,7 @@ function Item({
         <IconButton
           label={`${isOver(job) ? t("clear") : t("cancel_transfer")}: ${name}`}
           disabled={busy}
-          onClick={() => act(() => (isOver(job) ? forget(job) : api.act(job.id, "cancel")))}
+          onClick={() => (!isOver(job) && job.bytes_done > 0 ? setAsks(true) : act(() => (isOver(job) ? forget(job) : api.act(job.id, "cancel"))))}
         >
           <X size={17} />
         </IconButton>
@@ -243,6 +245,18 @@ function Item({
         </p>
       )}
       <ActionError text={error} />
+      {asks && (
+        <Confirm
+          title={t("cancel_ask")}
+          body={t("cancel_body", { name })}
+          yes={t("cancel_yes")}
+          onYes={async () => {
+            // It may have come to its end meanwhile.
+            await api.act(job.id, "cancel").finally(onChange);
+          }}
+          onClose={() => setAsks(false)}
+        />
+      )}
     </li>
   );
 }

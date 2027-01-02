@@ -103,10 +103,11 @@ export function DiscDialog({
     <Dialog
       wide
       title={t("send_disc")}
+      busy={busy}
       onClose={onClose}
       footer={
         <>
-          <Button onClick={rows && !start ? () => (setRows(null), setTaken([])) : onClose}>{t(rows && !start ? "back" : "cancel")}</Button>
+          <Button disabled={busy} onClick={rows && !start ? () => (setRows(null), setTaken([])) : onClose}>{t(rows && !start ? "back" : "cancel")}</Button>
           {rows ? (
             <Button look="primary" busy={busy} disabled={!!large || full} onClick={send}>
               {taken.length > 0 ? t("replace") : t("send_count", { count: rows.length })}

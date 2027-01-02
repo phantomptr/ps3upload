@@ -10,8 +10,8 @@
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
-use std::sync::mpsc;
-use std::time::Duration;
+use std::sync::{mpsc, Mutex};
+use std::time::{Duration, Instant};
 
 use ps3upload_engine::window::{self, Choice};
 use tauri::menu::{Menu, MenuItem};
@@ -22,6 +22,8 @@ const ICON: &str = "ps3upload";
 
 static CLOSE: AtomicBool = AtomicBool::new(false);
 static MINIMIZE: AtomicBool = AtomicBool::new(false);
+/// When the window was told to close while transfers ran.
+static ASKED: Mutex<Option<Instant>> = Mutex::new(None);
 
 /// Once the window is there.
 pub fn set_up(app: &AppHandle) {
@@ -72,7 +74,10 @@ fn apply(app: &AppHandle, choice: &Choice) -> bool {
     let _ = app.remove_tray_by_id(ICON);
     // Some Linux desktops have the library and fail all the same.
     let up = choice.is_on()
-        && matches!(catch_unwind(AssertUnwindSafe(|| build(app, choice))), Ok(Ok(())));
+        && matches!(
+            catch_unwind(AssertUnwindSafe(|| build(app, choice))),
+            Ok(Ok(()))
+        );
     let was = CLOSE.swap(up && choice.close, SeqCst) | MINIMIZE.swap(up && choice.minimize, SeqCst);
     if was && !up {
         // Nothing to come back from.
@@ -166,6 +171,15 @@ pub fn on_event(page: &WebviewWindow, event: &WindowEvent) {
             api.prevent_close();
             hide(page);
         }
+        // An evening of sending must not end with one click. The second one counts, also when the page does not answer.
+        WindowEvent::CloseRequested { api, .. } if window::is_sending() => {
+            let mut asked = ASKED.lock().unwrap();
+            if asked.is_none_or(|at| at.elapsed() > Duration::from_secs(15)) {
+                *asked = Some(Instant::now());
+                api.prevent_close();
+                let _ = page.eval("window.ps3uploadClosing?.()");
+            }
+        }
         // How Windows and Linux tell that a window was made small.
         WindowEvent::Resized(_)
             if !cfg!(target_os = "macos")
@@ -185,9 +199,10 @@ fn when_hidden(app: &AppHandle) {
     use objc2::{msg_send, rc::Retained};
     use std::ptr::NonNull;
 
-    let (Some(centers), Some(strings)) =
-        (AnyClass::get(c"NSNotificationCenter"), AnyClass::get(c"NSString"))
-    else {
+    let (Some(centers), Some(strings)) = (
+        AnyClass::get(c"NSNotificationCenter"),
+        AnyClass::get(c"NSString"),
+    ) else {
         return;
     };
     let app = app.clone();
@@ -204,7 +219,9 @@ fn when_hidden(app: &AppHandle) {
         let center: Option<Retained<AnyObject>> = msg_send![centers, defaultCenter];
         let name: Option<Retained<AnyObject>> =
             msg_send![strings, stringWithUTF8String: c"NSApplicationDidHideNotification".as_ptr()];
-        let (Some(center), Some(name)) = (center, name) else { return };
+        let (Some(center), Some(name)) = (center, name) else {
+            return;
+        };
         let none: *const AnyObject = std::ptr::null();
         let _: Option<Retained<AnyObject>> = msg_send![
             &*center,

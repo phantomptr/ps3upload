@@ -93,13 +93,16 @@ export function App() {
     if (!gone) void loadConsoles();
   }, [gone, loadConsoles]);
   useEffect(() => {
+    let every: number | undefined;
     void api
       .version()
       .then((v) => {
         setVersion(v.version);
-        return dailyCheck(v.version);
-      })
-      .then(setNewer, () => undefined);
+        const look = () => void dailyCheck(v.version).then(setNewer, () => undefined);
+        look();
+        every = window.setInterval(look, 60 * 60 * 1000); // one that stays open for weeks, too
+      }, () => undefined);
+    return () => window.clearInterval(every);
   }, []);
 
   const console = consoles?.find((c) => c.id === chosen) ?? consoles?.[0];

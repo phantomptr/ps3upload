@@ -82,7 +82,9 @@ export function Games({
   onSent: () => void;
   openFolder: (path: string) => void;
 }) {
-  const { items: games, problem, reading, load } = useItems(console.id);
+  const { items: games, problem, reading, load, back } = useItems(console.id);
+  /** Deleted by a try that did not get to its end. */
+  const gone = useRef(new Set<string>());
   const [search, setSearch] = useState(() => asked("q") ?? "");
   const [filter, setFilter] = useState<Filter>("all");
   const [grid, setGrid] = useState(() => localStorage.getItem(LOOK) !== "list");
@@ -212,12 +214,20 @@ export function Games({
           body={t(open.game.group === "disc" ? "disc_remove_body" : "games_remove_body")}
           yes={t("delete")}
           onYes={async () => {
-            if (inDrive(open.game, status)) await api.loadDisc(console.id, null);
-            for (const file of [...open.game.files, ...(partsToo ? (open.game.parts ?? []).flatMap((p) => p.files) : [])]) await api.remove(console.id, file);
+            try {
+              if (inDrive(open.game, status) && gone.current.size === 0) await api.loadDisc(console.id, null);
+              for (const file of [...open.game.files, ...(partsToo ? (open.game.parts ?? []).flatMap((p) => p.files) : [])]) {
+                // A second try, after one in the middle: the first ones are not there any more.
+                if (gone.current.has(file)) continue;
+                await api.remove(console.id, file);
+                gone.current.add(file);
+              }
+            } finally {
+              load();
+            }
             if (page) go("games");
-            load();
           }}
-          onClose={() => setOpen(null)}
+          onClose={() => (gone.current.clear(), setOpen(null))}
         >
           {!!open.game.parts?.length && (
             <div className="mt-3">
@@ -380,7 +390,7 @@ export function Games({
               <div className="cover">
                 <div>
                   <button type="button" onClick={() => openPage(g)} aria-label={g.title} className="absolute inset-0 grid place-items-center">
-                    <Picture key={g.picture} cover src={g.picture} or={g.orPicture} disc={g.group === "disc"} />
+                    <Picture key={`${back} ${g.picture}`} cover src={g.picture} or={g.orPicture} disc={g.group === "disc"} />
                   </button>
                   {tagOf(g) && <span className="cover-tag pointer-events-none absolute start-2 top-2">{tagOf(g)}</span>}
                   {newer.has(g.id) && !runs(g, status) && (
@@ -427,7 +437,7 @@ export function Games({
             {shown.map((g) => (
               <li key={g.path} className="flex items-center gap-3 px-3 py-2 hover:bg-(--hover)">
                 <button type="button" onClick={() => openPage(g)} className="flex min-w-0 flex-1 items-center gap-3 text-start">
-                  <Picture key={g.picture} src={g.picture} or={g.orPicture} disc={g.group === "disc"} />
+                  <Picture key={`${back} ${g.picture}`} src={g.picture} or={g.orPicture} disc={g.group === "disc"} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium" title={g.title}>
                       {g.title}

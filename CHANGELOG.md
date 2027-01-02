@@ -6,20 +6,32 @@ What's new in PS3Upload, written for humans.
 
 ## Unreleased
 
+The first version. So far it was tried on one real PS3, a Slim with custom firmware: opening it, updating it over the network,
+sending files and copying them back, copying and moving on the PS3 and to and from a USB drive in it, installing a package, the games list, temperatures, the
+fan target, starting with the PS3, seeing and controlling the menu, Remote Play in the menu and in one game (up to its first
+screen), starting that game from the app and closing it, its disc image and its updates, Smart cooling for two days; with made-up ones also backing up a save and putting it back, and a disc image over
+4 GB on a USB drive, in parts.
+
+**Please try these and tell us how it went.** We could not try them ourselves. **Bug Report** in the app puts together what helps, or write to us on GitHub or Discord:
+
+- a PS3 with PS3HEN
+- closing a game from the app: does the PS3 come back to its menu, and how long does it take?
+- playing a game for longer in Remote Play, and which games show a picture there
+- backing up the save of a real game and putting it back (keep a copy of your own)
+- copying a disc game's folder, and a game from a USB drive
+- the phone apps with a real PS3 (they ran in simulators)
+- updating the app from inside itself on Windows and Linux
+
+**Known problem:** on our PS3, closing LittleBigPlanet 3 from the app was followed by a restart of the PS3, three times. We do not know the
+cause yet. This version leaves the PS3 alone for some seconds after a game, which may help; that was not tried with a game. Save in the game
+before you close it from the app. That game also had sound but no picture in Remote Play.
+
 - Remote Play shows when it is waiting for a new picture. If only sound comes through repeatedly, it suggests the TV or a capture device.
 - On Minecraft BLES01976, the English “PlayStation™Network: Disabled” notice can be dismissed automatically during Remote Play at 720×480. Sign-in and terms are left to the player.
 - A page thanks everyone who gave something: a star for each, and their names.
 - For multiple disc copies, the running badge follows the mounted image and shared updates count once in the storage total.
-
-The first version. So far it was tried on one real PS3 with custom firmware: opening it, updating it over the network,
-sending files and copying them back, copying and moving on the PS3 and to and from a USB drive in it, installing a package, the games list, temperatures, the
-fan target, starting with the PS3, seeing and controlling the menu, Remote Play in the menu and in one game (up to its first
-screen), starting that game from the app and closing it, its disc image and its updates, Smart cooling for two days; with made-up ones also backing up a save and putting it back, and a disc image over
-4 GB on a USB drive, in parts. **Not tried yet: PS3HEN, playing a
-game for longer in Remote Play, a real game's save, copying a disc game's folder, a game from a USB drive,
-the phone apps with a real PS3 (they ran in simulators),
-and updating the app from inside itself on Windows and Linux. Please report what does not work there.**
-
+- Closing PS3Upload while transfers run asks for a second click, and so does stopping a transfer that has begun.
+- A game that runs on the PS3 cannot be moved, renamed or replaced by accident.
 - Send files and folders to a jailbroken PS3 over the network, pause them and go on later, and copy files back.
 - Before you send something PS3Upload says how much it is and about how long it takes, once it knows how fast your PS3 is.
   Activity says how long everything that waits still needs.

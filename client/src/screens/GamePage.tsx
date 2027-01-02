@@ -1,6 +1,6 @@
 import { ArrowLeft, CircleArrowUp, CopyPlus, Disc3, Download, FolderTree, LockKeyhole, MonitorPlay, Play, Square, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api, type Console, type Fetching, type GameDetails, type GameUpdate, type Played, type Save, type Status } from "../api";
+import { api, type Console, errorText, type Fetching, type GameDetails, type GameUpdate, type Played, type Save, type Status } from "../api";
 import { DoctorCard } from "../DoctorCard";
 import { FolderDialog } from "../FolderDialog";
 import { duration, size, stamp } from "../format";
@@ -50,6 +50,9 @@ export function GamePage({
 }) {
   const [details, setDetails] = useState<GameDetails | null>(null);
   const [saves, setSaves] = useState<Save[] | null>(null);
+  /** Why the saves could not be read. */
+  const [problem, setProblem] = useState<string | null>(null);
+  const [round, setRound] = useState(0);
   const [backUp, setBackUp] = useState<Save | null>(null);
   const [moving, setMoving] = useState(false);
   const [played, setPlayed] = useState<Played[]>([]);
@@ -61,19 +64,24 @@ export function GamePage({
     let on = true;
     setDetails(null);
     setSaves(null);
+    setProblem(null);
     setNoBackground(false);
     void (async () => {
       if (!disc) {
         const next = await api.game(console.id, item.path).catch(() => null);
         if (on) setDetails(next);
       }
-      const all = await api.saves(console.id).catch(() => null);
-      if (on && all) setSaves(all.saves);
+      try {
+        const all = await api.saves(console.id);
+        if (on) setSaves(all.saves);
+      } catch (e) {
+        if (on) setProblem(errorText(e));
+      }
     })();
     return () => {
       on = false;
     };
-  }, [console.id, item.path, disc]);
+  }, [console.id, item.path, disc, round]);
 
   const mine = saves?.filter((s) => sameGame(item.id, s.name));
   const family = others.filter((o) => o.path !== item.path && sameGame(item.id, o.id));
@@ -170,6 +178,8 @@ export function GamePage({
                   </li>
                 ))}
               </ul>
+            ) : problem ? (
+              <Notice action={<Button onClick={() => setRound(round + 1)}>{t("retry")}</Button>}>{problem}</Notice>
             ) : (
               <p className="text-(--muted)">{t(saves ? "game_saves_none" : "games_reading")}</p>
             )}

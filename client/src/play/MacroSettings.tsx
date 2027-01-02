@@ -25,6 +25,7 @@ export function MacroSettings() {
     if (!next) return;
     setControls({ macros: [...macros.filter((m) => m.code !== next.code && m !== was), next] });
     setNext(null);
+    setWas(null);
   };
   return (
     <>
@@ -70,11 +71,11 @@ export function MacroSettings() {
             <Press disabled={!next.code || !next.steps.length} onClick={keep}>
               {t("macro_keep")}
             </Press>
-            <Press onClick={() => setNext(null)}>{t("cancel")}</Press>
+            <Press onClick={() => (setNext(null), setWas(null))}>{t("cancel")}</Press>
           </div>
         </div>
       ) : (
-        <Press disabled={macros.length >= MACRO.all} onClick={() => setNext({ code: "", steps: [], ms: MACRO.usual })}>
+        <Press disabled={macros.length >= MACRO.all} onClick={() => (setWas(null), setNext({ code: "", steps: [], ms: MACRO.usual }))}>
           {t("macro_new")}
         </Press>
       )}

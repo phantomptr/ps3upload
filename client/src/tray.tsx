@@ -1,6 +1,7 @@
 import { PanelTop } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, type WindowView } from "./api";
+import { notify } from "./notices";
 import { stop } from "./play/session";
 import { t } from "./strings";
 import { ActionError, Card, Check, useAction } from "./ui";
@@ -9,6 +10,8 @@ declare global {
   interface Window {
     /** The desktop app hid the window (client/src-tauri/src/tray.rs). */
     ps3uploadHidden?: () => void;
+    /** It was told to close while transfers run, and does so when told again. */
+    ps3uploadClosing?: () => void;
   }
 }
 
@@ -18,6 +21,7 @@ const words = () => ({ show: t("tray_show"), quit: t("tray_quit") });
 export function useTray() {
   useEffect(() => {
     window.ps3uploadHidden = () => stop();
+    window.ps3uploadClosing = () => notify({ tone: "info", title: t("closing_title"), body: t("closing_body"), to: "activity" });
     void api.window().then(
       (now) => {
         const { show, quit } = words();
@@ -29,6 +33,7 @@ export function useTray() {
     );
     return () => {
       delete window.ps3uploadHidden;
+      delete window.ps3uploadClosing;
     };
   }, []);
 }

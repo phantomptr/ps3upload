@@ -60,7 +60,7 @@ export function Saves({ console, onSent }: { console: Console; onSent: () => voi
       }
     >
       <div className="mb-4 flex flex-col gap-3 empty:hidden">
-        {problem && <Notice>{problem}</Notice>}
+        {problem && <Notice action={<Button onClick={() => void load()}>{t("retry")}</Button>}>{problem}</Notice>}
       </div>
       <Auto console={console.id} onChanged={look} />
       {!found && !problem && (

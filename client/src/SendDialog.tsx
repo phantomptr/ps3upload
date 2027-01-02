@@ -70,12 +70,13 @@ export function SendDialog({
     <Dialog
       wide
       title={packages ? t("choose_package") : t("choose_send")}
+      busy={busy}
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose}>{t("cancel")}</Button>
+          <Button disabled={busy} onClick={onClose}>{t("cancel")}</Button>
           {archive && (
-            <Button look={packages ? "primary" : "plain"} onClick={() => onArchive!(archive)}>
+            <Button look={packages ? "primary" : "plain"} disabled={busy} onClick={() => onArchive!(archive)}>
               {t("unpack")}
             </Button>
           )}

@@ -35,14 +35,14 @@ export async function newerVersion(ours: string): Promise<string | null> {
   return typeof tag === "string" && isNewer(tag, ours) ? tag.replace(/^v/, "") : null;
 }
 
-/** The same by itself, at most once a day, and silent when it does not work. */
+/** The same by itself, once a day, and silent when it does not work. */
 export async function dailyCheck(ours: string): Promise<string | null> {
-  if (Date.now() - Number(localStorage.getItem(ASKED) ?? 0) < DAY) {
-    const known = localStorage.getItem(FOUND);
-    return known && isNewer(known, ours) ? known : null;
-  }
+  const before = localStorage.getItem(FOUND);
+  const known = before && isNewer(before, ours) ? before : null;
+  if (Date.now() - Number(localStorage.getItem(ASKED) ?? 0) < DAY) return known;
+  const found = await newerVersion(ours).catch(() => undefined);
+  if (found === undefined) return known; // no internet just now: asked again at the next look
   localStorage.setItem(ASKED, String(Date.now()));
-  const found = await newerVersion(ours).catch(() => null);
   if (found) localStorage.setItem(FOUND, found);
   else localStorage.removeItem(FOUND);
   return found;

@@ -1,6 +1,7 @@
 import { Cable, Plus } from "lucide-react";
 import { useState } from "react";
 import { api, type Console } from "../api";
+import { playing, stop } from "../play/session";
 import type { Live } from "../status";
 import { t } from "../strings";
 import { Badge, Button, Card, Confirm, Page } from "../ui";
@@ -82,6 +83,7 @@ export function Connection({
           yes={t("remove_ps3")}
           onYes={async () => {
             await api.removeConsole(console.id);
+            if (playing()?.console.id === console.id) stop();
             onConsoles();
           }}
           onClose={() => setRemoving(false)}

@@ -130,7 +130,11 @@ pub fn run() {
         .run(|_app, _event| {
             // Its icon in the Dock or Applications, while the window is hidden.
             #[cfg(target_os = "macos")]
-            if let tauri::RunEvent::Reopen { has_visible_windows: false, .. } = _event {
+            if let tauri::RunEvent::Reopen {
+                has_visible_windows: false,
+                ..
+            } = _event
+            {
                 tray::show(_app);
             }
         });
