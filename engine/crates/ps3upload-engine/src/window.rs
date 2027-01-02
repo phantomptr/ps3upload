@@ -3,10 +3,11 @@
 //! that it holds before a page is there. An engine without that app cannot, and says so.
 
 use std::path::PathBuf;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
 
+use crate::jobs::{self, Queue, Status};
 use crate::store;
 
 /// Off until somebody wants it. The words are those of the icon's menu, in the language of the page.
@@ -64,6 +65,18 @@ pub fn offer(available: bool, apply: Apply, show: Box<dyn Fn() + Send + Sync>) {
     let _ = APP.set(Window::new(store::default_dir().join("window.json"), available, apply, show));
 }
 
+static QUEUE: OnceLock<Arc<Queue>> = OnceLock::new();
+
+pub(crate) fn watch(queue: Arc<Queue>) {
+    let _ = QUEUE.set(queue);
+}
+
+/// Whether closing PS3Upload now would stop a transfer.
+pub fn is_sending() -> bool {
+    let goes = |j: &jobs::View| matches!(j.status, Status::Running | Status::Queued);
+    QUEUE.get().is_some_and(|q| q.views().iter().any(goes))
+}
+
 pub fn view() -> View {
     APP.get().map(Window::view).unwrap_or_default()
 }
@@ -113,11 +126,9 @@ impl Window {
     }
 
     fn bring(&self) -> bool {
-        let on = self.now.lock().unwrap().is_on();
-        if on {
-            (self.show)();
-        }
-        on
+        // Two windows would share one engine, and closing the first would end it for both.
+        (self.show)();
+        true
     }
 }
 
@@ -125,7 +136,6 @@ impl Window {
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
-    use std::sync::Arc;
 
     #[test]
     fn keeps_what_was_chosen_and_never_hides_without_an_icon() {
@@ -142,11 +152,11 @@ mod tests {
             Window::new(path.clone(), true, apply, show)
         };
         let app = open();
-        assert!(!app.view().choice.is_on() && !app.bring());
+        assert!(!app.view().choice.is_on() && app.bring());
         let wanted = Choice { close: true, quit: "Fin\n".into(), ..Choice::default() };
         let now = app.choose(wanted).unwrap().choice;
         assert_eq!((now.show.as_str(), now.quit.as_str()), ("Show PS3Upload", "Fin"));
-        assert!(app.bring() && shown.load(SeqCst) == 1);
+        assert!(app.bring() && shown.load(SeqCst) == 2);
         assert_eq!(open().view().choice, now);
 
         works.store(false, SeqCst);

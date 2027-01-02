@@ -145,6 +145,12 @@ pub struct Job {
     /// A move: all of the copy was found right, and the original is being deleted.
     #[serde(default)]
     pub clearing: bool,
+    /// For good, also when PS3Upload is closed before what was unfinished is gone from the PS3.
+    #[serde(default)]
+    pub cancelled: bool,
+    /// PS3Upload was closed before this was over; nobody paused it.
+    #[serde(default)]
+    pub closed: bool,
 }
 
 impl Job {
@@ -372,6 +378,8 @@ impl Queue {
                 // Without its list it starts from the beginning.
                 (job.next, job.bytes_done, job.skipped) = (0, 0, 0);
             }
+            let waits = matches!(job.status, Status::Running | Status::Queued);
+            job.closed |= waits;
             // Stopped in the middle: nothing starts by itself, and what was being written then may
             // have been cut off.
             if job.status == Status::Running {
@@ -384,7 +392,16 @@ impl Queue {
                 job.status = Status::Paused;
                 job.message = None;
             }
-            jobs.insert(job.id.clone(), Self::handle(&dir, job));
+            let cancelled = job.cancelled && needs_source(job.status);
+            if cancelled {
+                job.status = Status::Queued; // for what is left of it on the PS3
+                job.message = None;
+            }
+            let handle = Self::handle(&dir, job);
+            if cancelled {
+                handle.signal.send_replace(Signal::Cancel);
+            }
+            jobs.insert(handle.edit(|j| j.id.clone()), handle);
         }
         let unpacked = Unpacks::open(dir.with_file_name("unpacked"));
         let speeds =
@@ -402,6 +419,11 @@ impl Queue {
         jobs.iter()
             .filter_map(|h| h.edit(|j| needs_source(j.status).then(|| j.source.clone())))
             .collect()
+    }
+
+    /// Whether it waits only because PS3Upload was closed.
+    pub fn was_closed(&self, id: &str) -> bool {
+        self.get(id).is_some_and(|h| h.edit(|j| j.closed && j.status == Status::Paused))
     }
 
     /// What to expect of that PS3: bytes per second, once something large was sent to it.
@@ -540,6 +562,8 @@ impl Queue {
             bytes_done: 0,
             skipped: 0,
             clearing: false,
+            cancelled: false,
+            closed: false,
         };
         let handle = Self::handle(&self.dir, job);
         handle.save();
@@ -582,7 +606,7 @@ impl Queue {
 
     fn pause_one(&self, id: &str) -> Result<View, Refused> {
         self.change(id, |h, job| match job.status {
-            Status::Queued => {
+            Status::Queued if !job.cancelled => {
                 job.status = Status::Paused;
                 true
             }
@@ -632,8 +656,9 @@ impl Queue {
 
     fn resume_one(&self, id: &str) -> Result<View, Refused> {
         self.change(id, |h, job| {
-            let can = matches!(job.status, Status::Paused | Status::Failed);
+            let can = matches!(job.status, Status::Paused | Status::Failed) && !job.cancelled;
             if can {
+                job.closed = false;
                 job.status = Status::Queued;
                 job.message = None;
                 job.finished = None;
@@ -672,6 +697,7 @@ impl Queue {
                 return false;
             }
             h.signal.send_replace(Signal::Cancel);
+            job.cancelled = true;
             if job.status != Status::Running {
                 let arrived = job.kind == Kind::Download && job.next > 0;
                 let nothing = job.part.is_none() && job.leftovers.is_empty();

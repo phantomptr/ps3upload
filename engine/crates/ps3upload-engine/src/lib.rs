@@ -55,6 +55,7 @@ pub async fn serve(
     let consoles = std::sync::Arc::new(store::Consoles::open(state));
     let queue = jobs::Queue::open(state, consoles.clone());
     tokio::spawn(queue.clone().run());
+    window::watch(queue.clone());
     let autosave = autosave::AutoSave::open(state);
     tokio::spawn(autosave.clone().run(consoles.clone(), queue.clone()));
     let care = care::Care::open(state);

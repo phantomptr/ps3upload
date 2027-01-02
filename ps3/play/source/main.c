@@ -40,7 +40,7 @@
 #include "jpeg.h"
 #include "menu.h"
 
-#define VERSION "0.0.20"
+#define VERSION "0.0.21"
 #define PORT 9142
 #ifndef TCP_NODELAY
 #define TCP_NODELAY 1
@@ -1003,7 +1003,7 @@ static void do_remote(vsh_plugin_thread *t, s32 s, const char *what)
 
 	if (strcmp(what, "open") == 0 && !remote_is_open()) {
 		/* After something was closed the menu needs some 5 s until all of it is back. */
-		for (i = 0; i < 100 && !menu_is_calm() && vshmain_get_running_mode() == VSH_RUNNING_XMB && !vshPluginShouldStop(t); i++)
+		for (i = 0; i < 160 && !menu_is_calm() && vshmain_get_running_mode() == VSH_RUNNING_XMB && !vshPluginShouldStop(t); i++)
 			sysUsleep(100 * 1000);
 		for (i = 0; i < sizeof(way) / sizeof(way[0]); i++) {
 			/* Looked for again every time: the menu puts it away when something starts. */
@@ -1053,7 +1053,11 @@ static void talk(vsh_plugin_thread *t, s32 s)
 	netSetSockOpt(s, SOL_SOCKET, SO_SNDTIMEO, &patience, sizeof(patience));
 	netSetSockOpt(s, IPPROTO_TCP, TCP_NODELAY, &on, sizeof(on)); /* the end of a picture must not wait */
 	wanted = 0;
-	calm = menu_is_calm() ? CALM : 0;
+	/* Counted anew, and not in one breath: a game may have ended just now. */
+	for (calm = 0; calm < CALM && menu_is_calm(); calm++)
+		sysUsleep(100 * 1000);
+	if (calm < CALM || !menu_is_calm())
+		calm = 0;
 	for (;;) {
 		/* The computer says something every 10 s. When it does not (Wi-Fi gone, a laptop closed), no button may stay pressed. */
 		int drawing = picture.row < picture.height, r = ready(t, s, drawing ? 0 : 25000);

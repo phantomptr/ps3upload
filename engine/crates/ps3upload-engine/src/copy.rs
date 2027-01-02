@@ -6,10 +6,11 @@ use std::collections::{HashMap, HashSet};
 use ps3upload_core::ftp::{Entry, Ftp, FtpError};
 use ps3upload_core::paths;
 
+use crate::games;
 use crate::jobs::{Existing, Handle};
 use crate::transfer::{
-    check, failed, finish_file, give_name, is_file, list_remote, make_tree, new_part, order,
-    preflight, target, Step,
+    check, failed, finish_file, free_to_change, give_name, is_file, list_remote, make_tree,
+    new_part, order, preflight, target, Step,
 };
 use crate::walk::Plan;
 
@@ -43,6 +44,7 @@ pub async fn run(handle: &Handle, ftp: &mut Ftp) -> Step<()> {
             handle.edit(|j| j.plan.clone()).unwrap_or_default()
         }
     };
+    free_to_change(ftp, &dest).await?;
     let first = handle.edit(|j| j.next);
     preflight(handle, ftp, &dest, &plan.files[first..]).await?;
     let single = is_file(&plan);
@@ -205,6 +207,11 @@ async fn clear_source(handle: &Handle, ftp: &mut Ftp, source: &str, single: bool
     if now.files.iter().any(|f| !known.contains(&(&f.rel, f.size, f.modified))) {
         return Err(failed(format!(
             "Everything was copied, but {source} changed meanwhile, so it was not deleted"
+        )));
+    }
+    if games::in_use(ftp, source).await? != games::Use::Free {
+        return Err(failed(format!(
+            "Everything was copied, but {source} is in use on the PS3, so it was not deleted. Close the game and go on"
         )));
     }
     handle.edit(|j| j.clearing = true);

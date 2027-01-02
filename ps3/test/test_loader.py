@@ -119,7 +119,7 @@ class Loader(unittest.TestCase):
     def test_says_who_it_is(self):
         self.start()
         with socket.create_connection(("127.0.0.1", self.name_port), timeout=10) as s:
-            self.assertEqual(s.recv(100), b"PS3Upload loader 0.0.9\n")
+            self.assertEqual(s.recv(100), b"PS3Upload loader 0.0.10\n")
         self.assertFalse(self.payload().exists())
 
     def test_one_that_hangs_up_turns_nobody_away(self):
@@ -128,7 +128,7 @@ class Loader(unittest.TestCase):
             cut_off(self.name_port)
             time.sleep(0.15)
             with socket.create_connection(("127.0.0.1", self.name_port), timeout=10) as s:
-                self.assertEqual(s.recv(100), b"PS3Upload loader 0.0.9\n")
+                self.assertEqual(s.recv(100), b"PS3Upload loader 0.0.10\n")
 
     OURS = "/dev_hdd0/game/PSUP00001/USRDIR/loader.sprx"
 

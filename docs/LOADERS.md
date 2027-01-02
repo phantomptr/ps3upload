@@ -256,8 +256,15 @@ picture 20 to 45 s into every session, so a new one starts every 19 s; a game's 
   A game that hangs up by itself after running for 20 s (PS button) gets 10 s before anybody connects. Six short sessions in a row: not tried again.
   Minecraft closed three times with the final version (03:24, 03:26, 03:27 ET): fine each time. The game above took the PS3 with it even without a
   session (03:19:56), so connecting again is not the whole cause, or not the cause: what ends differently there is unknown.
-  Left for the next PS3 programs: a second device's engine does not know of the first one's session; `play` could count the calm menu from 0
-  for a new connection; the helper should ask `game_plugin` nothing after `GAME_EXIT` until the mode was XMB.
+  **Found on 2027-01-01, in our own programs:** the mode says "menu" some 6 s before the menu has put its parts together, and in those
+  seconds the loader looked for a part of it four times a second (for ever, from its start on), and the helper with each question of the
+  engine. Whether that was the cause is NOT known. Since loader 0.0.10, helper 0.0.17 and play 0.0.21 (`common/menu.h`, `MENU_RESTS`) nobody
+  looks for 7 s after a game, the loader not at all once a start was good, `game_plugin` is asked nothing after `GAME_EXIT`, and the
+  engine asks nothing at all for 7 s (`games.rs`, `LEFT_ALONE`; `/status` then repeats the last answer). On the real PS3 that night: put on over the
+  network, files, copies, a save and Remote Play in the menu fine, one restart (28 s, all of them started by themselves). A game closed with
+  them: not tried. With the older three, Minecraft was closed from the app's own page once more: fine, the page reconnected by itself, and
+  the repeated start worked (the menu had ignored the first).
+  A second device's engine still does not know of the first one's session; that one waits 10 s by itself when a game ends.
 
 On other firmware most games do not allow Remote Play; the menu, PS1 games and many PSN titles do.
 

@@ -485,7 +485,11 @@ async fn fetch_one(update: &Update, folder: &Path, fetch: &Fetch) -> Result<Path
         tokio::time::sleep(Duration::from_secs(2)).await;
     };
     let result = match result {
-        Ok(()) => file.sync_all().await.map_err(io),
+        // What fails at the very end is only told by the first of these.
+        Ok(()) => match file.flush().await {
+            Ok(()) => file.sync_all().await.map_err(io),
+            Err(e) => Err(io(e)),
+        },
         Err(why) => Err(why),
     };
     drop(file);

@@ -432,6 +432,12 @@ struct Asker<'a> {
     modern: bool,
 }
 
+fn host_of(link: &str) -> &str {
+    let after = link.split_once("://").map_or(link, |(_, rest)| rest);
+    let host = after.split(['/', '?', '#', '\\']).next().unwrap_or_default();
+    host.rsplit('@').next().unwrap_or_default()
+}
+
 /// The file, game or thing a call is about, for the list of what assistants did.
 fn target(args: &Args) -> Option<String> {
     let first = [
@@ -447,7 +453,11 @@ fn target(args: &Args) -> Option<String> {
         "text",
     ]
     .iter()
-    .find_map(|name| args.maybe(name));
+    .find_map(|name| {
+        let said = args.maybe(name)?;
+        // A link can have a name and a password in it, and this goes into the log.
+        Some(if *name == "link" { host_of(said) } else { said })
+    });
     let list = || args.0.get("paths")?.as_array()?.first()?.as_str();
     first.or_else(list).map(|t| t.chars().take(200).collect())
 }
@@ -749,6 +759,17 @@ pub async fn serve(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_host_of_a_link_is_written_down() {
+        for link in [
+            "https://me:secret@nas.local:8080/a.zip?key=1",
+            "nas.local:8080/x@y",
+            "ftp://a@b@nas.local:8080",
+        ] {
+            assert_eq!(host_of(link), "nas.local:8080");
+        }
+    }
 
     #[test]
     fn what_makes_a_ps3_this_one_stays_there() {

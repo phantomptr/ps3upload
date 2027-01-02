@@ -16,6 +16,10 @@
 
 /* What runs, asked for once and kept while the same process runs. */
 static struct { u64 since, seen; u32 asked, process; char id[16], title[64]; } running;
+/* When a game was told to end, and which one: nothing of its is asked for any more until the menu is there. One that
+ * stays all the same may be told again after a while. */
+#define ENDS_WITHIN 60
+static struct { u64 since; u32 process; } ending;
 
 static u64 seconds(void)
 {
@@ -30,9 +34,14 @@ static int is_settled(void)
 
 	if (vshmain_get_running_mode() != VSH_RUNNING_GAME) {
 		memset(&running, 0, sizeof(running));
+		ending.since = 0;
 		return 0;
 	}
+	menu_goes();
 	process = vshmain_get_game_process_id();
+	if (ending.since && ending.process == process && now - ending.since < ENDS_WITHIN)
+		return 0;
+	ending.since = 0;
 	if (!running.since || process != running.process || now - running.seen > FORGOTTEN) {
 		memset(&running, 0, sizeof(running));
 		running.since = now;
@@ -126,11 +135,15 @@ static void close_game(session *c, const char *id)
 		say(c, "550 It cannot be closed from here now. When it has just started, try again in a moment; a PS1 or PSP game and a film are closed with the PS button");
 		return;
 	}
+	ending.process = running.process;
+	ending.since = seconds();
+	menu_goes();
 	xmb_call(interface, GAME_EXIT, 0, 0, 0);
 	/* Only the mode is looked at: the XMB comes back during this. */
 	for (i = 0; i < 80 && still_there(c); i++) {
 		sysUsleep(250 * 1000);
 		if (vshmain_get_running_mode() == VSH_RUNNING_XMB) {
+			menu_comes_back(); /* counts from here */
 			say(c, "200 menu");
 			return;
 		}
@@ -138,12 +151,12 @@ static void close_game(session *c, const char *id)
 	say(c, "550 The game did not close. Hold the PS button on the controller and choose Quit Game");
 }
 
-/* After a game was closed the menu needs some 6 s until all of it is back. 0: something else is open there. */
+/* After a game was closed the menu needs some 7 s until all of it is back. 0: something else is open there. */
 static int menu_comes(session *c)
 {
 	u32 i;
 
-	for (i = 0; i < 60 && !menu_is_calm() && vshmain_get_running_mode() == VSH_RUNNING_XMB && still_there(c); i++)
+	for (i = 0; i < 80 && !menu_is_calm() && vshmain_get_running_mode() == VSH_RUNNING_XMB && still_there(c); i++)
 		sysUsleep(250 * 1000);
 	if (menu_is_calm())
 		return 1;

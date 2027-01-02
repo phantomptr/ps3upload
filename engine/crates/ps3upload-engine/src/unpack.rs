@@ -296,7 +296,9 @@ async fn fetch(url: &Url, work: &Work) -> Result<(), String> {
         }
         tokio::time::sleep(Duration::from_secs(2)).await;
     }
-    if let Some((file, _)) = open {
+    if let Some((mut file, _)) = open {
+        // What fails at the very end is only told here.
+        file.flush().await.map_err(|e| e.to_string())?;
         file.sync_all().await.map_err(|e| e.to_string())?;
     }
     Ok(())

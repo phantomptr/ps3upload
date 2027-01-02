@@ -369,6 +369,8 @@ def backups_by_themselves(rig):
     assert rig.ask("POST", f"{rig.at}/saves/auto", {"folder": str(folder)})["started"] == 0
     rig.ps3.quit()
     rig.ps3.until(menu="calm")
+    while rig.ask("GET", f"{rig.at}/status")["running"]["state"] != "menu":  # the helper waits some seconds more
+        time.sleep(0.2)
     rig.ps3.bad_folder(SAVE, 1)
     assert rig.ask("POST", f"{rig.at}/saves/auto", {"folder": str(folder)})["started"] == 1
     j = rig.over(rig.ask("GET", "/transfers")[0]["id"])

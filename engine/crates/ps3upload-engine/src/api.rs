@@ -525,8 +525,34 @@ async fn status(
     State(app): State<App>,
     Path(id): Path<String>,
     Query(q): Query<StatusQuery>,
-) -> Api<StatusView> {
+) -> Api<Value> {
     let c = reach(&app, &id)?;
+    // While something starts or ends the PS3 is left alone: what it said last, but for what runs.
+    if games::Busy::is(&id) {
+        let last = LAST_STATUS.lock().unwrap().get(&c.host).cloned();
+        if let Some(mut last) = last {
+            last["running"] = json!(games::Running { state: "busy", ..Default::default() });
+            last["disc"] = Value::Null;
+            return Ok(Json(last));
+        }
+    }
+    let now = json!(ask_status(&app, &id, c.clone(), &q).await?);
+    if now["helper"].is_string() {
+        LAST_STATUS.lock().unwrap().insert(c.host, now.clone());
+    }
+    Ok(Json(now))
+}
+
+/// By address, for the moments in which a PS3 is not asked.
+static LAST_STATUS: std::sync::Mutex<std::collections::BTreeMap<String, Value>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+async fn ask_status(
+    app: &App,
+    id: &str,
+    c: Console,
+    q: &StatusQuery,
+) -> Result<StatusView, ApiError> {
     let mut ftp = connect(&c).await?;
     // A paused one does not use the helper: it goes on with the new one.
     let uses = |s| matches!(s, JobStatus::Running | JobStatus::Queued);
@@ -543,16 +569,16 @@ async fn status(
         let _ = helper::renew_loader(&c, &mut ftp).await;
         let info = ftp.ask("XINFO").await?;
         let sensors = parse_helper_info(&info);
-        app.more.alerts.heat(&id, &c.name, sensors.warmest());
+        app.more.alerts.heat(id, &c.name, sensors.warmest());
         let known = care::Info::read(&info);
         let boot = ftp.ask("XBOOT ask").await;
         let (mut running, mut disc) = (None, None);
-        if games::Busy::is(&id) {
+        if games::Busy::is(id) {
             running = Some(games::Running { state: "busy", ..Default::default() });
         } else if ftp.can_play() {
             running = games::running(&mut ftp).await.ok();
             if let Some(running) = &running {
-                app.more.played.seen(&id, running, now_ms());
+                app.more.played.seen(id, running, now_ms());
             }
             disc = games::in_drive(&mut ftp).await.ok();
         }
@@ -560,7 +586,7 @@ async fn status(
         let clock = app.care.look(&c, &mut ftp, &known, q.zone, quiet).await;
         let _ = care::keep_helper(&c, &mut ftp, known.works_alone()).await;
         ftp.quit().await;
-        return Ok(Json(StatusView {
+        return Ok(StatusView {
             helper: Some(helper),
             webman: None,
             firmware: None,
@@ -576,7 +602,7 @@ async fn status(
             disc,
             fan: care::fan(&known),
             clock,
-        }));
+        });
     }
     ftp.quit().await;
     let web = webman(&c).await?;
@@ -596,7 +622,7 @@ async fn status(
         sensors = Ok(parse_sensors(&footer));
     }
     let [firmware, game, uptime, runtime] = info;
-    Ok(Json(StatusView {
+    Ok(StatusView {
         helper: None,
         webman: version,
         firmware,
@@ -612,7 +638,7 @@ async fn status(
         disc: None,
         fan: None,
         clock: None,
-    }))
+    })
 }
 
 /// The drives a person stores things on, from the list of the root folder.
@@ -792,6 +818,7 @@ async fn rename(
         return Err(bad("The PS3 can only move things within one drive"));
     }
     let mut ftp = connect(&reach(&app, &id)?).await?;
+    games::check_idle(&mut ftp, &from).await.map_err(bad)?;
     // A FAT32 drive does not tell "a" from "A", so changing only that would look taken.
     if !from.eq_ignore_ascii_case(&to) && exists(&mut ftp, &to).await? {
         return Err(bad("There is something with this name already"));

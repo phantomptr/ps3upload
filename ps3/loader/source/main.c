@@ -35,7 +35,7 @@ SYS_MODULE_INFO(ps3upload_loader, 0, 0, 1);
 SYS_MODULE_START(loader_start);
 SYS_MODULE_STOP(loader_stop);
 
-#define VERSION "0.0.9"
+#define VERSION "0.0.10"
 #define PORT 9021
 #define NAME_PORT 9141
 #define DIR "/dev_hdd0/tmp/ps3upload"
@@ -332,9 +332,11 @@ static int last_start_was_bad(void)
 		return 1;
 	}
 	/* The menu is there already: the app or our helper started this one, so it is no start of the PS3. Somebody who restarts
-	 * the PS3 within the next two minutes did not see it freeze. */
-	if (!xmb_is_up())
-		make_file(STARTING);
+	 * the PS3 within the next two minutes did not see it freeze.
+	 * The mark comes first: looking at the menu is one of the things that could go wrong. */
+	make_file(STARTING);
+	if (xmb_is_up())
+		sysLv2FsUnlink(STARTING);
 	return 0;
 }
 
@@ -343,9 +345,11 @@ static void lasted(u32 ms)
 {
 	static u32 alive;
 
+	/* Known to be good: the menu is not looked at any more. It was, four times a second, also while it came back after a game. */
+	if (alive == 0xFFFFFFFF)
+		return;
 	if (alive >= GOOD_AFTER_MS && (xmb_is_up() || vshmain_get_running_mode() == VSH_RUNNING_GAME)) {
-		if (alive != 0xFFFFFFFF)
-			sysLv2FsUnlink(STARTING);
+		sysLv2FsUnlink(STARTING);
 		alive = 0xFFFFFFFF;
 	} else if (alive < GOOD_AFTER_MS)
 		alive += ms;
@@ -469,7 +473,7 @@ static void serve_all(vsh_plugin_thread *t)
 	}
 }
 
-/* Before anything else: a restart leaves the fan at the speed that it had, with nobody to change it (seen on a PS3,
+/* Before anything that lasts: a restart leaves the fan at the speed that it had, with nobody to change it (seen on a PS3,
  * 2026-12-27). Only when it was us who had it; the helper takes it again when it is needed. When the menu is there, this is
  * no start of the PS3, and somebody may look after it. */
 static void fan_back(void)
@@ -486,12 +490,14 @@ static void fan_back(void)
 static void run(vsh_plugin_thread *t)
 {
 	loader_file me;
+	int bad;
 
 	sysLv2FsMkdir(DIR, 0777);
 	sysLv2FsUnlink(RUNNING); /* of the time before */
 	note("loader " VERSION " started");
+	bad = last_start_was_bad();
 	fan_back();
-	if (last_start_was_bad())
+	if (bad)
 		return;
 	if (loader_file_now(&me) == 0)
 		write_whole(RUNNING, &me, sizeof(me));

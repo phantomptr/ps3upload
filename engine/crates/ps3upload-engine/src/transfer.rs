@@ -24,6 +24,7 @@ use tokio::net::lookup_host;
 use twox_hash::XxHash64 as Sum;
 
 use crate::copy;
+use crate::games;
 use crate::helper;
 use crate::install;
 use crate::jobs::{now_ms, Existing, Handle, Kind, Options, Part, Restore, Signal, Status};
@@ -47,6 +48,9 @@ const SUM_PIECE: u64 = 32 * TAIL;
 const PATIENCE: Duration = Duration::from_secs(5 * 60);
 /// A PS3 that never answered is probably off: it gets this many tries.
 const FIRST_TRIES: u32 = 2;
+/// A try that lasted this long had a connection that held.
+const HELD: Duration = Duration::from_secs(90);
+const MOST_TRIES: u32 = 20;
 /// A file whose size comes out wrong is sent again this many times.
 const FILE_TRIES: u32 = 2;
 
@@ -136,9 +140,11 @@ pub async fn run(handle: &Handle, consoles: &Consoles) -> (Status, Option<String
     let mut since = Instant::now();
     loop {
         let before = progress(handle);
+        let began = Instant::now();
+        let quiet = consoles.is_left_alone(&id);
         let result = if let Err(stop) = check(handle) {
             Err(stop)
-        } else if consoles.is_left_alone(&id) {
+        } else if quiet {
             Err(Stop::Lost("The PS3 is restarting or turning off".into()))
         } else {
             attempt(handle, &console).await
@@ -163,6 +169,12 @@ pub async fn run(handle: &Handle, consoles: &Consoles) -> (Status, Option<String
                 if let Some(held) = handle.live.lock().unwrap().compared.take() {
                     since = since.max(held);
                 }
+                if quiet {
+                    (tries, since) = (0, Instant::now()); // it was not tried
+                } else if began.elapsed() > HELD && tries < MOST_TRIES {
+                    // Making and reading many folders over a slow line is no progress that counts, but it went on.
+                    since = Instant::now();
+                }
                 let connected = handle.live.lock().unwrap().connected;
                 if since.elapsed() > PATIENCE || (!connected && tries >= FIRST_TRIES) {
                     return (Status::Failed, Some(why));
@@ -186,7 +198,14 @@ fn progress(handle: &Handle) -> u64 {
 /// Answers what is left to do on the PS3, if anything.
 async fn attempt(handle: &Handle, console: &Console) -> Step<Option<String>> {
     check(handle)?;
-    let mut ftp = connect(console).await?;
+    let mut ftp = match connect(console).await {
+        // It is there and has no room for another connection now, as while a game runs.
+        Err(e @ FtpError::Reply { code: 421, .. }) => {
+            handle.live.lock().unwrap().connected = true;
+            return Err(Stop::Lost(e.to_string()));
+        }
+        other => other?,
+    };
     handle.live.lock().unwrap().connected = true;
     handle.edit(|j| j.message = None);
     let kind = handle.edit(|j| j.kind);
@@ -206,6 +225,7 @@ async fn attempt(handle: &Handle, console: &Console) -> Step<Option<String>> {
 async fn clean_up(handle: &Handle, console: &Console) -> Option<String> {
     let (kind, part, leftovers) =
         handle.edit(|j| (j.kind, j.part.take(), std::mem::take(&mut j.leftovers)));
+    let complete = part.as_ref().filter(|p| p.complete).map(|p| p.path.clone());
     let mut unfinished: Vec<String> = part.map(|p| p.path).into_iter().chain(leftovers).collect();
     // An install that did not get to its end: nobody knows of what is in that folder.
     let folder = handle.edit(|j| j.own_folder());
@@ -237,6 +257,24 @@ async fn clean_up(handle: &Handle, console: &Console) -> Option<String> {
         };
         if !back {
             return Some(format!("The save from before is on the PS3 in {old}"));
+        }
+    }
+    // All of it came, and the one it replaces is gone already: then it is the only one.
+    if let Some((path, name)) = complete
+        .as_ref()
+        .and_then(|p| Some((p, p.rsplit_once(".ps3up")?.0)))
+        .filter(|_| folder.is_none())
+    {
+        match ftp.size(name).await {
+            Ok(None) => {
+                if ftp.rename(path, name).await.is_ok() {
+                    unfinished.retain(|p| p != path);
+                }
+            }
+            Ok(Some(_)) => {}
+            Err(_) => {
+                return Some(format!("The PS3 does not answer, so this may still be on it: {path}"))
+            }
         }
     }
     for path in unfinished {
@@ -349,6 +387,10 @@ async fn put_back(
     let moved = all_sent && !ftp.is_dir(&from).await? && ftp.is_dir(dest).await?;
     if !moved {
         send_tree(handle, ftp, source, &from, Options::default()).await?;
+        // A game that runs would write its own over it later.
+        if ftp.can_play() && games::running(ftp).await?.state != "menu" {
+            return Err(failed("Something runs on the PS3 now. Close it first"));
+        }
         if ftp.is_dir(dest).await? {
             let aside = library::aside(ftp, &restore.user, &restore.name, now_ms()).await?;
             restore.aside = Some(aside.clone());
@@ -366,6 +408,15 @@ async fn put_back(
     Ok(restore.aside.map(|old| format!("The save from before is on the PS3 in {old}")))
 }
 
+/// Not under a game that runs. Nothing known yet: in a moment it is.
+pub async fn free_to_change(ftp: &mut Ftp, dest: &str) -> Step<()> {
+    match games::in_use(ftp, dest).await? {
+        games::Use::Free => Ok(()),
+        games::Use::Unknown => Err(Stop::Lost("Something is starting on the PS3".into())),
+        games::Use::Runs => Err(failed(games::RUNS)),
+    }
+}
+
 /// Sends the files of the job's plan to `dest`. True when that is one single file.
 pub async fn send_tree(
     handle: &Handle,
@@ -375,6 +426,7 @@ pub async fn send_tree(
     options: Options,
 ) -> Step<bool> {
     let (plan, first) = handle.edit(|j| (j.plan.clone().unwrap_or_default(), j.next));
+    free_to_change(ftp, dest).await?;
     preflight(handle, ftp, dest, &plan.files[first..]).await?;
 
     // Every folder from the drive down. What is in them already is read once, for the names that
@@ -531,6 +583,7 @@ pub async fn preflight(handle: &Handle, ftp: &mut Ftp, dest: &str, files: &[Plan
     let Some(drive) = root.entries.iter().find(|e| e.name == volume[1..]) else {
         return Err(failed(format!("This drive is not connected to the PS3: {volume}")));
     };
+    find_part(handle, ftp, files).await?;
     let (part, skips) =
         handle.edit(|j| (j.part.clone(), j.options.existing == Existing::SkipSameSize));
     let have = match part {
@@ -545,6 +598,35 @@ pub async fn preflight(handle: &Handle, ftp: &mut Ftp, dest: &str, files: &[Plan
             size_text(need),
             size_text(drive.size)
         )));
+    }
+    Ok(())
+}
+
+/// The connection broke just as the unfinished file got another name: then it still has the one before.
+async fn find_part(handle: &Handle, ftp: &mut Ftp, files: &[PlanFile]) -> Step<()> {
+    let (part, first) = handle.edit(|j| (j.part.clone(), j.next));
+    let Some(part) = part.filter(|p| !p.complete) else { return Ok(()) };
+    let whole = part.file.checked_sub(first).and_then(|i| files.get(i)).map_or(0, |f| f.size);
+    let Some((name, _)) = part.path.rsplit_once(".ps3up") else { return Ok(()) };
+    if ftp.size(&part.path).await?.is_some() {
+        return Ok(());
+    }
+    let before = handle.edit(|j| j.leftovers.clone());
+    let of_it = |p: &&String| p.rsplit_once(".ps3up").is_some_and(|(of, _)| of == name);
+    for old in before.iter().rev().filter(of_it) {
+        // One that is all there was found wrong.
+        if ftp.size(old).await?.is_some_and(|have| have > 0 && have < whole) {
+            handle.edit(|j| {
+                j.leftovers.retain(|p| p != old);
+                if let Some(now) = &mut j.part {
+                    let other = std::mem::replace(&mut now.path, old.clone());
+                    now.broken = true;
+                    j.leftovers.push(other);
+                }
+            });
+            handle.save();
+            return Ok(());
+        }
     }
     Ok(())
 }
@@ -815,9 +897,13 @@ async fn send_file(
             handle.save();
             return give_name(ftp, &path, to, replaces).await;
         }
+        // At once: a second one beside it may not have the room.
+        let gone = ftp.delete_file(&path).await.is_ok();
         handle.edit(|j| {
             j.part = None;
-            j.leftovers.push(path.clone());
+            if !gone {
+                j.leftovers.push(path.clone());
+            }
         });
         if attempt >= FILE_TRIES {
             return Err(failed(format!("{to} did not arrive correctly, {attempt} times")));

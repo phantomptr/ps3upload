@@ -264,7 +264,9 @@ async fn back_up(
         }
         // One that broke off goes on, instead of another one beside it.
         if let Some(job) = known.iter().find(|j| j.dest == name) {
-            if job.status == Status::Failed && queue.resume(&job.id).is_ok() {
+            if (job.status == Status::Failed || queue.was_closed(&job.id))
+                && queue.resume(&job.id).is_ok()
+            {
                 count += 1;
             }
             if job.status != Status::Done {
@@ -273,19 +275,23 @@ async fn back_up(
         }
         std::fs::create_dir_all(dest.parent().unwrap_or(&all)).map_err(|e| e.to_string())?;
         queue.add(Kind::Download, console.id.clone(), save.path.clone(), name, Options::default());
-        forget_old(&all, &plain(&save.name));
+        forget_old(&all, &plain(&save.name), &queue.sources());
         count += 1;
     }
     Ok(count)
 }
 
 /// Keeps the newest states. Only folders that look exactly like ours go, and none that is not complete.
-fn forget_old(all: &Path, name: &str) {
+/// `needed`: what transfers read, as one that puts an old state back.
+fn forget_old(all: &Path, name: &str, needed: &[String]) {
     let whole = |n: &String| all.join(n).join(name).join("PARAM.SFO").is_file();
     let states: Vec<String> = states(all).into_iter().filter(whole).collect();
     // The one that is being copied now comes on top.
     let too_many = (states.len() + 1).saturating_sub(KEEP);
     for old in &states[..too_many] {
+        if needed.iter().any(|path| Path::new(path).starts_with(all.join(old))) {
+            continue;
+        }
         let _ = std::fs::remove_dir_all(all.join(old).join(name));
         let _ = std::fs::remove_dir(all.join(old)); // only when nothing else is in it
     }
@@ -309,7 +315,11 @@ mod tests {
         }
         std::fs::create_dir_all(state("20261202-120000")).unwrap(); // not complete
         std::fs::write(dir.path().join("20261210-120000/note.txt"), "mine").unwrap();
-        forget_old(dir.path(), "SAVE");
+        // One that is being put back stays.
+        let needed = state("20261210-120000").to_string_lossy().into_owned();
+        forget_old(dir.path(), "SAVE", &[needed]);
+        assert!(state("20261210-120000").exists());
+        forget_old(dir.path(), "SAVE", &[]);
         let mut left: Vec<String> = std::fs::read_dir(dir.path())
             .unwrap()
             .map(|e| e.unwrap().file_name().into_string().unwrap())

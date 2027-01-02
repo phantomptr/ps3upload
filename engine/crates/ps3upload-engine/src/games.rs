@@ -37,6 +37,8 @@ pub struct InDrive {
 static BUSY: Mutex<Option<HashMap<String, bool>>> = Mutex::new(None);
 /// So long the next one waits for the menu to come back after a game.
 const COMES: Duration = Duration::from_secs(60);
+/// So long nobody asks a PS3 anything once its game is gone.
+const LEFT_ALONE: Duration = Duration::from_secs(7);
 
 pub struct Busy(String);
 
@@ -94,6 +96,8 @@ impl Busy {
     pub fn until_it_is_back(self, c: Console) {
         self.comes_back();
         tokio::spawn(async move {
+            // Every question takes memory and looks at the menu while it puts itself together again: none for a while.
+            sleep(LEFT_ALONE).await;
             let end = Instant::now() + Duration::from_secs(30);
             while Instant::now() < end {
                 sleep(Duration::from_secs(1)).await;
@@ -191,28 +195,47 @@ pub async fn start(ftp: &mut Ftp, path: Option<&str>) -> Result<(), String> {
     started.map(|_| ()).map_err(|e| e.to_string())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Use {
+    Free,
+    /// Something starts, and it is not known yet what.
+    Unknown,
+    Runs,
+}
+
+pub const RUNS: &str = "This game runs on the PS3 now, or something is starting. Close it first";
+
 /// Whether this may be changed or deleted now: not the game that runs, and not the disc it runs from.
 pub async fn check_idle(ftp: &mut Ftp, path: &str) -> Result<(), String> {
+    match in_use(ftp, path).await.map_err(|e| e.to_string())? {
+        Use::Free => Ok(()),
+        _ => Err(RUNS.into()),
+    }
+}
+
+pub async fn in_use(ftp: &mut Ftp, path: &str) -> Result<Use, FtpError> {
     let game = path.strip_prefix(GAMES).and_then(|rest| rest.strip_prefix('/'));
     let game = game.and_then(|rest| rest.split('/').next());
     if !ftp.can_play() || (game.is_none() && discs::system_of(path).is_none()) {
-        return Ok(());
+        return Ok(Use::Free);
     }
-    let now = running(ftp).await.map_err(|e| e.to_string())?;
+    let now = running(ftp).await?;
     if now.state == "menu" {
-        return Ok(());
+        return Ok(Use::Free);
     }
-    let its_own = match (game, &now.id) {
-        (Some(game), Some(id)) => game.starts_with(id.as_str()),
-        (Some(_), None) => true, // not known yet which one it is
-        (None, _) => in_drive(ftp).await.map_err(|e| e.to_string())?.path.as_deref() == Some(path),
-    };
-    if its_own {
-        return Err(
-            "This game runs on the PS3 now, or something is starting. Close it first".into()
-        );
-    }
-    Ok(())
+    Ok(match (game, &now.id) {
+        (Some(game), Some(id)) if game.starts_with(id.as_str()) => Use::Runs,
+        (Some(_), Some(_)) => Use::Free,
+        (Some(_), None) => Use::Unknown,
+        (None, _) => {
+            let disc = in_drive(ftp).await?.path.unwrap_or_default();
+            // The image, or a folder that it is in.
+            match disc == path || disc.starts_with(&format!("{path}/")) {
+                true => Use::Runs,
+                false => Use::Free,
+            }
+        }
+    })
 }
 
 // ---- a game's page ------------------------------------------------------------------------------

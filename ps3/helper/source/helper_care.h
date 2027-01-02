@@ -59,6 +59,11 @@ static void take_care(vsh_plugin_thread *t)
 	int noted = 1;
 
 	if (sysLv2FsStat(TRYING, &st) == 0) {
+		u8 mode = 0, speed = 0;
+
+		/* Without a choice nobody below looks at it, and a speed that a program set would stay. */
+		if (fan_read(&mode, &speed) == 0 && mode == 2)
+			fan_back();
 		fan_save(0);
 		sysLv2FsUnlink(CLOCK_FILE);
 		sysLv2FsUnlink(TRYING);

@@ -24,7 +24,7 @@ import urllib.request
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import pretend_disc  # noqa: E402
-VERSION = "0.0.16"
+VERSION = "0.0.17"
 
 
 def package(content_id, kind, files):
@@ -461,6 +461,8 @@ class Helper(unittest.TestCase):
         self.no(f, f"XCLOCK set {now}", "not in its menu")
         (self.root / "started").unlink()
         (self.root / "no_clock").touch()
+        self.no(f, f"XCLOCK set {now}", "not in its menu")  # some seconds more after a game
+        time.sleep(8)
         self.no(f, f"XCLOCK set {now}", "did not take the time")
         self.said("CLOCK\n", "CLOCK\n")
 
@@ -630,7 +632,11 @@ class Helper(unittest.TestCase):
         self.no(f, "XGAME close BLES99999", "Another game runs by now: A Game")
         self.assertEqual(f.sendcmd("XGAME close BLUS30000"), "200 menu")
         self.said("INFO\n", "EXIT 0\n")
-        self.assertEqual(f.sendcmd("XGAME ask"), "200 menu")
+        # For some seconds nobody looks for the menu's parts.
+        began = time.monotonic()
+        self.assertEqual(f.sendcmd("XGAME ask"), "200 busy")
+        self.until(lambda: f.sendcmd("XGAME ask") == "200 menu", 12)
+        self.assertGreater(time.monotonic() - began, 5)
         (self.root / "no_start").touch()
         self.no(f, "XGAME start /dev_hdd0/game/BLUS30000", "did not start it")
         # Another game in place of the one it knew: nothing of the old one is said, and closing waits until it runs well.
@@ -650,7 +656,9 @@ class Helper(unittest.TestCase):
         self.put(a, "/dev_hdd0/packages/big/x.ps3up1-1", b"half of it")
         (self.root / "next_is_another").touch()
         b = self.ftp()
-        for line in ("DELE /dev_hdd0/packages/big/x.ps3up1-1", "RMD /dev_hdd0/packages/big"):
+        b.sendcmd("XFROM /dev_hdd0/packages/other") if (self.root / "dev_hdd0/packages/other").write_bytes(b"1") else None
+        for line in ("DELE /dev_hdd0/packages/big/x.ps3up1-1", "RMD /dev_hdd0/packages/big", "RNFR /dev_hdd0/packages/big",
+                     "STOR /dev_hdd0/packages/big/x.ps3up1-1", "XCOPY 0 1 /dev_hdd0/packages/big/x.ps3up1-1"):
             self.no(b, line, "Another device")
         self.assertTrue((self.root / "dev_hdd0/packages/big/x.ps3up1-1").exists())
         self.ftp().sendcmd("DELE /dev_hdd0/packages/big/x.ps3up1-1")  # the same computer knows what it does
@@ -686,11 +694,13 @@ class Helper(unittest.TestCase):
         self.assertEqual(f.sendcmd("XGAME disc"), "200 started")
         self.said("MENU close_all_list\n", "MENU focus_category game\n", "MENU focus_segment_index seg_device\n", "MENU exec_push\n")
         (self.root / "started").unlink()
+        self.until(lambda: f.sendcmd("XGAME ask") == "200 menu")
         # Music tracks; the PS2.
         self.assertEqual(f.sendcmd("XDISC ps1 0,1200,80000 /dev_hdd0/PS3ISO/a b.iso"), "200 loaded")
         self.assertFalse((self.root / "dev_bdvd").exists())  # and it starts all the same
         self.assertEqual(f.sendcmd("XGAME disc"), "200 started")
         (self.root / "started").unlink()
+        self.until(lambda: f.sendcmd("XGAME ask") == "200 menu")
         many = ",".join(str(i * 4000) for i in range(99))
         self.assertEqual(f.sendcmd(f"XDISC ps1 {many} /dev_hdd0/PS3ISO/a b.iso"), "200 loaded")
         self.until(lambda: len(self.err) > 2 and " 99/10/392000\n" in self.err[-3])

@@ -44,7 +44,7 @@
 #include "sum.h"
 
 #ifndef VERSION /* the tests build an old one */
-#define VERSION "0.0.16"
+#define VERSION "0.0.17"
 #endif
 
 SYS_MODULE_INFO(ps3upload_helper, 0, 0, 1);
@@ -352,6 +352,10 @@ static void do_stor(session *c)
 		say(c, "554 There is less of this file here than that");
 		return;
 	}
+	if (is_in_use(c, c->path)) {
+		say(c, "550 Another device is sending something here");
+		return;
+	}
 	if (open_data(c) != 0) {
 		say(c, "425 No data connection");
 		return;
@@ -389,7 +393,7 @@ static void do_stor(session *c)
 	}
 	/* The PS3 may start the first one by itself, and a save takes the place of the one that was there: a power cut must
 	 * not leave half of it under its name. */
-	if ((strncmp(c->path, BOOT_LOADER, sizeof(BOOT_LOADER) - 1) == 0 || is_or_in(c->path, "/dev_hdd0/tmp/ps3upload/restore"))
+	if ((strncmp(c->path, BOOT_LOADER, sizeof(BOOT_LOADER) - 1) == 0 || strcmp(c->path, KEPT ".new") == 0 || is_or_in(c->path, "/dev_hdd0/tmp/ps3upload/restore"))
 	    && sysLv2FsFsync(fd) != 0 && !problem)
 		problem = "451 The drive did not take it";
 	if (sysLv2FsClose(fd) != 0 && !problem)
@@ -533,6 +537,10 @@ static void do_copy(session *c, u64 at, u64 length)
 		say(c, "554 There is less of this file here than that");
 		return;
 	}
+	if (is_in_use(c, c->path)) {
+		say(c, "550 Another device is sending something here");
+		return;
+	}
 	strcpy(c->wrote, c->path);
 	r = sysLv2FsOpen(c->source, SYS_O_RDONLY, &from, 0, NULL, 0);
 	if (r != 0) {
@@ -631,7 +639,7 @@ static void do_mlsd(session *c)
 		dir = (st.st_mode & 0170000) == MODE_DIR;
 		stamp(st.st_mtime, when, sizeof(when));
 		n = snprintf((char *)c->block + used, 512, "type=%s;%s=%s;modify=%s; %s\r\n", dir ? "dir" : "file", dir ? "sizd" : "size",
-			     number(root ? free_space(c->path) : dir ? 0 : (u64)st.st_size, digits), when, entry.d_name);
+			     number(root ? (strcmp(entry.d_name, "dev_bdvd") ? free_space(c->path) : 0) : dir ? 0 : (u64)st.st_size, digits), when, entry.d_name);
 		if (n > 0 && n < 512)
 			used += n;
 		if (used > DATA_SIZE - 512) {
@@ -1102,7 +1110,7 @@ static int command(session *c)
 		do_retr(c);
 	} else if (IS("MKD")) {
 		say(c, may_change(c->path) && sysLv2FsMkdir(c->path, 0777) == 0 ? "257 OK" : "550 This folder cannot be made");
-	} else if ((IS("DELE") || IS("RMD")) && is_in_use(c, c->path)) {
+	} else if ((IS("DELE") || IS("RMD") || IS("RNFR") || IS("RNTO")) && is_in_use(c, c->path)) {
 		say(c, "550 Another device is sending something here");
 	} else if (IS("DELE")) {
 		say(c, may_remove(c->path) && !is_dir(c->path) && sysLv2FsUnlink(c->path) == 0 ? "250 OK" : "550 This file cannot be deleted");
@@ -1145,11 +1153,17 @@ static int memory_is_there(u32 bytes)
 
 static void talk(vsh_plugin_thread *t)
 {
+	static volatile s32 taking;
 	session *c = (session *)t;
 	sys_mem_addr_t memory = 0;
+	int no_memory;
 
 	/* 64 KiB pages; the XMB's own heap is small. A game that starts needs some of what is left. */
-	if (!memory_is_there(DATA_SIZE + 192 * 1024) || sysMemoryAllocate(DATA_SIZE, 0x200, &memory) != 0) {
+	while (__sync_lock_test_and_set(&taking, 1)) /* or several see the same free memory */
+		sysUsleep(5 * 1000);
+	no_memory = !memory_is_there(DATA_SIZE + 192 * 1024) || sysMemoryAllocate(DATA_SIZE, 0x200, &memory) != 0;
+	__sync_lock_release(&taking);
+	if (no_memory) {
 		say(c, "421 The PS3 has no memory left for this");
 		goto out;
 	}

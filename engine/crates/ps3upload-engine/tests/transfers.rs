@@ -55,10 +55,14 @@ impl Rig {
         Self { dir, ps3, queue, runner }
     }
 
+    async fn close(&mut self) {
+        self.runner.abort();
+        let _ = std::mem::replace(&mut self.runner, tokio::spawn(async {})).await;
+    }
+
     /// The app closed and opened again.
     async fn restart(&mut self) {
-        self.runner.abort();
-        let _ = (&mut self.runner).await;
+        self.close().await;
         let state = self.dir.path().join("state");
         self.queue = Queue::open(&state, Arc::new(Consoles::open(&state)));
         self.runner = tokio::spawn(self.queue.clone().run());
@@ -223,9 +227,8 @@ async fn notices_a_cut_off_file() {
     let view = rig.over(&id).await;
     assert_eq!(view.status, Status::Failed);
     assert_eq!(rig.on_ps3(PKG), b"the old one");
-    // It is not taken off the list while something of it is on the PS3.
-    assert_eq!(rig.temporary(DIR).len(), 2);
-    assert!(rig.queue.remove(&id).is_err());
+    // What arrived wrong makes room at once.
+    assert!(rig.temporary(DIR).is_empty());
     rig.queue.cancel(&id).unwrap();
     rig.until(&id, |v| v.status == Status::Cancelled).await;
     assert!(rig.temporary(DIR).is_empty());
@@ -283,6 +286,73 @@ async fn cancelled_is_cancelled() {
     let _ = rig.queue.pause(&id);
     assert_eq!(rig.over(&id).await.status, Status::Cancelled);
     assert!(rig.temporary(DIR).is_empty());
+}
+
+/// Also when PS3Upload is closed before the PS3 was cleaned up.
+#[tokio::test]
+async fn cancelled_stays_cancelled_after_a_restart() {
+    let mut rig = Rig::new().await;
+    rig.ps3.state.faults.upload_delay_ms.store(5, SeqCst);
+    let from = rig.file("a", &bytes(8_000_000));
+    let id = rig.upload(&from, PKG, Options::default());
+    rig.until(&id, |v| v.bytes_done > 1_000_000).await;
+    rig.queue.pause(&id).unwrap();
+    rig.until(&id, |v| v.status == Status::Paused).await;
+    assert_eq!(rig.temporary(DIR).len(), 1);
+    rig.close().await; // nobody is there to clean up
+    assert_eq!(rig.queue.cancel(&id).unwrap().status, Status::Queued);
+    assert!(rig.queue.pause(&id).is_err() && rig.queue.resume(&id).is_err());
+    rig.restart().await;
+    rig.until(&id, |v| v.status == Status::Cancelled).await;
+    assert!(rig.temporary(DIR).is_empty());
+}
+
+/// Closed while it waited: that is not a pause that somebody chose.
+#[tokio::test]
+async fn knows_what_only_waits_because_it_was_closed() {
+    let mut rig = Rig::new().await;
+    rig.ps3.state.faults.upload_delay_ms.store(5, SeqCst);
+    let from = rig.file("a", &bytes(8_000_000));
+    let ids: Vec<_> = ["a", "b", "c"]
+        .map(|n| format!("{DIR}/{n}"))
+        .map(|to| rig.upload(&from, &to, Options::default()))
+        .into();
+    rig.queue.pause(&ids[2]).unwrap();
+    rig.until(&ids[0], |v| v.bytes_done > 1_000_000).await;
+    rig.restart().await;
+    assert_eq!([0, 1, 2].map(|n| rig.queue.was_closed(&ids[n])), [true, true, false]);
+    rig.queue.resume(&ids[1]).unwrap();
+    assert!(!rig.queue.was_closed(&ids[1]));
+}
+
+/// The connection broke a second time, just before the unfinished file got its new name on the PS3: it is still there
+/// under the old one, and a full drive has no room for another.
+#[tokio::test]
+async fn finds_the_file_under_its_old_name() {
+    let mut rig = Rig::new().await;
+    rig.ps3.state.faults.upload_delay_ms.store(5, SeqCst);
+    let data = bytes(8_000_000);
+    let from = rig.file("a", &data);
+    let id = rig.upload(&from, PKG, Options::default());
+    rig.until(&id, |v| v.bytes_done > 3_000_000).await;
+    rig.queue.pause(&id).unwrap();
+    rig.until(&id, |v| v.status == Status::Paused).await;
+    rig.close().await;
+    let job = rig.dir.path().join(format!("state/transfers/{id}.json"));
+    let mut saved: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&job).unwrap()).unwrap();
+    let old = saved["part"]["path"].as_str().unwrap().to_string();
+    saved["part"]["path"] = format!("{}-9", old.rsplit_once('-').unwrap().0).into();
+    saved["leftovers"] = serde_json::json!([old]);
+    std::fs::write(&job, serde_json::to_vec(&saved).unwrap()).unwrap();
+    let before = rig.ps3.log().len();
+    rig.restart().await;
+    rig.queue.resume(&id).unwrap();
+    assert_eq!(rig.over(&id).await.status, Status::Done);
+    assert_eq!(rig.on_ps3(PKG), data);
+    assert!(rig.temporary(DIR).is_empty());
+    let rest = |l: &String| l.strip_prefix("REST ").and_then(|n| n.parse::<u64>().ok());
+    assert!(rig.ps3.log()[before..].iter().filter_map(rest).any(|n| n > 1_000_000), "it went on");
 }
 
 /// A crash between the two files of a transfer: its list can be shorter than what it had done.
